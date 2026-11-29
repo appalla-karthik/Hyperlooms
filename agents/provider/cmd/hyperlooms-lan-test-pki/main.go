@@ -71,7 +71,22 @@ func issue(directory, serverIP, nodeID, csrPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Mkdir(directory, 0700); err != nil {
+	parent := filepath.Dir(directory)
+	if err := refuseResolvedGitAncestor(parent); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(parent, 0700); err != nil {
+		return fmt.Errorf("create test-PKI parent directory: %w", err)
+	}
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return fmt.Errorf("resolve test-PKI parent directory: %w", err)
+	}
+	canonicalDirectory := filepath.Join(resolvedParent, filepath.Base(directory))
+	if err := refuseGitTree(canonicalDirectory); err != nil {
+		return err
+	}
+	if err := os.Mkdir(canonicalDirectory, 0700); err != nil {
 		return fmt.Errorf("create fresh test-PKI directory: %w", err)
 	}
 	for _, entry := range []struct {
@@ -84,11 +99,30 @@ func issue(directory, serverIP, nodeID, csrPath string) error {
 		{"server.pem", generated.serverCert},
 		{"client.pem", generated.clientCert},
 	} {
-		if err := writeNew(filepath.Join(directory, entry.name), entry.data); err != nil {
+		if err := writeNew(filepath.Join(canonicalDirectory, entry.name), entry.data); err != nil {
 			return fmt.Errorf("write %s (partial directory must be handled as secret): %w", entry.name, err)
 		}
 	}
 	return nil
+}
+
+func refuseResolvedGitAncestor(path string) error {
+	for candidate := path; ; candidate = filepath.Dir(candidate) {
+		_, err := os.Lstat(candidate)
+		if err == nil {
+			resolved, err := filepath.EvalSymlinks(candidate)
+			if err != nil {
+				return fmt.Errorf("resolve test-PKI path: %w", err)
+			}
+			return refuseGitTree(resolved)
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("inspect test-PKI path: %w", err)
+		}
+		if next := filepath.Dir(candidate); next == candidate {
+			return errors.New("test-PKI target has no existing parent directory")
+		}
+	}
 }
 
 func readPublicCSR(path string) ([]byte, error) {

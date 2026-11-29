@@ -109,7 +109,7 @@ func TestLanBundleRejectsWrongIdentityAndPublicAddress(t *testing.T) {
 func TestIssueCreatesFreshPrivateBundleOutsideGit(t *testing.T) {
 	request := testRequest(t)
 	root := t.TempDir()
-	directory := filepath.Join(root, "pki")
+	directory := filepath.Join(root, "Hyperlooms", "lan-test-pki", "pki")
 	if err := issue(directory, "192.168.1.10", testNodeID, request.CSRPath); err != nil {
 		t.Fatal(err)
 	}
@@ -132,5 +132,15 @@ func TestIssueCreatesFreshPrivateBundleOutsideGit(t *testing.T) {
 	if err := issue(filepath.Join(gitRoot, "secrets"), "192.168.1.10", testNodeID,
 		request.CSRPath); err == nil || !strings.Contains(err.Error(), "Git") {
 		t.Fatalf("allowed CA key inside Git tree: %v", err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(gitRoot, alias); err == nil {
+		if err := issue(filepath.Join(alias, "nested", "secrets"), "192.168.1.10", testNodeID,
+			request.CSRPath); err == nil || !strings.Contains(err.Error(), "Git") {
+			t.Fatalf("allowed CA key through Git symlink: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(gitRoot, "nested")); !os.IsNotExist(err) {
+			t.Fatal("created directories through Git symlink")
+		}
 	}
 }
