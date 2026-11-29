@@ -1,0 +1,51 @@
+name: Windows provider private preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/provider-windows-preview.yml
+      - agents/provider/**
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agents/provider/go.mod
+          cache-dependency-path: agents/provider/go.sum
+      - name: Test agent and build private preview binaries
+        shell: pwsh
+        working-directory: agents/provider
+        run: |
+          go test ./...
+          New-Item -ItemType Directory -Force dist | Out-Null
+          go build -trimpath -ldflags '-s -w' -o dist/hyperlooms-agent-windows-amd64.exe ./cmd/hyperlooms-agent
+          go build -trimpath -ldflags '-s -w -H windowsgui' -o dist/hyperlooms-launcher-windows-amd64.exe ./cmd/hyperlooms-launcher
+      - name: Compile unsigned per-user installer
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler is unavailable on this runner' }
+          & $compiler '/DPackageVersion=0.1.0-private' '/Oagents\provider\dist' 'agents\provider\packaging\windows\provider-preview.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Record installer checksum
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -LiteralPath agents/provider/dist -Filter 'Hyperlooms-Provider-Private-Preview-*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'Installer was not created' }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash.ToLowerInvariant()
+          "$hash  $($installer.Name)" | Set-Content -Encoding ascii (Join-Path $installer.DirectoryName ($installer.Name + '.sha256'))
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hyperlooms-provider-windows-x64-private-preview-unsigned
+          path: |
+            agents/provider/dist/Hyperlooms-Provider-Private-Preview-*.exe
+            agents/provider/dist/Hyperlooms-Provider-Private-Preview-*.sha256
+          retention-days: 7
