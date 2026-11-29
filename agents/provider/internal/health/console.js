@@ -177,6 +177,45 @@ byId("setup-check-button").addEventListener("click", async () => {
     button.disabled = false;
   }
 });
+byId("identity-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = byId("identity-button");
+  const status = byId("identity-status");
+  const output = byId("identity-output");
+  const nodeId = byId("identity-node-id").value.trim();
+  button.disabled = true;
+  status.className = "setup-check-status";
+  status.textContent = "Creating or verifying this PC's device request.";
+  output.hidden = true;
+  try {
+    const response = await fetch("/api/setup/identity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nodeId }),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Device request failed (${response.status}). Check the pending node ID and local agent log.`);
+    const result = await response.json();
+    byId("identity-csr").value = result.csrPem;
+    output.hidden = false;
+    status.classList.add("passed");
+    status.textContent = "Device request ready. Only the public request is shown; the private key remains on this PC. The operator must sign and bind it before connection.";
+  } catch (error) {
+    status.classList.add("failed");
+    status.textContent = error instanceof Error ? error.message : "Device request failed.";
+  } finally {
+    button.disabled = false;
+  }
+});
+byId("copy-csr-button").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(byId("identity-csr").value);
+    byId("copy-csr-button").textContent = "Copied";
+    setTimeout(() => { byId("copy-csr-button").textContent = "Copy request"; }, 2000);
+  } catch {
+    byId("identity-status").textContent = "Clipboard unavailable. Select and copy the public request manually.";
+  }
+});
 const navLinks = [...document.querySelectorAll(".nav-link")];
 function updateActiveLink() {
   const selected = navLinks.find((link) => link.hash === window.location.hash) || navLinks[0];

@@ -3,6 +3,7 @@ package health
 import (
 	"embed"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -20,6 +21,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /console.js", s.localOnly(s.consoleJS))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
 	mux.HandleFunc("POST /api/setup/check", s.localOnly(s.setupCheck))
+	mux.HandleFunc("POST /api/setup/identity", s.localOnly(s.identityRequest))
 	return mux
 }
 
@@ -68,7 +70,7 @@ func (s *Server) status(writer http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
-	if request.Header.Get("Origin") != "http://"+request.Host {
+	if !sameOrigin(request) {
 		http.Error(writer, "same-origin setup request required", http.StatusForbidden)
 		return
 	}
@@ -79,6 +81,34 @@ func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
 	defer s.setupBusy.Store(false)
 	writer.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(writer).Encode(s.checkSetup(request.Context()))
+}
+
+func (s *Server) identityRequest(writer http.ResponseWriter, request *http.Request) {
+	if !sameOrigin(request) {
+		http.Error(writer, "same-origin setup request required", http.StatusForbidden)
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, 1024)
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	var input struct {
+		NodeID string `json:"nodeId"`
+	}
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(writer, "invalid device identity request", http.StatusBadRequest)
+		return
+	}
+	result, err := s.createIdentity(input.NodeID)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(writer).Encode(result)
+}
+
+func sameOrigin(request *http.Request) bool {
+	return request.Header.Get("Origin") == "http://"+request.Host
 }
 
 func serveConsoleFile(writer http.ResponseWriter, name string) {

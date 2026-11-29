@@ -19,8 +19,9 @@
       <nav aria-label="Sections">
         <a class="nav-link active" href="#overview"><span class="nav-index">01</span> Overview <span aria-hidden="true">&#8599;</span></a>
         <a class="nav-link" href="#setup"><span class="nav-index">02</span> Compatibility <span aria-hidden="true">&#8599;</span></a>
-        <a class="nav-link" href="#hardware"><span class="nav-index">03</span> Hardware <span aria-hidden="true">&#8599;</span></a>
-        <a class="nav-link" href="#activity"><span class="nav-index">04</span> Activity <span aria-hidden="true">&#8599;</span></a>
+        <a class="nav-link" href="#pairing"><span class="nav-index">03</span> Pairing <span aria-hidden="true">&#8599;</span></a>
+        <a class="nav-link" href="#hardware"><span class="nav-index">04</span> Hardware <span aria-hidden="true">&#8599;</span></a>
+        <a class="nav-link" href="#activity"><span class="nav-index">05</span> Activity <span aria-hidden="true">&#8599;</span></a>
       </nav>
       <div class="sidebar-bottom"><span class="sidebar-signal" aria-hidden="true"></span><span>ON THIS MACHINE<br><small>Not a public dashboard</small></span></div>
     </aside>
@@ -62,6 +63,18 @@
           </div>
           <div id="setup-check-status" class="setup-check-status" role="status">Not run on this session.</div>
           <div id="setup-check-details" class="setup-check-details" aria-live="polite"></div>
+        </section>
+
+        <section id="pairing" class="panel pairing-panel" aria-labelledby="pairing-title">
+          <div class="panel-topline"><span>SETUP / PRIVATE PREVIEW</span><span>DEVICE IDENTITY</span></div>
+          <h2 id="pairing-title">Connect this PC<span class="heading-period">.</span></h2>
+          <p class="pairing-intro">After a trusted operator redeems your invitation, enter the pending node ID here. This PC creates its own private key and a public certificate request. The key never leaves this machine. Certificate signing and automatic pairing are not available in this preview.</p>
+          <form id="identity-form" class="identity-form">
+            <label for="identity-node-id">Pending node ID</label>
+            <div class="identity-row"><input id="identity-node-id" name="nodeId" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000"><button id="identity-button" class="setup-check-button" type="submit">Create request <span aria-hidden="true">&#8599;</span></button></div>
+          </form>
+          <div id="identity-status" class="setup-check-status" role="status">No device identity created in this session.</div>
+          <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div>
         </section>
 
         <div class="content-grid">

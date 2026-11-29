@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
@@ -16,12 +17,13 @@ import (
 const shutdownTimeout = 5 * time.Second
 
 type Server struct {
-	address    string
-	logger     *slog.Logger
-	ready      atomic.Bool
-	state      *status.Store
-	setupBusy  atomic.Bool
-	checkSetup func(context.Context) windowsdirectml.SetupReport
+	address        string
+	logger         *slog.Logger
+	ready          atomic.Bool
+	state          *status.Store
+	setupBusy      atomic.Bool
+	checkSetup     func(context.Context) windowsdirectml.SetupReport
+	createIdentity func(string) (enrollment.Request, error)
 }
 
 type response struct {
@@ -35,7 +37,14 @@ func NewServer(address string, logger *slog.Logger, shared ...*status.Store) *Se
 		state = shared[0]
 	}
 	return &Server{address: address, logger: logger, state: state,
-		checkSetup: windowsdirectml.CheckSetup}
+		checkSetup: windowsdirectml.CheckSetup,
+		createIdentity: func(nodeID string) (enrollment.Request, error) {
+			root, err := enrollment.DefaultRoot()
+			if err != nil {
+				return enrollment.Request{}, err
+			}
+			return enrollment.EnsureRequest(root, nodeID)
+		}}
 }
 
 func (s *Server) SetReady(ready bool) {

@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
@@ -113,5 +115,44 @@ func TestLocalSetupCheckRequiresSameOriginAndSerializesRuns(t *testing.T) {
 	if response.Code != http.StatusOK || calls != 1 ||
 		!strings.Contains(response.Body.String(), `"localGpuSmokePass":true`) {
 		t.Fatalf("local setup check failed: %d calls=%d body=%s", response.Code, calls, response.Body.String())
+	}
+}
+
+func TestLocalIdentityRequestNeverReturnsPrivateKey(t *testing.T) {
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	root := filepath.Join(t.TempDir(), "identity")
+	server.createIdentity = func(nodeID string) (enrollment.Request, error) {
+		return enrollment.EnsureRequest(root, nodeID)
+	}
+	request := func(origin, body string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/setup/identity",
+			strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Header.Set("Origin", origin)
+		return req
+	}
+	const valid = `{"nodeId":"cafe0000-0000-4000-8000-000000000001"}`
+	response := httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://attacker.example", valid))
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin key generation was accepted: %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://localhost:9091", `{"nodeId":"../other"}`))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("invalid node ID was accepted: %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://localhost:9091", valid))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "BEGIN CERTIFICATE REQUEST") ||
+		strings.Contains(response.Body.String(), "PRIVATE KEY") ||
+		strings.Contains(response.Body.String(), "client.key") {
+		t.Fatalf("unsafe identity response: %d %s", response.Code, response.Body.String())
+	}
+	first := response.Body.String()
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://localhost:9091", valid))
+	if response.Code != http.StatusOK || response.Body.String() != first {
+		t.Fatalf("repeated setup rotated a device key: %d %s", response.Code, response.Body.String())
 	}
 }
