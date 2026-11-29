@@ -236,14 +236,22 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agents/provider/go.mod
+          cache-dependency-path: agents/provider/go.sum
       - uses: gradle/actions/setup-gradle@v4
       - uses: gradle/actions/wrapper-validation@v4
       - run: bash scripts/verify-phase-zero-stack.sh
         timeout-minutes: 10
       - run: bash scripts/verify-phase-one-schema.sh
         timeout-minutes: 2
+      - run: go build -trimpath -o "$RUNNER_TEMP/hyperlooms-agent" ./cmd/hyperlooms-agent
+        working-directory: agents/provider
       - run: bash ./gradlew --no-daemon integrationTest
         working-directory: services/control-plane
+        env:
+          HYPERLOOMS_TEST_PROVIDER_AGENT: ${{ runner.temp }}/hyperlooms-agent
         timeout-minutes: 5
 
   secret-scan:

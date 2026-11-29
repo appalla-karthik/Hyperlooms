@@ -84,6 +84,9 @@ class ProviderMtlsIntegrationTest {
     private JdbcTemplate jdbc;
 
     @Autowired
+    private ProviderNodeReadService reads;
+
+    @Autowired
     private SchedulerClaimService claims;
 
     @Autowired
@@ -92,6 +95,66 @@ class ProviderMtlsIntegrationTest {
     private final List<UUID> inviteIds = new ArrayList<>();
     private final List<UUID> jobIds = new ArrayList<>();
     private final List<UUID> recipeIds = new ArrayList<>();
+
+    @Test
+    void realGoAgentAuthenticatesAndAppearsOnlineWithoutGpuOrJobs() throws Exception {
+        String binary = System.getenv("HYPERLOOMS_TEST_PROVIDER_AGENT");
+        Assumptions.assumeTrue(binary != null && Files.isExecutable(Path.of(binary)),
+                "Set HYPERLOOMS_TEST_PROVIDER_AGENT to the built Go agent");
+        String owner = "mtls-go-agent:" + UUID.randomUUID();
+        ProviderEnrollmentInvite invite = enrollment.issueInvite(owner, Duration.ofMinutes(30));
+        inviteIds.add(invite.inviteId());
+        UUID nodeId = enrollment.redeemInvite(invite.token()).nodeId();
+        TestCa ca = new TestCa(temporary);
+        SignedCertificate serverCertificate = ca.issue("server", "DNS:localhost", "serverAuth", 71);
+        SignedCertificate clientCertificate = ca.issue("client", providerSan(nodeId), "clientAuth", 72);
+        identities.bindExpectedCertificate(nodeId,
+                new OperatorCertificateVerifier(ca.certificate().toString())
+                        .verifyClientCertificate(clientCertificate.certificate()));
+
+        try (TestServer server = new TestServer(serverCertificate, ca.certificate(), sessions)) {
+            Path log = temporary.resolve("real-go-agent.log");
+            ProcessBuilder builder = new ProcessBuilder(binary);
+            builder.redirectErrorStream(true).redirectOutput(log.toFile());
+            Map<String, String> environment = builder.environment();
+            environment.put("HYPERLOOMS_AGENT_GRPC_ADDRESS", "localhost:" + server.port());
+            environment.put("HYPERLOOMS_AGENT_NODE_ID", nodeId.toString());
+            environment.put("HYPERLOOMS_AGENT_SERVER_CA", ca.certificate().toString());
+            environment.put("HYPERLOOMS_AGENT_CLIENT_CERT", clientCertificate.certificate().toString());
+            environment.put("HYPERLOOMS_AGENT_CLIENT_KEY", clientCertificate.key().toString());
+            environment.put("HYPERLOOMS_AGENT_STATE_DIR", temporary.resolve("agent-state").toString());
+            environment.put("HYPERLOOMS_AGENT_HEALTH_ADDRESS", "127.0.0.1:0");
+            environment.put("HYPERLOOMS_AGENT_EXECUTION_ENABLED", "false");
+            environment.put("HYPERLOOMS_AGENT_WINDOWS_DIRECTML_EXECUTION_ENABLED", "false");
+            Process process = builder.start();
+            try {
+                boolean online = false;
+                for (int attempt = 0; attempt < 80; attempt++) {
+                    if (!process.isAlive()) {
+                        throw new AssertionError("Go agent exited before authentication: "
+                                + Files.readString(log));
+                    }
+                    if ("ONLINE".equals(reads.recentOwned(owner).get(0).connectionState())) {
+                        online = true;
+                        break;
+                    }
+                    Thread.sleep(250);
+                }
+                assertTrue(online, "real Go agent did not appear online: " + Files.readString(log));
+                ProviderNodeView visible = reads.recentOwned(owner).get(0);
+                assertEquals("VERIFIED", visible.enrollmentState());
+                assertEquals("OFFLINE", visible.availabilityState());
+                assertEquals(0L, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM provider_gpus WHERE node_id = ?", Long.class, nodeId));
+            } finally {
+                process.destroy();
+                if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+                    process.waitFor(5, TimeUnit.SECONDS);
+                }
+            }
+        }
+    }
 
     @BeforeEach
     void requireOpenSslOnWindows() {
@@ -577,6 +640,10 @@ class ProviderMtlsIntegrationTest {
                             .keyManager(identity.certificate().toFile(), identity.key().toFile())
                             .build()).build();
             return new TestSession(channel);
+        }
+
+        private int port() {
+            return server.getPort();
         }
 
         private TestSession connectWithoutCertificate(Path ca) throws IOException {
