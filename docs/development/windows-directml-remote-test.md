@@ -19,7 +19,7 @@ Confirm PostgreSQL, S3-compatible storage, and the [local identity service](../.
 
 ## 1. Local GPU prerequisite
 
-On the RX laptop, first clone/copy the same repository commit. If Go 1.27+ is installed, build the executable from `agents/provider` with `go build -trimpath -o .\dist\hyperlooms-agent-windows-amd64.exe .\cmd\hyperlooms-agent`; otherwise copy the unsigned development `.exe` into that checkout's `agents/provider/dist` directory. Do not use a binary from a different source revision without checking its embedded digest. Run these local checks in PowerShell from the checkout root before any enrollment:
+On the RX laptop, first clone/copy the same repository commit. If Go 1.27+ is installed, build the executable from `agents/provider` with `New-Item -ItemType Directory -Force .\dist | Out-Null` followed by `go build -trimpath -o .\dist\hyperlooms-agent-windows-amd64.exe .\cmd\hyperlooms-agent`; otherwise copy the unsigned development `.exe` into that checkout's `agents/provider/dist` directory. Do not use a binary from a different source revision without checking its embedded digest. Run these local checks in PowerShell from the checkout root before any enrollment:
 
 ```powershell
 Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID,AdapterRAM,Status
