@@ -40,7 +40,7 @@ $env:HYPERLOOMS_DIRECTML_PYTHON = (Resolve-Path .\.venv-directml\Scripts\python.
 
 ## 2. Control plane and identity
 
-On the operator PC, follow [provider identity operations](../security/provider-identity-operations.md): issue an invite to the test provider owner, redeem it through standard input, and record the `NODE_ID`. From `services/control-plane`, with the operator's database and client-CA environment configured:
+On the operator PC, follow [provider identity operations](../security/provider-identity-operations.md): issue an invite to the test provider owner, redeem it through standard input, and record the `NODE_ID`. The signed-in owner can create a 15-minute private invitation from `/console` if `HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED=true`; otherwise the trusted operator can issue one by CLI. Both paths still require the operator to redeem the token, sign the laptop-generated CSR, and bind its public certificate. Do not send the token in a URL or expose it in a public issue. From `services/control-plane`, with the operator's database and client-CA environment configured:
 
 ```text
 java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator issue-invite OWNER_SUBJECT 30

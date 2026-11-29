@@ -13,10 +13,43 @@ type Provider = {
   gpuVerificationState: string | null;
 };
 
+type Invite = { inviteId: string; token: string; expiresAt: string };
+
 export function ProviderConsole() {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [invite, setInvite] = useState<Invite | null>(null);
+  const [inviteError, setInviteError] = useState("");
+  const [issuing, setIssuing] = useState(false);
+
+  async function issueInvite() {
+    setInvite(null);
+    setInviteError("");
+    setIssuing(true);
+    try {
+      const response = await fetch("/api/console/providers/invites", {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (response.status === 404) {
+        setInviteError("Private pairing is not enabled on this control plane.");
+        return;
+      }
+      if (response.status === 429) {
+        setInviteError(
+          "Two invitations are already active. Wait for one to expire.",
+        );
+        return;
+      }
+      if (!response.ok) throw new Error("Invite unavailable");
+      setInvite((await response.json()) as Invite);
+    } catch {
+      setInviteError("Could not create an invitation. Try again later.");
+    } finally {
+      setIssuing(false);
+    }
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -63,6 +96,48 @@ export function ProviderConsole() {
         heartbeat within the last 90 seconds. It does not mean the GPU is
         approved or accepting jobs.
       </p>
+      <div className={styles.pairingCallout}>
+        <div>
+          <strong>Link a machine</strong>
+          <p>
+            Private preview: create a 15-minute invitation, then give it to your
+            trusted operator. The operator must redeem it, sign and bind the
+            device certificate before the provider can connect. Installation
+            alone will not show a machine Online.
+          </p>
+        </div>
+        <button
+          type="button"
+          className={styles.pairingButton}
+          disabled={issuing}
+          onClick={() => void issueInvite()}
+        >
+          {issuing ? "Creating..." : "Create invitation"}
+        </button>
+      </div>
+      {inviteError && (
+        <p className={styles.message} role="status">
+          {inviteError}
+        </p>
+      )}
+      {invite && (
+        <div className={styles.inviteResult} role="status">
+          <strong>Invitation created — shown only now</strong>
+          <p>
+            Expires {new Date(invite.expiresAt).toLocaleString()}. Share
+            privately with your trusted operator, never in a public issue or
+            chat.
+          </p>
+          <code>{invite.token}</code>
+          <button
+            type="button"
+            className={styles.refresh}
+            onClick={() => setInvite(null)}
+          >
+            Dismiss token
+          </button>
+        </div>
+      )}
       {error && (
         <p className={styles.message} role="status">
           {error}

@@ -281,6 +281,55 @@
   border-color: #7b9b85;
   color: #225739;
 }
+.pairingCallout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px;
+  margin-bottom: 24px;
+  border: 1px solid #dedbd3;
+  background: #f7f5f0;
+}
+.pairingCallout strong,
+.inviteResult strong {
+  font-size: 14px;
+}
+.pairingCallout p,
+.inviteResult p {
+  margin: 7px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #666760;
+}
+.pairingButton {
+  flex-shrink: 0;
+  border: 1px solid #232420;
+  background: #232420;
+  color: #fff;
+  padding: 12px 16px;
+  font-weight: 700;
+  font-size: 13px;
+}
+.pairingButton:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.inviteResult {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid #d8d4cb;
+  margin-bottom: 24px;
+}
+.inviteResult code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.inviteResult .refresh {
+  justify-self: start;
+}
 @media (max-width: 820px) {
   .grid {
     grid-template-columns: 1fr;
@@ -290,5 +339,9 @@
   }
   .headerRight .technical {
     display: none;
+  }
+  .pairingCallout {
+    align-items: stretch;
+    flex-direction: column;
   }
 }

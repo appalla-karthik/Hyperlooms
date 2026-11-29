@@ -138,7 +138,7 @@ async function refresh() {
 }
 
 byId("refresh-button").addEventListener("click", refresh);
-byId("setup-check-button").addEventListener("click", async () => {
+async function runSetupCheck() {
   const button = byId("setup-check-button");
   const status = byId("setup-check-status");
   const details = byId("setup-check-details");
@@ -176,7 +176,8 @@ byId("setup-check-button").addEventListener("click", async () => {
   } finally {
     button.disabled = false;
   }
-});
+}
+byId("setup-check-button").addEventListener("click", runSetupCheck);
 byId("identity-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = byId("identity-button");
@@ -257,3 +258,16 @@ window.addEventListener("hashchange", updateActiveLink);
 updateActiveLink();
 refresh();
 setInterval(refresh, 3000);
+// The installer opens this local console on Windows. Run the diagnostic once
+// for this browser profile so setup immediately reports compatibility; the
+// explicit button remains available after driver or runtime changes.
+if (navigator.userAgent.includes("Windows")) {
+  try {
+    if (!localStorage.getItem("hyperlooms-compatibility-first-run-v1")) {
+      localStorage.setItem("hyperlooms-compatibility-first-run-v1", "started");
+      void runSetupCheck();
+    }
+  } catch {
+    // Storage may be disabled; the manual check remains available.
+  }
+}
