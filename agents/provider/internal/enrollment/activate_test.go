@@ -70,6 +70,10 @@ func TestImportSignedRejectsWrongIdentityAndInvalidTrust(t *testing.T) {
 		t.Fatal("client leaf accepted as server trust CA")
 	}
 	input.ServerCAPEM = caPEM
+	input.ClientCertPEM = certPEM + "-----BEGIN PRIVATE KEY-----\nplaceholder\n-----END PRIVATE KEY-----\n"
+	if _, err := ImportSigned(root, input); err == nil {
+		t.Fatal("activation accepted bundled private-key material")
+	}
 	input.ClientCertPEM = caPEM
 	if _, err := ImportSigned(root, input); err == nil {
 		t.Fatal("CA accepted as provider certificate")

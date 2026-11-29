@@ -299,6 +299,36 @@ byId("copy-csr-button").addEventListener("click", async () => {
     byId("identity-status").textContent = "Clipboard unavailable. Select and copy the public request manually.";
   }
 });
+byId("activation-file").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const status = byId("activation-file-status");
+  status.className = "setup-check-status";
+  try {
+    if (file.size < 1 || file.size > 48 * 1024) throw new Error("Activation file must be a nonempty JSON file under 48 KiB.");
+    const bundle = JSON.parse(await file.text());
+    const keys = Object.keys(bundle).sort().join(",");
+    if (keys !== ["schemaVersion", "nodeId", "grpcAddress", "clientCertPem", "serverCaPem"].sort().join(",") ||
+      bundle.schemaVersion !== 1 ||
+      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(bundle.nodeId) ||
+      typeof bundle.grpcAddress !== "string" || bundle.grpcAddress.length > 255 ||
+      typeof bundle.clientCertPem !== "string" || !bundle.clientCertPem.startsWith("-----BEGIN CERTIFICATE-----") ||
+      typeof bundle.serverCaPem !== "string" || !bundle.serverCaPem.startsWith("-----BEGIN CERTIFICATE-----")) {
+      throw new Error("Activation file format is invalid. Ask the trusted operator for a new provider-activation.json.");
+    }
+    byId("activation-node-id").value = bundle.nodeId;
+    byId("activation-address").value = bundle.grpcAddress;
+    byId("activation-cert").value = bundle.clientCertPem;
+    byId("activation-ca").value = bundle.serverCaPem;
+    status.classList.add("passed");
+    status.textContent = "Public activation details loaded. Review the node ID and control-plane address, then select Activate connection. This PC verifies the certificate against its device key.";
+  } catch (error) {
+    status.classList.add("failed");
+    status.textContent = error instanceof Error ? error.message : "Could not read the activation file.";
+  } finally {
+    event.target.value = "";
+  }
+});
 byId("activation-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = byId("activation-button");

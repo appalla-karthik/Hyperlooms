@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"flag"
@@ -23,6 +24,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
 )
 
 var canonicalNodeID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -48,7 +51,8 @@ func main() {
 	for _, name := range []string{"ca.pem", "server.pem", "server.key", "client.pem"} {
 		fmt.Printf("%s=%s\n", name, filepath.Join(*directory, name))
 	}
-	fmt.Fprintln(os.Stderr, "LAB ONLY: keep ca.key and server.key on the trusted operator PC; copy only client.pem and ca.pem to the provider.")
+	fmt.Printf("provider-activation.json=%s\n", filepath.Join(*directory, "provider-activation.json"))
+	fmt.Fprintln(os.Stderr, "LAB ONLY: keep ca.key and server.key on the trusted operator PC; transfer only provider-activation.json to the provider after binding client.pem.")
 }
 
 func issue(directory, serverIP, nodeID, csrPath string) error {
@@ -70,6 +74,16 @@ func issue(directory, serverIP, nodeID, csrPath string) error {
 	generated, err := generate(serverIP, nodeID, csrPEM, time.Now())
 	if err != nil {
 		return err
+	}
+	activationJSON, err := json.MarshalIndent(struct {
+		SchemaVersion int `json:"schemaVersion"`
+		enrollment.Activation
+	}{SchemaVersion: 1, Activation: enrollment.Activation{
+		NodeID: nodeID, GrpcAddress: net.JoinHostPort(serverIP, "9090"),
+		ClientCertPEM: string(generated.clientCert), ServerCAPEM: string(generated.caCert),
+	}}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode public provider activation: %w", err)
 	}
 	parent := filepath.Dir(directory)
 	if err := refuseResolvedGitAncestor(parent); err != nil {
@@ -98,6 +112,7 @@ func issue(directory, serverIP, nodeID, csrPath string) error {
 		{"server.key", generated.serverKey},
 		{"server.pem", generated.serverCert},
 		{"client.pem", generated.clientCert},
+		{"provider-activation.json", append(activationJSON, '\n')},
 	} {
 		if err := writeNew(filepath.Join(canonicalDirectory, entry.name), entry.data); err != nil {
 			return fmt.Errorf("write %s (partial directory must be handled as secret): %w", entry.name, err)

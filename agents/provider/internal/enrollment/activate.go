@@ -52,6 +52,10 @@ func ImportSigned(root string, input Activation) (config.ConnectionFile, error) 
 		len(input.ServerCAPEM) == 0 || len(input.ServerCAPEM) > 16*1024 {
 		return config.ConnectionFile{}, fmt.Errorf("certificate input is empty or too large")
 	}
+	if strings.Contains(strings.ToUpper(input.ClientCertPEM), "PRIVATE KEY") ||
+		strings.Contains(strings.ToUpper(input.ServerCAPEM), "PRIVATE KEY") {
+		return config.ConnectionFile{}, fmt.Errorf("activation must contain public certificates only")
+	}
 	keyPEM, err := readBounded(request.KeyPath)
 	if err != nil {
 		return config.ConnectionFile{}, fmt.Errorf("read local device key: %w", err)

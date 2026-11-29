@@ -83,7 +83,10 @@
           <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div>
           <details class="activation-details">
             <summary>Have the signed certificates? Activate connection</summary>
-            <p>Only continue after the operator has signed and bound this device certificate. Use the control plane's LAN IP or DNS name from its server certificate. Sharing and execution remain off.</p>
+            <p>Only continue after the operator has signed and bound this device certificate. Load the public-only activation file from the trusted operator, review the details, then activate. The file never contains a private key. Sharing and execution remain off.</p>
+            <label class="activation-file-label" for="activation-file">Operator activation file (.json)</label>
+            <input id="activation-file" type="file" accept=".json,application/json">
+            <div id="activation-file-status" class="setup-check-status" role="status">No activation file loaded. Manual entry is also available below.</div>
             <form id="activation-form" class="activation-form">
               <label for="activation-node-id">Pending node ID</label><input id="activation-node-id" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000">
               <label for="activation-address">Control plane address</label><input id="activation-address" type="text" required autocomplete="off" spellcheck="false" placeholder="192.168.1.10:9090">

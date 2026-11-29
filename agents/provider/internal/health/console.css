@@ -83,6 +83,9 @@ main{padding:0 5.2%}
 .activation-form textarea{min-height:105px;resize:vertical}
 .activation-form input:focus-visible,.activation-form textarea:focus-visible{outline:2px solid #242424;outline-offset:2px}
 .activation-form .setup-check-button{margin-top:12px;justify-self:start}
+.activation-file-label{display:block;margin-top:20px;margin-bottom:8px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+#activation-file{display:block;width:100%;max-width:460px;padding:12px;border:1px solid #d1cec6;background:#f8f6f0;color:#242424;font-size:12px}
+#activation-file:focus-visible{outline:2px solid #242424;outline-offset:3px}
 .panel{min-width:0;border:1px solid #d1cec6;background:#faf9f5;padding:27px 29px}
 .panel-topline{display:flex;justify-content:space-between;gap:12px;color:#817d75}
 .panel h2,.next-step h2{font-family:Georgia,"Times New Roman",serif;font-size:30px;font-weight:400;line-height:1.1;letter-spacing:-.045em;margin:17px 0 0}

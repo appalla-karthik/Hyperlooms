@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/ecdsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"net"
 	"os"
@@ -113,11 +114,38 @@ func TestIssueCreatesFreshPrivateBundleOutsideGit(t *testing.T) {
 	if err := issue(directory, "192.168.1.10", testNodeID, request.CSRPath); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ca.key", "ca.pem", "server.key", "server.pem", "client.pem"} {
+	for _, name := range []string{"ca.key", "ca.pem", "server.key", "server.pem", "client.pem", "provider-activation.json"} {
 		info, err := os.Stat(filepath.Join(directory, name))
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 			t.Fatalf("missing issued file %s: %v", name, err)
 		}
+	}
+	activationFile, err := os.ReadFile(filepath.Join(directory, "provider-activation.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(activationFile), "PRIVATE KEY") || strings.Contains(string(activationFile), "ca.key") ||
+		strings.Contains(string(activationFile), "server.key") {
+		t.Fatal("provider activation file contains operator or device private-key material")
+	}
+	var activation struct {
+		SchemaVersion int `json:"schemaVersion"`
+		enrollment.Activation
+	}
+	if err := json.Unmarshal(activationFile, &activation); err != nil {
+		t.Fatal(err)
+	}
+	if activation.SchemaVersion != 1 || activation.NodeID != testNodeID ||
+		activation.GrpcAddress != "192.168.1.10:9090" ||
+		activation.ClientCertPEM != string(mustRead(t, filepath.Join(directory, "client.pem"))) ||
+		activation.ServerCAPEM != string(mustRead(t, filepath.Join(directory, "ca.pem"))) {
+		t.Fatal("provider activation file does not match issued public certificates")
+	}
+	t.Setenv("HYPERLOOMS_AGENT_CONFIG_FILE", filepath.Join(t.TempDir(), "agent.json"))
+	identityRoot := filepath.Dir(filepath.Dir(request.KeyPath))
+	profile, err := enrollment.ImportSigned(identityRoot, activation.Activation)
+	if err != nil || profile.NodeID != testNodeID || profile.GrpcAddress != "192.168.1.10:9090" {
+		t.Fatalf("issued public activation file was not accepted by the device: %+v %v", profile, err)
 	}
 	if _, err := os.Stat(filepath.Join(directory, "client.key")); !os.IsNotExist(err) {
 		t.Fatal("operator bundle unexpectedly contains provider private key")
@@ -143,4 +171,13 @@ func TestIssueCreatesFreshPrivateBundleOutsideGit(t *testing.T) {
 			t.Fatal("created directories through Git symlink")
 		}
 	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
