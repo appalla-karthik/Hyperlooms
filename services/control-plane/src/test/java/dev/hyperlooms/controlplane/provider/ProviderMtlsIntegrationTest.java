@@ -131,7 +131,8 @@ class ProviderMtlsIntegrationTest {
                 "Set HYPERLOOMS_TEST_LAN_PKI to the built operator test-PKI helper");
         Jwt ownerJwt = Jwt.withTokenValue("test").header("alg", "none")
                 .issuer("https://issuer.example.invalid")
-                .subject("mtls-go-agent-" + UUID.randomUUID()).build();
+                .subject("mtls-go-agent-" + UUID.randomUUID())
+                .claim("aud", List.of("hyperlooms-api")).build();
         String owner = RequesterIdentity.fromVerifiedJwt(ownerJwt);
         ProviderEnrollmentInvite invite = enrollment.issueInvite(owner, Duration.ofMinutes(30));
         inviteIds.add(invite.inviteId());
@@ -205,7 +206,8 @@ class ProviderMtlsIntegrationTest {
                         .andExpect(jsonPath("$[0].enrollmentState").value("VERIFIED"))
                         .andExpect(jsonPath("$[0].availabilityState").value("OFFLINE"));
                 Jwt differentOwner = Jwt.withTokenValue("test").header("alg", "none")
-                        .issuer("https://issuer.example.invalid").subject("someone-else").build();
+                        .issuer("https://issuer.example.invalid").subject("someone-else")
+                        .claim("aud", List.of("hyperlooms-api")).build();
                 mvc.perform(get("/api/v1/providers")
                                 .with(jwt().jwt(differentOwner).authorities(
                                         new SimpleGrantedAuthority("SCOPE_jobs:read"))))
