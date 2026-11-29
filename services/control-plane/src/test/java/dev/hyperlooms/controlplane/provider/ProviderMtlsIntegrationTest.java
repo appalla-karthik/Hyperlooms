@@ -99,27 +99,49 @@ class ProviderMtlsIntegrationTest {
     @Test
     void realGoAgentAuthenticatesAndAppearsOnlineWithoutGpuOrJobs() throws Exception {
         String binary = System.getenv("HYPERLOOMS_TEST_PROVIDER_AGENT");
+        String pkiBinary = System.getenv("HYPERLOOMS_TEST_LAN_PKI");
         Assumptions.assumeTrue(binary != null && Files.isExecutable(Path.of(binary)),
                 "Set HYPERLOOMS_TEST_PROVIDER_AGENT to the built Go agent");
+        Assumptions.assumeTrue(pkiBinary != null && Files.isExecutable(Path.of(pkiBinary)),
+                "Set HYPERLOOMS_TEST_LAN_PKI to the built operator test-PKI helper");
         String owner = "mtls-go-agent:" + UUID.randomUUID();
         ProviderEnrollmentInvite invite = enrollment.issueInvite(owner, Duration.ofMinutes(30));
         inviteIds.add(invite.inviteId());
         UUID nodeId = enrollment.redeemInvite(invite.token()).nodeId();
-        TestCa ca = new TestCa(temporary);
-        SignedCertificate serverCertificate = ca.issue("server", "DNS:localhost", "serverAuth", 71);
-        SignedCertificate clientCertificate = ca.issue("client", providerSan(nodeId), "clientAuth", 72);
+        Path clientKey = temporary.resolve("device.key");
+        Path csr = temporary.resolve("device.csr");
+        TestCa.openssl(temporary, "ecparam", "-name", "prime256v1", "-genkey",
+                "-noout", "-out", clientKey.toString());
+        TestCa.openssl(temporary, "req", "-new", "-key", clientKey.toString(),
+                "-out", csr.toString(), "-subj", "/CN=provider",
+                "-addext", "subjectAltName=" + providerSan(nodeId));
+        Path bundle = temporary.resolve("operator-lan-test-pki");
+        Process pki = new ProcessBuilder(pkiBinary, "-dir", bundle.toString(),
+                "-server-ip", "127.0.0.1", "-node-id", nodeId.toString(),
+                "-csr", csr.toString()).redirectErrorStream(true).start();
+        if (!pki.waitFor(20, TimeUnit.SECONDS)) {
+            pki.destroyForcibly();
+            throw new AssertionError("operator test-PKI helper timed out");
+        }
+        assertEquals(0, pki.exitValue(), "operator test-PKI helper failed: "
+                + new String(pki.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+        Path ca = bundle.resolve("ca.pem");
+        SignedCertificate serverCertificate = new SignedCertificate(
+                bundle.resolve("server.pem"), bundle.resolve("server.key"));
+        SignedCertificate clientCertificate = new SignedCertificate(
+                bundle.resolve("client.pem"), clientKey);
         identities.bindExpectedCertificate(nodeId,
-                new OperatorCertificateVerifier(ca.certificate().toString())
+                new OperatorCertificateVerifier(ca.toString())
                         .verifyClientCertificate(clientCertificate.certificate()));
 
-        try (TestServer server = new TestServer(serverCertificate, ca.certificate(), sessions)) {
+        try (TestServer server = new TestServer(serverCertificate, ca, sessions)) {
             Path log = temporary.resolve("real-go-agent.log");
             ProcessBuilder builder = new ProcessBuilder(binary);
             builder.redirectErrorStream(true).redirectOutput(log.toFile());
             Map<String, String> environment = builder.environment();
-            environment.put("HYPERLOOMS_AGENT_GRPC_ADDRESS", "localhost:" + server.port());
+            environment.put("HYPERLOOMS_AGENT_GRPC_ADDRESS", "127.0.0.1:" + server.port());
             environment.put("HYPERLOOMS_AGENT_NODE_ID", nodeId.toString());
-            environment.put("HYPERLOOMS_AGENT_SERVER_CA", ca.certificate().toString());
+            environment.put("HYPERLOOMS_AGENT_SERVER_CA", ca.toString());
             environment.put("HYPERLOOMS_AGENT_CLIENT_CERT", clientCertificate.certificate().toString());
             environment.put("HYPERLOOMS_AGENT_CLIENT_KEY", clientCertificate.key().toString());
             environment.put("HYPERLOOMS_AGENT_STATE_DIR", temporary.resolve("agent-state").toString());
