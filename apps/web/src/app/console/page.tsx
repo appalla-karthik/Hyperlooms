@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { sessionToken, settings } from "@/lib/console-auth";
 import { JobConsole } from "./job-console";
+import { ProviderConsole } from "./provider-console";
 import styles from "./console.module.css";
 
 export const dynamic = "force-dynamic";
@@ -66,7 +67,10 @@ export default async function ConsolePage() {
             </a>
           </div>
         ) : (
-          <JobConsole />
+          <>
+            <JobConsole />
+            <ProviderConsole />
+          </>
         )}
       </div>
     </main>

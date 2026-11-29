@@ -30,6 +30,7 @@ py -3.11 -m venv .venv-directml
 .\.venv-directml\Scripts\python.exe -m pip install torch-directml
 $env:HYPERLOOMS_DIRECTML_PYTHON = (Resolve-Path .\.venv-directml\Scripts\python.exe).Path
 .\dist\hyperlooms-agent-windows-amd64.exe preflight
+.\dist\hyperlooms-agent-windows-amd64.exe directml-setup-check
 .\dist\hyperlooms-agent-windows-amd64.exe directml-smoke
 .\dist\hyperlooms-agent-windows-amd64.exe directml-recipe
 .\dist\hyperlooms-agent-windows-amd64.exe directml-run ..\..\workloads\recipes\linear-regression-v1\example-request.json
@@ -46,7 +47,7 @@ java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator issue-
 java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator redeem-invite
 ```
 
-Use the temporary provider owner's stable identity subject for `OWNER_SUBJECT`, not their display name or email. For `redeem-invite`, enter the one-time token on standard input; do **not** put it in the command line or a shared log. Generate the provider private key on the laptop. Have the trusted CA sign its CSR with client-auth usage and URI SAN `urn:hyperlooms:provider:<NODE_ID>`; issue a separate server-auth certificate whose SAN matches the laptop's gRPC address. Then bind **only the public client certificate**:
+Use the temporary provider owner's issuer-scoped `ownerSubject` returned by authenticated `GET /api/v1/providers/identity` for `OWNER_SUBJECT`, not their raw username, display name, or email. This must be the same signed-in account that will view the machine in `/console`; the value is a stable `oidc:<sha256>` identifier, not a secret. For `redeem-invite`, enter the one-time token on standard input; do **not** put it in the command line or a shared log. Generate the provider private key on the laptop. Have the trusted CA sign its CSR with client-auth usage and URI SAN `urn:hyperlooms:provider:<NODE_ID>`; issue a separate server-auth certificate whose SAN matches the laptop's gRPC address. Then bind **only the public client certificate**:
 
 ```text
 java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator bind-certificate NODE_ID client-chain.pem

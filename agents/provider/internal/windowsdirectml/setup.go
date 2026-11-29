@@ -1,0 +1,98 @@
+package windowsdirectml
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+)
+
+// SetupReport is a local installer diagnostic, never enrollment or GPU approval.
+type SetupReport struct {
+	HostOS            string       `json:"hostOs"`
+	HostArch          string       `json:"hostArch"`
+	LocalGpuSmokePass bool         `json:"localGpuSmokePass"`
+	AdapterName       string       `json:"adapterName,omitempty"`
+	GPUUUID           string       `json:"gpuUuid,omitempty"`
+	TorchVersion      string       `json:"torchVersion,omitempty"`
+	DirectMLVersion   string       `json:"directmlVersion,omitempty"`
+	Checks            []SetupCheck `json:"checks"`
+	Qualification     string       `json:"qualification"`
+}
+
+type SetupCheck struct {
+	Name   string `json:"name"`
+	Passed bool   `json:"passed"`
+	Detail string `json:"detail"`
+}
+
+func CheckSetup(ctx context.Context) SetupReport {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		return SetupReport{HostOS: runtime.GOOS, HostArch: runtime.GOARCH,
+			Checks:        []SetupCheck{{Name: "host_platform", Detail: "private DirectML test requires native Windows amd64"}},
+			Qualification: "Local setup check only; this host is not in the Windows DirectML test lane."}
+	}
+	return checkSetupWith(ctx, Discover, Smoke)
+}
+
+func checkSetupWith(ctx context.Context,
+	discover func(context.Context) ([]Adapter, error),
+	smoke func(context.Context) (SmokeResult, error)) SetupReport {
+	report := SetupReport{HostOS: "windows", HostArch: "amd64", Checks: []SetupCheck{},
+		Qualification: "Local GPU smoke only; enrollment, operator GPU review, remote execution, isolation and recovery remain separate gates."}
+	adapters, err := discover(ctx)
+	if err != nil {
+		report.Checks = append(report.Checks, SetupCheck{Name: "amd_discovery", Detail: err.Error()})
+		return report
+	}
+	var discrete int
+	for _, adapter := range adapters {
+		if adapter.DiscreteCandidate {
+			discrete++
+		}
+	}
+	report.Checks = append(report.Checks, SetupCheck{Name: "amd_discovery", Passed: discrete > 0,
+		Detail: fmt.Sprintf("%d discrete AMD candidate(s) found", discrete)})
+	if discrete == 0 {
+		return report
+	}
+	result, err := smoke(ctx)
+	if err != nil {
+		report.Checks = append(report.Checks, SetupCheck{Name: "directml_smoke", Detail: err.Error()})
+		return report
+	}
+	if result.SchemaVersion != 1 || result.Backend != "directml" ||
+		result.VerifiedValues != 256 || result.AdapterName == "" ||
+		result.TorchVersion == "" || result.DirectMLVersion == "" {
+		report.Checks = append(report.Checks, SetupCheck{Name: "directml_smoke",
+			Detail: "DirectML smoke returned an invalid result"})
+		return report
+	}
+	var matched *Adapter
+	for index := range adapters {
+		adapter := &adapters[index]
+		if !adapter.DiscreteCandidate || !SameRXModel(adapter.Name, result.AdapterName) {
+			continue
+		}
+		if matched != nil {
+			report.Checks = append(report.Checks, SetupCheck{Name: "adapter_match",
+				Detail: "DirectML result matches more than one discrete AMD adapter"})
+			return report
+		}
+		matched = adapter
+	}
+	if matched == nil {
+		report.Checks = append(report.Checks, SetupCheck{Name: "adapter_match",
+			Detail: "DirectML smoke did not run on a matching discrete AMD adapter"})
+		return report
+	}
+	report.Checks = append(report.Checks, SetupCheck{Name: "directml_smoke", Passed: true,
+		Detail: "256 GPU values computed and verified"},
+		SetupCheck{Name: "adapter_match", Passed: true,
+			Detail: "DirectML smoke matched one discrete AMD adapter"})
+	report.LocalGpuSmokePass = true
+	report.AdapterName = matched.Name
+	report.GPUUUID = matched.GPUUUID
+	report.TorchVersion = result.TorchVersion
+	report.DirectMLVersion = result.DirectMLVersion
+	return report
+}

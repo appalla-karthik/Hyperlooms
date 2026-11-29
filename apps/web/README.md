@@ -1,6 +1,6 @@
 # Hyperlooms Web
 
-The Next.js application contains the public product site and an opt-in requester console at `/console`. The console uses OIDC Authorization Code + PKCE, encrypted HttpOnly sessions, a server-side API bridge, approved-recipe discovery, job submission/input staging/queueing, owner-scoped status and cancellation, and verified-result downloads. It is not a public signup or payment product. Provider onboarding and real GPU execution remain separately gated.
+The Next.js application contains the public product site and an opt-in requester console at `/console`. The console uses OIDC Authorization Code + PKCE, encrypted HttpOnly sessions, a server-side API bridge, approved-recipe discovery, job submission/input staging/queueing, owner-scoped status and cancellation, verified-result downloads, and a read-only owner-scoped provider status panel. Provider **Online** means a verified node has sent a recent authenticated hello or heartbeat, not that its GPU is approved or accepting jobs. It is not a public signup or payment product. Provider installer/onboarding and real GPU execution remain separately gated.
 
 ```powershell
 pnpm install --frozen-lockfile
