@@ -75,6 +75,18 @@
           </form>
           <div id="identity-status" class="setup-check-status" role="status">No device identity created in this session.</div>
           <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div>
+          <details class="activation-details">
+            <summary>Have the signed certificates? Activate connection</summary>
+            <p>Only continue after the operator has signed and bound this device certificate. Use the control plane's LAN IP or DNS name from its server certificate. Sharing and execution remain off.</p>
+            <form id="activation-form" class="activation-form">
+              <label for="activation-node-id">Pending node ID</label><input id="activation-node-id" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000">
+              <label for="activation-address">Control plane address</label><input id="activation-address" type="text" required autocomplete="off" spellcheck="false" placeholder="192.168.1.10:9090">
+              <label for="activation-cert">Signed provider certificate (PEM)</label><textarea id="activation-cert" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+              <label for="activation-ca">Server CA certificate (PEM)</label><textarea id="activation-ca" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+              <button id="activation-button" class="setup-check-button" type="submit">Activate connection <span aria-hidden="true">&#8599;</span></button>
+            </form>
+            <div id="activation-status" class="setup-check-status" role="status">Not activated in this session.</div>
+          </details>
         </section>
 
         <div class="content-grid">

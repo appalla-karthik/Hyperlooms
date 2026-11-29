@@ -394,6 +394,40 @@ class ProviderMtlsIntegrationTest {
     }
 
     @Test
+    void boundNodeCanAuthenticateWithZeroGpusWithoutBecomingSchedulable() throws Exception {
+        UUID nodeId = pendingNode();
+        TestCa ca = new TestCa(temporary);
+        SignedCertificate serverCertificate = ca.issue("server", "DNS:localhost", "serverAuth", 61);
+        SignedCertificate clientCertificate = ca.issue("client", providerSan(nodeId), "clientAuth", 62);
+        identities.bindExpectedCertificate(nodeId,
+                new OperatorCertificateVerifier(ca.certificate().toString())
+                        .verifyClientCertificate(clientCertificate.certificate()));
+
+        try (TestServer server = new TestServer(serverCertificate, ca.certificate(), sessions);
+                TestSession client = server.connect(clientCertificate, ca.certificate())) {
+            client.send(ConnectRequest.newBuilder().setMessageId("hello-no-gpu")
+                    .setHello(AgentHello.newBuilder().setNodeId(nodeId.toString())
+                            .setProtocolVersion(1).setAgentVersion("presence-only")
+                            .setSupportsCommandStaging(false))
+                    .build());
+            assertTrue(assertInstanceOf(ConnectResponse.class, client.receive())
+                    .getHelloAcknowledgement().getAccepted());
+            assertEquals("VERIFIED/OFFLINE", jdbc.queryForObject("""
+                    SELECT enrollment_state || '/' || availability_state
+                    FROM provider_nodes WHERE id = ?
+                    """, String.class, nodeId));
+            assertEquals(0L, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM provider_gpus WHERE node_id = ?", Long.class, nodeId));
+            client.send(ConnectRequest.newBuilder().setMessageId("heartbeat-no-gpu")
+                    .setHeartbeat(AgentHeartbeat.newBuilder().setNodeId(nodeId.toString())
+                            .setSequence(1))
+                    .build());
+            assertTrue(assertInstanceOf(ConnectResponse.class, client.receive())
+                    .hasHeartbeatAcknowledgement());
+        }
+    }
+
+    @Test
     void trustedButUnboundCertificateIsDenied() throws Exception {
         UUID nodeId = pendingNode();
         TestCa ca = new TestCa(temporary);

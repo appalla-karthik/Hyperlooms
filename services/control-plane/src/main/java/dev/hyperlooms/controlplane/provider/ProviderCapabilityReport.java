@@ -21,8 +21,8 @@ public record ProviderCapabilityReport(
         if (agentVersion == null || agentVersion.isBlank() || agentVersion.length() > 100) {
             throw new IllegalArgumentException("agentVersion must contain 1-100 characters");
         }
-        if (gpus == null || gpus.isEmpty() || gpus.size() > 16) {
-            throw new IllegalArgumentException("between 1 and 16 GPUs must be reported");
+        if (gpus == null || gpus.size() > 16) {
+            throw new IllegalArgumentException("between 0 and 16 GPUs must be reported");
         }
         gpus = List.copyOf(gpus);
         Set<String> uuids = new HashSet<>();

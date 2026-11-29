@@ -113,6 +113,9 @@ func TestSaveConnectionValidatesIdentityAndNeverOverwrites(t *testing.T) {
 	if err := InstallConnectionProfile(encoded); err != nil {
 		t.Fatalf("valid profile rejected: %v", err)
 	}
+	if err := EnsureConnectionProfile(encoded); err != nil {
+		t.Fatalf("identical setup retry rejected: %v", err)
+	}
 	if err := SaveConnection(path, profile); err == nil {
 		t.Fatal("existing profile overwritten")
 	}
@@ -121,6 +124,13 @@ func TestSaveConnectionValidatesIdentityAndNeverOverwrites(t *testing.T) {
 		t.Fatalf("saved profile not readable or enabled execution: %+v err=%v", loaded, err)
 	}
 	profile.NodeID = "cafe0000-0000-4000-8000-000000000002"
+	changed, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureConnectionProfile(changed); err == nil {
+		t.Fatal("existing profile was replaced during setup")
+	}
 	if err := SaveConnection(filepath.Join(dir, "wrong.json"), profile); err == nil {
 		t.Fatal("certificate with wrong node URI accepted")
 	}

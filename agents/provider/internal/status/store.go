@@ -99,6 +99,19 @@ func (s *Store) SetReady(ready bool) {
 	s.snapshot.Ready = ready
 }
 
+// Configure records a newly imported connection without claiming that mTLS
+// succeeded. Only Connected and Heartbeat can advance live session evidence.
+func (s *Store) Configure(nodeID, controlPlane string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.snapshot.NodeID = nodeID
+	s.snapshot.ControlPlane = controlPlane
+	s.snapshot.Connection = "connecting"
+	s.snapshot.Ready = false
+	s.snapshot.LastError = ""
+	s.appendEvent("connection", "Device identity configured; authenticating")
+}
+
 func (s *Store) Connecting() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

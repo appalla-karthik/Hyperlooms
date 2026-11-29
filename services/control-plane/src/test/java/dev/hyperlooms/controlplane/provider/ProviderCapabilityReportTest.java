@@ -20,6 +20,8 @@ class ProviderCapabilityReportTest {
         ProviderCapabilityReport report = new ProviderCapabilityReport(UUID.randomUUID(), 1, "1.0", mutable);
         mutable.clear();
         assertEquals(1, report.gpus().size());
+        assertEquals(0, new ProviderCapabilityReport(UUID.randomUUID(), 1, "1.0", List.of())
+                .gpus().size());
 
         assertThrows(IllegalArgumentException.class,
                 () -> new ProviderCapabilityReport(UUID.randomUUID(), 2, "1.0", List.of(gpu)));

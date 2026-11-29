@@ -2,9 +2,11 @@ package session
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
@@ -38,5 +40,15 @@ func TestWindowsRXModelMatchingRequiresSameDiscreteModel(t *testing.T) {
 		windowsdirectml.SameRXModel("AMD Radeon RX 6500M", "AMD Radeon RX 6600M") ||
 		windowsdirectml.SameRXModel("AMD Radeon Graphics", "AMD Radeon RX 6500M") {
 		t.Fatal("DirectML/WMI RX model matching is unsafe")
+	}
+}
+
+func TestWindowsPresenceDoesNotRequireDirectMLExecutionOptIn(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-specific presence behavior")
+	}
+	gpus, err := DiscoverSessionGPUs(context.Background(), config.Config{})
+	if err != nil || len(gpus) != 0 {
+		t.Fatalf("presence-only Windows session reported work capability: %v %v", gpus, err)
 	}
 }

@@ -37,9 +37,36 @@ class ProviderIdentityCapabilityIntegrationTest {
     private ProviderCapabilityService capabilities;
 
     @Autowired
+    private ProviderNodeReadService reads;
+
+    @Autowired
     private JdbcTemplate jdbc;
 
     private final List<UUID> inviteIds = new ArrayList<>();
+
+    @Test
+    void authenticatedPresenceCanBeOnlineWithoutAQualifiedGpu() throws Exception {
+        String owner = "integration:" + UUID.randomUUID();
+        ProviderEnrollmentInvite invite = enrollment.issueInvite(owner, Duration.ofMinutes(30));
+        inviteIds.add(invite.inviteId());
+        UUID nodeId = enrollment.redeemInvite(invite.token()).nodeId();
+        X509Certificate certificate = certificate(nodeId, "presence-only");
+        ProviderPeerIdentity peer = ProviderPeerIdentity.fromCertificate(certificate);
+        identities.bindExpectedCertificate(nodeId, certificate);
+
+        assertEquals("OFFLINE", reads.recentOwned(owner).get(0).connectionState());
+        capabilities.acceptHelloFromAuthenticatedPeer(peer, report(nodeId));
+
+        ProviderNodeView visible = reads.recentOwned(owner).get(0);
+        assertEquals("ONLINE", visible.connectionState());
+        assertEquals("VERIFIED", visible.enrollmentState());
+        assertEquals("OFFLINE", visible.availabilityState());
+        assertEquals(0L, count("SELECT COUNT(*) FROM provider_gpus WHERE node_id = ?", nodeId));
+
+        jdbc.update("UPDATE provider_nodes SET last_seen_at = CURRENT_TIMESTAMP - INTERVAL '91 seconds' "
+                + "WHERE id = ?", nodeId);
+        assertEquals("OFFLINE", reads.recentOwned(owner).get(0).connectionState());
+    }
 
     @AfterEach
     void removeTestRecords() {

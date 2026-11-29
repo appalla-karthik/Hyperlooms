@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -101,6 +102,29 @@ func InstallConnectionProfile(data []byte) error {
 		return fmt.Errorf("no installed agent config path is available")
 	}
 	return SaveConnection(path, connection)
+}
+
+// EnsureConnectionProfile supports a retry after a lost setup response, but
+// never changes an already-installed node identity or connection target.
+func EnsureConnectionProfile(data []byte) error {
+	connection, err := decodeConnectionFile(data)
+	if err != nil {
+		return err
+	}
+	path := defaultConfigFile()
+	if path == "" {
+		return fmt.Errorf("no installed agent config path is available")
+	}
+	if err := SaveConnection(path, connection); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		existing, readErr := readConnectionFile()
+		if readErr != nil || existing != connection {
+			return fmt.Errorf("an existing connection profile cannot be replaced during setup")
+		}
+	}
+	return nil
 }
 
 // SaveConnection creates a new per-user connection profile after certificate

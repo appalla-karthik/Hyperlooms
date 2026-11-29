@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
@@ -154,5 +155,34 @@ func TestLocalIdentityRequestNeverReturnsPrivateKey(t *testing.T) {
 	server.handler().ServeHTTP(response, request("http://localhost:9091", valid))
 	if response.Code != http.StatusOK || response.Body.String() != first {
 		t.Fatalf("repeated setup rotated a device key: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestLocalActivationRequiresSameOriginAndSignalsConnection(t *testing.T) {
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	calls := 0
+	activated := 0
+	server.importSigned = func(input enrollment.Activation) (config.ConnectionFile, error) {
+		calls++
+		return config.ConnectionFile{NodeID: input.NodeID}, nil
+	}
+	server.OnConnectionActivated(func() { activated++ })
+	request := func(origin string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/setup/activate",
+			strings.NewReader(`{"nodeId":"cafe0000-0000-4000-8000-000000000001"}`))
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Header.Set("Origin", origin)
+		return req
+	}
+	response := httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://attacker.example"))
+	if response.Code != http.StatusForbidden || calls != 0 || activated != 0 {
+		t.Fatalf("cross-origin activation accepted: %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://localhost:9091"))
+	if response.Code != http.StatusAccepted || calls != 1 || activated != 1 ||
+		!strings.Contains(response.Body.String(), `"state":"configured"`) {
+		t.Fatalf("local activation failed: %d %s", response.Code, response.Body.String())
 	}
 }

@@ -64,3 +64,13 @@ func TestExperimentalHardwareIsNotSchedulableAndSnapshotIsCopied(t *testing.T) {
 		t.Fatalf("experimental discovery failure did not clear inventory: %+v", got)
 	}
 }
+
+func TestConfiguredDeviceDoesNotClaimAuthenticatedConnection(t *testing.T) {
+	store := New("provider-1", "test", "", "")
+	store.Configure("cafe0000-0000-4000-8000-000000000001", "192.168.1.10:9090")
+	got := store.Get()
+	if got.Connection != "connecting" || got.Ready || got.LastConnected != nil ||
+		got.NodeID == "" || got.ControlPlane != "192.168.1.10:9090" {
+		t.Fatalf("configured device claimed online status: %+v", got)
+	}
+}

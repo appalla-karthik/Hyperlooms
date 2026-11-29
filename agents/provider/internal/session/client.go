@@ -86,7 +86,7 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 		MessageId: requestID,
 		Body: &agentv1.ConnectRequest_Hello{Hello: &agentv1.AgentHello{
 			NodeId: cfg.NodeID, ProtocolVersion: 1, AgentVersion: version,
-			Gpus: gpus, ReportedAt: timestamppb.Now(), SupportsCommandStaging: true,
+			Gpus: gpus, ReportedAt: timestamppb.Now(), SupportsCommandStaging: cfg.ExecutionEnabled,
 		}},
 	}); err != nil {
 		return fmt.Errorf("send agent hello: %w", err)

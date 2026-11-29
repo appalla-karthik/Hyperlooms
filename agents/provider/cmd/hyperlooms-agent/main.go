@@ -166,6 +166,51 @@ func run() int {
 			defer workers.Done()
 			session.Run(ctx, cfg, version, logger, server.SetReady, state)
 		}()
+	} else {
+		activated := make(chan struct{}, 1)
+		server.OnConnectionActivated(func() {
+			select {
+			case activated <- struct{}{}:
+			default:
+			}
+		})
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-activated:
+				}
+				enrolled, err := config.Load()
+				if err != nil {
+					state.Disconnected(fmt.Errorf("read installed connection: %w", err))
+					continue
+				}
+				if enrolled.GrpcAddress == "" {
+					state.Disconnected(errors.New("installed connection is incomplete"))
+					continue
+				}
+				lock, _, err := prepareAgent(ctx, enrolled, startupServices{
+					acquire: func(dir string) (io.Closer, error) { return singleinstance.Acquire(dir) },
+					recover: containerruntime.RecoverOrphans,
+				})
+				if err != nil {
+					state.Disconnected(err)
+					continue
+				}
+				state.Configure(enrolled.NodeID, enrolled.GrpcAddress)
+				server.SetReady(false)
+				session.Run(ctx, enrolled, version, logger, server.SetReady, state)
+				if lock != nil {
+					if closeErr := lock.Close(); closeErr != nil {
+						logger.Error("release enrolled provider lock", "error", closeErr)
+					}
+				}
+				return
+			}
+		}()
 	}
 
 	logger.Info("provider agent foundation starting",

@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"strings"
+
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
 )
 
 //go:embed console.html console.css console.js
@@ -22,6 +24,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
 	mux.HandleFunc("POST /api/setup/check", s.localOnly(s.setupCheck))
 	mux.HandleFunc("POST /api/setup/identity", s.localOnly(s.identityRequest))
+	mux.HandleFunc("POST /api/setup/activate", s.localOnly(s.activateConnection))
 	return mux
 }
 
@@ -109,6 +112,35 @@ func (s *Server) identityRequest(writer http.ResponseWriter, request *http.Reque
 
 func sameOrigin(request *http.Request) bool {
 	return request.Header.Get("Origin") == "http://"+request.Host
+}
+
+func (s *Server) activateConnection(writer http.ResponseWriter, request *http.Request) {
+	if !sameOrigin(request) {
+		http.Error(writer, "same-origin setup request required", http.StatusForbidden)
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, 36*1024)
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	var input enrollment.Activation
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(writer, "invalid certificate import request", http.StatusBadRequest)
+		return
+	}
+	profile, err := s.importSigned(input)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if s.onActivated != nil {
+		s.onActivated()
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(writer).Encode(struct {
+		NodeID string `json:"nodeId"`
+		State  string `json:"state"`
+	}{NodeID: profile.NodeID, State: "configured"})
 }
 
 func serveConsoleFile(writer http.ResponseWriter, name string) {

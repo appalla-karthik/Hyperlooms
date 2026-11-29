@@ -108,7 +108,7 @@ function render(data) {
     ? "This agent is running locally and checking your GPU, but it is not enrolled. An operator must issue an invite, bind your client certificate, and provide connection settings before a secure session can start."
     : data.connection === "connected"
       ? "Secure reporting is active. Connection alone does not approve a GPU or enable jobs; check your owner dashboard for review and availability."
-      : "The agent is retrying its outbound secure connection. Check the diagnostic above, certificate paths, network reachability, and NVIDIA discovery.");
+      : "The agent is retrying its outbound secure connection. Check the diagnostic above, certificate trust, and control-plane LAN reachability. GPU qualification is a separate step.");
 }
 
 function experimentalText(data) {
@@ -214,6 +214,38 @@ byId("copy-csr-button").addEventListener("click", async () => {
     setTimeout(() => { byId("copy-csr-button").textContent = "Copy request"; }, 2000);
   } catch {
     byId("identity-status").textContent = "Clipboard unavailable. Select and copy the public request manually.";
+  }
+});
+byId("activation-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = byId("activation-button");
+  const status = byId("activation-status");
+  button.disabled = true;
+  status.className = "setup-check-status";
+  status.textContent = "Validating the signed certificate and this PC's device key.";
+  try {
+    const response = await fetch("/api/setup/activate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nodeId: byId("activation-node-id").value.trim(),
+        grpcAddress: byId("activation-address").value.trim(),
+        clientCertPem: byId("activation-cert").value.trim() + "\n",
+        serverCaPem: byId("activation-ca").value.trim() + "\n",
+      }),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Connection setup rejected (${response.status}). Check the signed certificate, server CA, and node ID.`);
+    status.classList.add("passed");
+    status.textContent = "Connection configured. Waiting for an authenticated mTLS session; watch Network Session above. Jobs remain off.";
+    byId("activation-cert").value = "";
+    byId("activation-ca").value = "";
+    await refresh();
+  } catch (error) {
+    status.classList.add("failed");
+    status.textContent = error instanceof Error ? error.message : "Connection setup failed.";
+  } finally {
+    button.disabled = false;
   }
 });
 const navLinks = [...document.querySelectorAll(".nav-link")];

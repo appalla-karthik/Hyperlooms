@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
@@ -24,6 +25,8 @@ type Server struct {
 	setupBusy      atomic.Bool
 	checkSetup     func(context.Context) windowsdirectml.SetupReport
 	createIdentity func(string) (enrollment.Request, error)
+	importSigned   func(enrollment.Activation) (config.ConnectionFile, error)
+	onActivated    func()
 }
 
 type response struct {
@@ -44,7 +47,18 @@ func NewServer(address string, logger *slog.Logger, shared ...*status.Store) *Se
 				return enrollment.Request{}, err
 			}
 			return enrollment.EnsureRequest(root, nodeID)
+		},
+		importSigned: func(input enrollment.Activation) (config.ConnectionFile, error) {
+			root, err := enrollment.DefaultRoot()
+			if err != nil {
+				return config.ConnectionFile{}, err
+			}
+			return enrollment.ImportSigned(root, input)
 		}}
+}
+
+func (s *Server) OnConnectionActivated(callback func()) {
+	s.onActivated = callback
 }
 
 func (s *Server) SetReady(ready bool) {

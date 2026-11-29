@@ -26,11 +26,23 @@ func DiscoverGPUs(ctx context.Context) ([]*agentv1.GpuCapability, error) {
 // DiscoverSessionGPUs is opt-in on Windows. A manual memory claim is still
 // unverified until an operator approves the exact report and enables the node.
 func DiscoverSessionGPUs(ctx context.Context, cfg config.Config) ([]*agentv1.GpuCapability, error) {
+	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
+		// Jetson may prove device presence, but its shared-memory GPU is not
+		// a schedulable discrete NVIDIA capability in this protocol yet.
+		return nil, nil
+	}
 	if runtime.GOOS != "windows" {
-		return DiscoverGPUs(ctx)
+		gpus, err := DiscoverGPUs(ctx)
+		if err != nil && !cfg.ExecutionEnabled {
+			// Hardware diagnostics remain visible in the local console. A
+			// missing driver must not prevent an authenticated, offline node
+			// from appearing in its owner's dashboard.
+			return nil, nil
+		}
+		return gpus, err
 	}
 	if !cfg.WindowsDirectMLExecutionEnabled {
-		return nil, fmt.Errorf("Windows provider session requires explicit DirectML test opt-in")
+		return nil, nil // Presence only; never invent an execution-qualified GPU.
 	}
 	adapters, err := windowsdirectml.Discover(ctx)
 	if err != nil {
