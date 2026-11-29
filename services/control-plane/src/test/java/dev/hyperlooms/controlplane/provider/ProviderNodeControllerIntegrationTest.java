@@ -1,8 +1,10 @@
 package dev.hyperlooms.controlplane.provider;
 
 import static org.hamcrest.Matchers.hasItem;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -10,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.hyperlooms.controlplane.shared.security.RequesterIdentity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
@@ -28,6 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
         "hyperlooms.requester-api.issuer-uri=https://issuer.example.invalid",
         "hyperlooms.requester-api.jwk-set-uri=https://issuer.example.invalid/jwks",
         "hyperlooms.requester-api.audience=hyperlooms-api",
+        "hyperlooms.provider-onboarding.enabled=true",
         "hyperlooms.requester-api.storage.bucket=hyperlooms-artifacts",
         "hyperlooms.requester-api.storage.endpoint=http://localhost:9000",
         "hyperlooms.requester-api.storage.path-style=true",
@@ -45,12 +49,46 @@ class ProviderNodeControllerIntegrationTest {
     private JdbcTemplate jdbc;
 
     private final List<UUID> nodes = new ArrayList<>();
+    private final List<UUID> invites = new ArrayList<>();
+    private final ObjectMapper json = new ObjectMapper();
 
     @AfterEach
     void cleanup() {
+        for (UUID invite : invites) {
+            jdbc.update("DELETE FROM provider_enrollment_invites WHERE id = ?", invite);
+        }
         for (UUID node : nodes) {
             jdbc.update("DELETE FROM provider_nodes WHERE id = ?", node);
         }
+    }
+
+    @Test
+    void ownerMayIssueOnlyTwoShortLivedInvitesWithWriteScope() throws Exception {
+        mvc.perform(post("/api/v1/providers/invites"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/providers/invites").with(requester("alice", "jobs:read")))
+                .andExpect(status().isForbidden());
+        for (int index = 0; index < 2; index++) {
+            String body = mvc.perform(post("/api/v1/providers/invites")
+                            .with(requester("alice", "jobs:write")))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.token").isString())
+                    .andReturn().getResponse().getContentAsString();
+            var issued = json.readTree(body);
+            UUID inviteId = UUID.fromString(issued.get("inviteId").asText());
+            invites.add(inviteId);
+            String token = issued.get("token").asText();
+            assertNotEquals(token, jdbc.queryForObject(
+                    "SELECT token_sha256 FROM provider_enrollment_invites WHERE id = ?",
+                    String.class, inviteId));
+        }
+        mvc.perform(post("/api/v1/providers/invites").with(requester("alice", "jobs:write")))
+                .andExpect(status().isTooManyRequests());
+        String bobBody = mvc.perform(post("/api/v1/providers/invites")
+                        .with(requester("bob", "jobs:write")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        invites.add(UUID.fromString(json.readTree(bobBody).get("inviteId").asText()));
     }
 
     @Test

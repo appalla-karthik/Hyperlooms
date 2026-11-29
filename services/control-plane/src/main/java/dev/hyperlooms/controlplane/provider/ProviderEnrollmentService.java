@@ -54,6 +54,27 @@ public class ProviderEnrollmentService {
         return new ProviderEnrollmentInvite(inviteId, token, expiresAt);
     }
 
+    /** Private owner self-service gate; serializes quota checks per issuer-scoped owner. */
+    public ProviderEnrollmentInvite issueOwnerInvite(String ownerSubject) {
+        if (ownerSubject == null || !ownerSubject.matches("oidc:[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("verified owner identity is required");
+        }
+        return transactions.execute(status -> {
+            jdbc.queryForObject("""
+                    SELECT 1 FROM (SELECT pg_advisory_xact_lock(22015, hashtext(?))) AS owner_lock
+                    """, Integer.class, ownerSubject);
+            Integer active = jdbc.queryForObject("""
+                    SELECT count(*) FROM provider_enrollment_invites
+                    WHERE owner_subject = ? AND consumed_at IS NULL AND revoked_at IS NULL
+                      AND expires_at > clock_timestamp()
+                    """, Integer.class, ownerSubject);
+            if (active == null || active >= 2) {
+                throw new OwnerInviteLimitExceededException();
+            }
+            return issueInvite(ownerSubject, Duration.ofMinutes(15));
+        });
+    }
+
     /** Redemption creates only a PENDING/OFFLINE node; it does not authenticate an agent session. */
     public ProviderEnrollmentResult redeemInvite(String token) {
         if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {

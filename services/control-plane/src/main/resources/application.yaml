@@ -25,6 +25,7 @@ spring:
 
 server:
   port: ${HYPERLOOMS_CONTROL_PLANE_PORT:8080}
+  address: ${HYPERLOOMS_CONTROL_PLANE_BIND_ADDRESS:127.0.0.1}
   shutdown: graceful
   error:
     include-message: never
@@ -53,6 +54,8 @@ springdoc:
     tags-sorter: alpha
 
 hyperlooms:
+  provider-onboarding:
+    enabled: ${HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED:false}
   windows-directml-test:
     enabled: ${HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED:false}
   scheduler:
