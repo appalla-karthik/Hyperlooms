@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -117,6 +119,73 @@ func TestLocalSetupCheckRequiresSameOriginAndSerializesRuns(t *testing.T) {
 		!strings.Contains(response.Body.String(), `"localGpuSmokePass":true`) {
 		t.Fatalf("local setup check failed: %d calls=%d body=%s", response.Code, calls, response.Body.String())
 	}
+}
+
+func TestRuntimeSelectionIsLocalSameOriginAndWindowsOnly(t *testing.T) {
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	request := func(origin string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/setup/runtime",
+			strings.NewReader(`{"pythonPath":"relative/python.exe"}`))
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Header.Set("Origin", origin)
+		return req
+	}
+	response := httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://attacker.example"))
+	if response.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin runtime selection accepted: %d", response.Code)
+	}
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://localhost:9091"))
+	if response.Code != http.StatusBadRequest && response.Code != http.StatusNotFound {
+		t.Fatalf("invalid or non-Windows runtime selection accepted: %d", response.Code)
+	}
+}
+
+func TestWindowsRuntimeSelectionPersistsThroughLocalConsole(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("installed Windows runtime selection")
+	}
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	prior, existed := os.LookupEnv("HYPERLOOMS_DIRECTML_PYTHON")
+	t.Cleanup(func() {
+		if existed {
+			_ = os.Setenv("HYPERLOOMS_DIRECTML_PYTHON", prior)
+		} else {
+			_ = os.Unsetenv("HYPERLOOMS_DIRECTML_PYTHON")
+		}
+	})
+	_ = os.Unsetenv("HYPERLOOMS_DIRECTML_PYTHON")
+	python := filepath.Join(root, "venv", "python.exe")
+	if err := os.MkdirAll(filepath.Dir(python), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(python, []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	post := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/setup/runtime",
+		strings.NewReader(`{"pythonPath":`+jsonString(python)+`}`))
+	post.RemoteAddr = "127.0.0.1:50000"
+	post.Header.Set("Origin", "http://localhost:9091")
+	response := httptest.NewRecorder()
+	server.handler().ServeHTTP(response, post)
+	if response.Code != http.StatusOK {
+		t.Fatalf("runtime selection failed: %d %s", response.Code, response.Body.String())
+	}
+	get := httptest.NewRequest(http.MethodGet, "http://localhost:9091/api/setup/runtime", nil)
+	get.RemoteAddr = "127.0.0.1:50000"
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, get)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), jsonString(python)) {
+		t.Fatalf("runtime selection was not persisted: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func jsonString(value string) string {
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
 }
 
 func TestLocalIdentityRequestNeverReturnsPrivateKey(t *testing.T) {

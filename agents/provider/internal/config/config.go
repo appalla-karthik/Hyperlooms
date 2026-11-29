@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 const (
@@ -116,9 +118,10 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("execution requires input read and enrolled gRPC configuration")
 	}
 	if cfg.WindowsDirectMLExecutionEnabled {
+		pythonPath, pythonErr := windowsdirectml.ConfiguredPython()
 		if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" || !cfg.ExecutionEnabled ||
 			cfg.WindowsAMDVRAMBytes == 0 || cfg.RuntimeRecoveryEnabled ||
-			!filepath.IsAbs(valueOrDefault("HYPERLOOMS_DIRECTML_PYTHON", "")) {
+			pythonErr != nil || !filepath.IsAbs(pythonPath) {
 			return Config{}, fmt.Errorf("Windows DirectML test execution requires native Windows amd64, execution/input gates, a 1-64 GiB memory claim, an absolute Python path, and no Docker recovery")
 		}
 	}

@@ -61,6 +61,12 @@
             </div>
             <button id="setup-check-button" class="setup-check-button" type="button">Run GPU check <span aria-hidden="true">&#8599;</span></button>
           </div>
+          <form id="python-form" class="identity-form">
+            <label for="python-path">PyTorch/DirectML Python executable</label>
+            <div class="identity-row"><input id="python-path" name="pythonPath" type="text" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="C:\Users\you\...\.venv-directml\Scripts\python.exe"><button id="python-save-button" class="setup-check-button" type="submit">Use this Python <span aria-hidden="true">&#8599;</span></button></div>
+            <p class="panel-note">Select the existing python.exe where torch and torch-directml are installed. Hyperlooms does not download or install them in this preview. The path stays on this PC; saving it does not enable jobs.</p>
+          </form>
+          <div id="python-status" class="setup-check-status" role="status">Checking selected runtime.</div>
           <div id="setup-check-status" class="setup-check-status" role="status">Not run on this session.</div>
           <div id="setup-check-details" class="setup-check-details" aria-live="polite"></div>
         </section>

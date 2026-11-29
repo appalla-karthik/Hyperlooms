@@ -11,9 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -172,11 +170,9 @@ func runPython(ctx context.Context, mode string, input []byte, timeout time.Dura
 	if runtime.GOOS != "windows" {
 		return nil, errors.New("DirectML local runner requires native Windows")
 	}
-	python := strings.TrimSpace(os.Getenv("HYPERLOOMS_DIRECTML_PYTHON"))
-	if python == "" {
-		python = "python.exe"
-	} else if !filepath.IsAbs(python) {
-		return nil, errors.New("HYPERLOOMS_DIRECTML_PYTHON must be an absolute python.exe path")
+	python, err := SelectedPython()
+	if err != nil {
+		return nil, err
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

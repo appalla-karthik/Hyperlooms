@@ -138,7 +138,7 @@ async function refresh() {
 }
 
 byId("refresh-button").addEventListener("click", refresh);
-async function runSetupCheck() {
+async function performSetupCheck() {
   const button = byId("setup-check-button");
   const status = byId("setup-check-status");
   const details = byId("setup-check-details");
@@ -177,7 +177,51 @@ async function runSetupCheck() {
     button.disabled = false;
   }
 }
+let setupCheckTask = Promise.resolve();
+function runSetupCheck() {
+  setupCheckTask = setupCheckTask.catch(() => {}).then(performSetupCheck);
+  return setupCheckTask;
+}
 byId("setup-check-button").addEventListener("click", runSetupCheck);
+async function loadPythonSelection() {
+  try {
+    const response = await fetch("/api/setup/runtime", { cache: "no-store" });
+    if (response.status === 404) {
+      byId("python-form").hidden = true;
+      byId("python-status").hidden = true;
+      return;
+    }
+    if (!response.ok) throw new Error("Runtime selection unavailable");
+    const selection = await response.json();
+    byId("python-path").value = selection.pythonPath || "";
+    set("python-status", selection.pythonPath
+      ? "Python runtime selected. Run the GPU check to verify it."
+      : "No Python runtime selected. Local check will try python.exe on PATH.");
+  } catch {
+    set("python-status", "Could not read runtime selection. Check the local agent log.");
+  }
+}
+byId("python-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = byId("python-save-button");
+  button.disabled = true;
+  set("python-status", "Saving selected runtime on this PC.");
+  try {
+    const response = await fetch("/api/setup/runtime", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pythonPath: byId("python-path").value.trim() }),
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Python selection rejected (${response.status}). Use an existing absolute path to python.exe.`);
+    set("python-status", "Python path saved locally. Running a GPU check now.");
+    await runSetupCheck();
+  } catch (error) {
+    set("python-status", error instanceof Error ? error.message : "Python selection failed.");
+  } finally {
+    button.disabled = false;
+  }
+});
 byId("identity-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = byId("identity-button");
@@ -257,6 +301,7 @@ function updateActiveLink() {
 window.addEventListener("hashchange", updateActiveLink);
 updateActiveLink();
 refresh();
+void loadPythonSelection();
 setInterval(refresh, 3000);
 // The installer opens this local console on Windows. Run the diagnostic once
 // for this browser profile so setup immediately reports compatibility; the

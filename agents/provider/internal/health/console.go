@@ -6,9 +6,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 //go:embed console.html console.css console.js
@@ -23,9 +25,56 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /console.js", s.localOnly(s.consoleJS))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
 	mux.HandleFunc("POST /api/setup/check", s.localOnly(s.setupCheck))
+	mux.HandleFunc("GET /api/setup/runtime", s.localOnly(s.runtimeSelection))
+	mux.HandleFunc("POST /api/setup/runtime", s.localOnly(s.saveRuntimeSelection))
 	mux.HandleFunc("POST /api/setup/identity", s.localOnly(s.identityRequest))
 	mux.HandleFunc("POST /api/setup/activate", s.localOnly(s.activateConnection))
 	return mux
+}
+
+func (s *Server) runtimeSelection(writer http.ResponseWriter, _ *http.Request) {
+	if runtime.GOOS != "windows" {
+		http.Error(writer, "DirectML setup requires Windows", http.StatusNotFound)
+		return
+	}
+	path, err := windowsdirectml.ConfiguredPython()
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusConflict)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(writer).Encode(struct {
+		PythonPath string `json:"pythonPath"`
+	}{PythonPath: path})
+}
+
+func (s *Server) saveRuntimeSelection(writer http.ResponseWriter, request *http.Request) {
+	if !sameOrigin(request) {
+		http.Error(writer, "same-origin setup request required", http.StatusForbidden)
+		return
+	}
+	if runtime.GOOS != "windows" {
+		http.Error(writer, "DirectML setup requires Windows", http.StatusNotFound)
+		return
+	}
+	request.Body = http.MaxBytesReader(writer, request.Body, 2048)
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	var input struct {
+		PythonPath string `json:"pythonPath"`
+	}
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(writer, "invalid Python runtime selection", http.StatusBadRequest)
+		return
+	}
+	if err := windowsdirectml.SavePythonSelection(input.PythonPath); err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(writer).Encode(struct {
+		PythonPath string `json:"pythonPath"`
+	}{PythonPath: input.PythonPath})
 }
 
 // The console includes provider identifiers and diagnostic errors. Never serve it
