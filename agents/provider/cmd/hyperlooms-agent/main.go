@@ -39,6 +39,19 @@ func run() int {
 		fmt.Printf("hyperlooms-agent %s (%s)\n", version, commit)
 		return 0
 	}
+	if len(os.Args) == 2 && os.Args[1] == "configure" {
+		profile, err := io.ReadAll(io.LimitReader(os.Stdin, 16*1024+1))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "could not read connection profile")
+			return 1
+		}
+		if err := config.InstallConnectionProfile(profile); err != nil {
+			fmt.Fprintf(os.Stderr, "connection profile rejected: %v\n", err)
+			return 1
+		}
+		fmt.Println("Connection profile installed; restart the agent to connect.")
+		return 0
+	}
 	if len(os.Args) == 2 && os.Args[1] == "preflight" {
 		report := preflight.CheckHost(context.Background())
 		encoder := json.NewEncoder(os.Stdout)

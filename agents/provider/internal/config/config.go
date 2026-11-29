@@ -37,6 +37,10 @@ type Config struct {
 }
 
 func Load() (Config, error) {
+	connection, err := readConnectionFile()
+	if err != nil {
+		return Config{}, err
+	}
 	recoverySetting := valueOrDefault("HYPERLOOMS_AGENT_RUNTIME_RECOVERY_ENABLED", "false")
 	if recoverySetting != "true" && recoverySetting != "false" {
 		return Config{}, fmt.Errorf("HYPERLOOMS_AGENT_RUNTIME_RECOVERY_ENABLED must be true or false")
@@ -65,12 +69,12 @@ func Load() (Config, error) {
 		AgentID:                         valueOrDefault("HYPERLOOMS_AGENT_ID", defaultAgentID),
 		HealthAddress:                   valueOrDefault("HYPERLOOMS_AGENT_HEALTH_ADDRESS", defaultHealthAddress),
 		LogLevel:                        valueOrDefault("HYPERLOOMS_LOG_LEVEL", defaultLogLevel),
-		GrpcAddress:                     valueOrDefault("HYPERLOOMS_AGENT_GRPC_ADDRESS", ""),
-		NodeID:                          valueOrDefault("HYPERLOOMS_AGENT_NODE_ID", ""),
-		ServerCA:                        valueOrDefault("HYPERLOOMS_AGENT_SERVER_CA", ""),
-		ClientCert:                      valueOrDefault("HYPERLOOMS_AGENT_CLIENT_CERT", ""),
-		ClientKey:                       valueOrDefault("HYPERLOOMS_AGENT_CLIENT_KEY", ""),
-		StateDir:                        valueOrDefault("HYPERLOOMS_AGENT_STATE_DIR", ""),
+		GrpcAddress:                     valueOrDefault("HYPERLOOMS_AGENT_GRPC_ADDRESS", connection.GrpcAddress),
+		NodeID:                          valueOrDefault("HYPERLOOMS_AGENT_NODE_ID", connection.NodeID),
+		ServerCA:                        valueOrDefault("HYPERLOOMS_AGENT_SERVER_CA", connection.ServerCA),
+		ClientCert:                      valueOrDefault("HYPERLOOMS_AGENT_CLIENT_CERT", connection.ClientCert),
+		ClientKey:                       valueOrDefault("HYPERLOOMS_AGENT_CLIENT_KEY", connection.ClientKey),
+		StateDir:                        valueOrDefault("HYPERLOOMS_AGENT_STATE_DIR", connection.StateDir),
 		RuntimeRecoveryEnabled:          recoverySetting == "true",
 		InputReadEnabled:                inputReadSetting == "true",
 		ExecutionEnabled:                executionSetting == "true",

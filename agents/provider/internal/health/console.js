@@ -107,7 +107,7 @@ function render(data) {
   set("next-message", data.connection === "not_configured"
     ? "This agent is running locally and checking your GPU, but it is not enrolled. An operator must issue an invite, bind your client certificate, and provide connection settings before a secure session can start."
     : data.connection === "connected"
-      ? "Secure reporting is active. Your GPU still needs independent verification before it can accept a workload."
+      ? "Secure reporting is active. Connection alone does not approve a GPU or enable jobs; check your owner dashboard for review and availability."
       : "The agent is retrying its outbound secure connection. Check the diagnostic above, certificate paths, network reachability, and NVIDIA discovery.");
 }
 
@@ -138,6 +138,45 @@ async function refresh() {
 }
 
 byId("refresh-button").addEventListener("click", refresh);
+byId("setup-check-button").addEventListener("click", async () => {
+  const button = byId("setup-check-button");
+  const status = byId("setup-check-status");
+  const details = byId("setup-check-details");
+  button.disabled = true;
+  status.className = "setup-check-status";
+  status.textContent = "Running a bounded local GPU calculation. This can take about a minute.";
+  details.replaceChildren();
+  try {
+    const response = await fetch("/api/setup/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Compatibility check unavailable (${response.status})`);
+    const report = await response.json();
+    status.classList.add(report.localGpuSmokePass ? "passed" : "failed");
+    status.textContent = report.localGpuSmokePass
+      ? `Local GPU check passed on ${report.adapterName}. Enrollment and operator approval are still required.`
+      : "Local GPU check did not pass. This machine cannot join the Windows test lane yet.";
+    const labels = { host_platform: "Host platform", amd_discovery: "AMD adapter", directml_smoke: "GPU compute", adapter_match: "Adapter match" };
+    (Array.isArray(report.checks) ? report.checks : []).forEach((check) => {
+      const item = document.createElement("div");
+      item.className = "setup-check-item";
+      const heading = document.createElement("strong");
+      heading.textContent = `${check.passed ? "PASS" : "CHECK"} / ${labels[check.name] || check.name}`;
+      const detail = document.createElement("span");
+      detail.textContent = check.detail;
+      item.append(heading, detail);
+      details.append(item);
+    });
+  } catch (error) {
+    status.classList.add("failed");
+    status.textContent = error instanceof Error ? error.message : "Compatibility check unavailable.";
+  } finally {
+    button.disabled = false;
+  }
+});
 const navLinks = [...document.querySelectorAll(".nav-link")];
 function updateActiveLink() {
   const selected = navLinks.find((link) => link.hash === window.location.hash) || navLinks[0];

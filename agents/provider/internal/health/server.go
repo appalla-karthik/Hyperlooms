@@ -10,15 +10,18 @@ import (
 	"time"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 const shutdownTimeout = 5 * time.Second
 
 type Server struct {
-	address string
-	logger  *slog.Logger
-	ready   atomic.Bool
-	state   *status.Store
+	address    string
+	logger     *slog.Logger
+	ready      atomic.Bool
+	state      *status.Store
+	setupBusy  atomic.Bool
+	checkSetup func(context.Context) windowsdirectml.SetupReport
 }
 
 type response struct {
@@ -31,7 +34,8 @@ func NewServer(address string, logger *slog.Logger, shared ...*status.Store) *Se
 	if len(shared) != 0 && shared[0] != nil {
 		state = shared[0]
 	}
-	return &Server{address: address, logger: logger, state: state}
+	return &Server{address: address, logger: logger, state: state,
+		checkSetup: windowsdirectml.CheckSetup}
 }
 
 func (s *Server) SetReady(ready bool) {
@@ -45,7 +49,7 @@ func (s *Server) Run(ctx context.Context) error {
 		Handler:           s.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
+		WriteTimeout:      90 * time.Second, // bounded local DirectML setup smoke
 		IdleTimeout:       30 * time.Second,
 	}
 

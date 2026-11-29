@@ -18,8 +18,9 @@
       <div class="sidebar-label">PROVIDER / LOCAL</div>
       <nav aria-label="Sections">
         <a class="nav-link active" href="#overview"><span class="nav-index">01</span> Overview <span aria-hidden="true">&#8599;</span></a>
-        <a class="nav-link" href="#hardware"><span class="nav-index">02</span> Hardware <span aria-hidden="true">&#8599;</span></a>
-        <a class="nav-link" href="#activity"><span class="nav-index">03</span> Activity <span aria-hidden="true">&#8599;</span></a>
+        <a class="nav-link" href="#setup"><span class="nav-index">02</span> Compatibility <span aria-hidden="true">&#8599;</span></a>
+        <a class="nav-link" href="#hardware"><span class="nav-index">03</span> Hardware <span aria-hidden="true">&#8599;</span></a>
+        <a class="nav-link" href="#activity"><span class="nav-index">04</span> Activity <span aria-hidden="true">&#8599;</span></a>
       </nav>
       <div class="sidebar-bottom"><span class="sidebar-signal" aria-hidden="true"></span><span>ON THIS MACHINE<br><small>Not a public dashboard</small></span></div>
     </aside>
@@ -50,6 +51,19 @@
           <article class="summary-item"><div class="summary-index">03 / CONTROL PLANE</div><div id="control-plane" class="summary-value mono">Not configured</div><div id="last-heartbeat" class="summary-detail">No heartbeat yet</div></article>
         </section>
 
+        <section id="setup" class="panel setup-panel" aria-labelledby="setup-title">
+          <div class="panel-topline"><span>SETUP / PRIVATE PREVIEW</span><span>LOCAL CHECK</span></div>
+          <div class="setup-content">
+            <div>
+              <h2 id="setup-title">Windows AMD compatibility<span class="heading-period">.</span></h2>
+              <p>Run a small PyTorch/DirectML calculation on this PC. The check confirms that a discrete AMD adapter actually computed the result; it does not enroll the machine or enable jobs.</p>
+            </div>
+            <button id="setup-check-button" class="setup-check-button" type="button">Run GPU check <span aria-hidden="true">&#8599;</span></button>
+          </div>
+          <div id="setup-check-status" class="setup-check-status" role="status">Not run on this session.</div>
+          <div id="setup-check-details" class="setup-check-details" aria-live="polite"></div>
+        </section>
+
         <div class="content-grid">
           <section id="hardware" class="panel hardware-panel" aria-labelledby="gpu-title">
             <div class="panel-topline"><span>HARDWARE INVENTORY</span><span>01 / 02</span></div>
@@ -59,7 +73,7 @@
             <div id="experimental-hardware" hidden>
               <div class="panel-topline"><span>EXPERIMENTAL WINDOWS / AMD</span><span>DIAGNOSTIC ONLY</span></div>
               <div id="experimental-gpu-list" class="gpu-list"></div>
-              <p class="panel-note">These adapters are not reported to the control plane or eligible for remote jobs. WMI memory is an estimate, not qualified VRAM.</p>
+              <p class="panel-note">This diagnostic list alone does not report a GPU or make it eligible for jobs. A separately enrolled, opt-in test session may report one smoke-tested adapter. WMI memory is not qualified VRAM.</p>
             </div>
           </section>
 

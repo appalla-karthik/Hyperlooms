@@ -1,14 +1,17 @@
 package health
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 func TestReadinessReflectsServerState(t *testing.T) {
@@ -77,5 +80,38 @@ func TestConsoleAssetsAreEmbedded(t *testing.T) {
 		if response.Code != http.StatusOK || response.Body.Len() == 0 {
 			t.Fatalf("asset %s was unavailable: %d", path, response.Code)
 		}
+	}
+}
+
+func TestLocalSetupCheckRequiresSameOriginAndSerializesRuns(t *testing.T) {
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	calls := 0
+	server.checkSetup = func(context.Context) windowsdirectml.SetupReport {
+		calls++
+		return windowsdirectml.SetupReport{LocalGpuSmokePass: true, AdapterName: "AMD Radeon RX 6500M"}
+	}
+	request := func(origin string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/setup/check", nil)
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Header.Set("Origin", origin)
+		return req
+	}
+	response := httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://attacker.example"))
+	if response.Code != http.StatusForbidden || calls != 0 {
+		t.Fatalf("cross-origin setup request was accepted: %d calls=%d", response.Code, calls)
+	}
+	server.setupBusy.Store(true)
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://localhost:9091"))
+	if response.Code != http.StatusConflict || calls != 0 {
+		t.Fatalf("concurrent setup request was accepted: %d calls=%d", response.Code, calls)
+	}
+	server.setupBusy.Store(false)
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request("http://localhost:9091"))
+	if response.Code != http.StatusOK || calls != 1 ||
+		!strings.Contains(response.Body.String(), `"localGpuSmokePass":true`) {
+		t.Fatalf("local setup check failed: %d calls=%d body=%s", response.Code, calls, response.Body.String())
 	}
 }

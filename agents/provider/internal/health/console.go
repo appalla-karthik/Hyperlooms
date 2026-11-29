@@ -19,6 +19,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /console.css", s.localOnly(s.consoleCSS))
 	mux.HandleFunc("GET /console.js", s.localOnly(s.consoleJS))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
+	mux.HandleFunc("POST /api/setup/check", s.localOnly(s.setupCheck))
 	return mux
 }
 
@@ -64,6 +65,20 @@ func (s *Server) consoleJS(writer http.ResponseWriter, _ *http.Request) {
 func (s *Server) status(writer http.ResponseWriter, _ *http.Request) {
 	writer.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(writer).Encode(s.state.Get())
+}
+
+func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
+	if request.Header.Get("Origin") != "http://"+request.Host {
+		http.Error(writer, "same-origin setup request required", http.StatusForbidden)
+		return
+	}
+	if !s.setupBusy.CompareAndSwap(false, true) {
+		http.Error(writer, "compatibility check already running", http.StatusConflict)
+		return
+	}
+	defer s.setupBusy.Store(false)
+	writer.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(writer).Encode(s.checkSetup(request.Context()))
 }
 
 func serveConsoleFile(writer http.ResponseWriter, name string) {
