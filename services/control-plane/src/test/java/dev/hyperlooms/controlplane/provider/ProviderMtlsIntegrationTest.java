@@ -6,6 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -35,7 +39,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.test.web.servlet.MockMvc;
 
 import dev.hyperlooms.controlplane.job.InputObjectMissingException;
 import dev.hyperlooms.controlplane.job.InputObjectStore;
@@ -43,6 +51,7 @@ import dev.hyperlooms.controlplane.job.LeaseAssignment;
 import dev.hyperlooms.controlplane.job.LeaseExecutionPlanService;
 import dev.hyperlooms.controlplane.job.ScopedInputReadService;
 import dev.hyperlooms.controlplane.job.SchedulerClaimService;
+import dev.hyperlooms.controlplane.shared.security.RequesterIdentity;
 import dev.hyperlooms.protocol.agent.v1.AgentArtifactServiceGrpc;
 import dev.hyperlooms.protocol.agent.v1.AgentCommandStaged;
 import dev.hyperlooms.protocol.agent.v1.AgentHeartbeat;
@@ -65,7 +74,20 @@ import io.grpc.stub.StreamObserver;
 
 /** Real TLS + PostgreSQL boundary; GPU discovery is deliberately not simulated here. */
 @Tag("integration")
-@SpringBootTest(properties = "hyperlooms.agent.command-staging-enabled=true")
+@SpringBootTest(properties = {
+        "hyperlooms.agent.command-staging-enabled=true",
+        "hyperlooms.requester-api.enabled=true",
+        "hyperlooms.requester-api.issuer-uri=https://issuer.example.invalid",
+        "hyperlooms.requester-api.jwk-set-uri=https://issuer.example.invalid/jwks",
+        "hyperlooms.requester-api.audience=hyperlooms-api",
+        "hyperlooms.requester-api.storage.bucket=hyperlooms-artifacts",
+        "hyperlooms.requester-api.storage.endpoint=http://localhost:9000",
+        "hyperlooms.requester-api.storage.path-style=true",
+        "hyperlooms.requester-api.storage.allow-insecure-local-endpoint=true",
+        "hyperlooms.requester-api.storage.access-key=hyperlooms-local",
+        "hyperlooms.requester-api.storage.secret-key=local-development-only-change-me"
+})
+@AutoConfigureMockMvc
 class ProviderMtlsIntegrationTest {
 
     @TempDir
@@ -87,6 +109,9 @@ class ProviderMtlsIntegrationTest {
     private ProviderNodeReadService reads;
 
     @Autowired
+    private MockMvc mvc;
+
+    @Autowired
     private SchedulerClaimService claims;
 
     @Autowired
@@ -104,7 +129,10 @@ class ProviderMtlsIntegrationTest {
                 "Set HYPERLOOMS_TEST_PROVIDER_AGENT to the built Go agent");
         Assumptions.assumeTrue(pkiBinary != null && Files.isExecutable(Path.of(pkiBinary)),
                 "Set HYPERLOOMS_TEST_LAN_PKI to the built operator test-PKI helper");
-        String owner = "mtls-go-agent:" + UUID.randomUUID();
+        Jwt ownerJwt = Jwt.withTokenValue("test").header("alg", "none")
+                .issuer("https://issuer.example.invalid")
+                .subject("mtls-go-agent-" + UUID.randomUUID()).build();
+        String owner = RequesterIdentity.fromVerifiedJwt(ownerJwt);
         ProviderEnrollmentInvite invite = enrollment.issueInvite(owner, Duration.ofMinutes(30));
         inviteIds.add(invite.inviteId());
         UUID nodeId = enrollment.redeemInvite(invite.token()).nodeId();
@@ -168,6 +196,21 @@ class ProviderMtlsIntegrationTest {
                 assertEquals("OFFLINE", visible.availabilityState());
                 assertEquals(0L, jdbc.queryForObject(
                         "SELECT COUNT(*) FROM provider_gpus WHERE node_id = ?", Long.class, nodeId));
+                mvc.perform(get("/api/v1/providers")
+                                .with(jwt().jwt(ownerJwt).authorities(
+                                        new SimpleGrantedAuthority("SCOPE_jobs:read"))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$[0].nodeId").value(nodeId.toString()))
+                        .andExpect(jsonPath("$[0].connectionState").value("ONLINE"))
+                        .andExpect(jsonPath("$[0].enrollmentState").value("VERIFIED"))
+                        .andExpect(jsonPath("$[0].availabilityState").value("OFFLINE"));
+                Jwt differentOwner = Jwt.withTokenValue("test").header("alg", "none")
+                        .issuer("https://issuer.example.invalid").subject("someone-else").build();
+                mvc.perform(get("/api/v1/providers")
+                                .with(jwt().jwt(differentOwner).authorities(
+                                        new SimpleGrantedAuthority("SCOPE_jobs:read"))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.length()").value(0));
             } finally {
                 process.destroy();
                 if (!process.waitFor(5, TimeUnit.SECONDS)) {
