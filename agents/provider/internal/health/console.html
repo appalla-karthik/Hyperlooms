@@ -56,6 +56,11 @@
             <div class="panel-heading"><h2 id="gpu-title">Detected GPUs<span class="heading-period">.</span></h2><span id="gpu-count" class="counter">0 detected</span></div>
             <div id="gpu-list" class="gpu-list"><p class="empty">Waiting for hardware discovery.</p></div>
             <p class="panel-note">Discovery reads the local NVIDIA driver. A detected GPU is only a claim; it is not verified or available for jobs until the control plane approves it.</p>
+            <div id="experimental-hardware" hidden>
+              <div class="panel-topline"><span>EXPERIMENTAL WINDOWS / AMD</span><span>DIAGNOSTIC ONLY</span></div>
+              <div id="experimental-gpu-list" class="gpu-list"></div>
+              <p class="panel-note">These adapters are not reported to the control plane or eligible for remote jobs. WMI memory is an estimate, not qualified VRAM.</p>
+            </div>
           </section>
 
           <section class="panel session-panel" aria-labelledby="details-title">
@@ -83,7 +88,7 @@
         </section>
       </main>
 
-      <footer><span>HYPERLOOMS / PROVIDER AGENT</span><span>Local status only. No workload execution yet.</span></footer>
+      <footer><span>HYPERLOOMS / PROVIDER AGENT</span><span>Local status only. Execution requires independent qualification.</span></footer>
     </div>
   </div>
 </body>

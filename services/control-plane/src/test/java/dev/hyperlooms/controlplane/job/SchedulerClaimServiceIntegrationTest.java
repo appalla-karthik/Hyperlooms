@@ -81,6 +81,58 @@ class SchedulerClaimServiceIntegrationTest {
     private JdbcTemplate jdbc;
 
     @Test
+    void directMlBackendIsMatchedAndItsResultIsVerified() throws Exception {
+        UUID recipeId = recipe(1024L * 1024 * 1024);
+        UUID jobId = verifiedQueuedJob(recipeId);
+        UUID nodeId = provider(4L * 1024 * 1024 * 1024);
+        jdbc.update("UPDATE workload_recipes SET execution_backend = 'windows_directml' WHERE id = ?", recipeId);
+        assertTrue(claims.claimNext().isEmpty(), "CUDA GPU must not claim DirectML recipe");
+        jdbc.update("UPDATE provider_gpus SET execution_backend = 'windows_directml', "
+                + "cuda_version = '', runtime_version = 'test-directml' WHERE node_id = ?", nodeId);
+        LeaseAssignment assignment = claims.claimNext().orElseThrow();
+        assertEquals(jobId, assignment.jobId());
+        ProviderPeerIdentity identity = peer(nodeId, "directml");
+        acknowledgements.acknowledge(identity, assignment.leaseId(), assignment.fencingToken());
+        assertEquals("windows_directml", executionPlans.loadCurrentForPeer(identity,
+                assignment.leaseId(), assignment.fencingToken()).executionBackend());
+        LeaseExecutionCommand command = executionCommands.prepareForPeer(identity,
+                assignment.leaseId(), assignment.fencingToken());
+        assertEquals("windows_directml", command.executionBackend());
+        executionCommands.acknowledgeStaged(identity, assignment.leaseId(), command.id(),
+                assignment.fencingToken());
+        runtime.advance(identity, assignment.leaseId(), command.id(),
+                assignment.fencingToken(), LeaseRuntimeService.Action.STARTING);
+        runtime.advance(identity, assignment.leaseId(), command.id(),
+                assignment.fencingToken(), LeaseRuntimeService.Action.RUNNING);
+        Map<String, byte[]> objects = new HashMap<>();
+        InputObjectStore store = new InputObjectStore() {
+            @Override public InputStream get(String key) {
+                byte[] content = objects.get(key);
+                if (content == null) throw new InputObjectMissingException();
+                return new ByteArrayInputStream(content);
+            }
+            @Override public void put(String key, byte[] content) { throw new UnsupportedOperationException(); }
+            @Override public boolean putIfAbsent(String key, byte[] content) {
+                return objects.putIfAbsent(key, content) == null;
+            }
+        };
+        @SuppressWarnings("unchecked")
+        ObjectProvider<InputObjectStore> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(store);
+        VerifiedResultService results = new VerifiedResultService(jdbc, transactions, runtime, provider);
+        byte[] directml = ("{\"schemaVersion\":1,\"device\":\"directml\",\"epochs\":20,"
+                + "\"weights\":[1.5],\"bias\":0.5,\"meanSquaredError\":0.01}")
+                .getBytes(StandardCharsets.US_ASCII);
+        byte[] cuda = new String(directml, StandardCharsets.US_ASCII)
+                .replace("\"directml\"", "\"cuda\"").getBytes(StandardCharsets.US_ASCII);
+        assertThrows(LeaseExecutionDeniedException.class, () -> results.complete(identity,
+                assignment.leaseId(), command.id(), assignment.fencingToken(), cuda, sha256(cuda)));
+        assertEquals(sha256(directml), results.complete(identity, assignment.leaseId(), command.id(),
+                assignment.fencingToken(), directml, sha256(directml)));
+        assertEquals("SUCCEEDED", value("SELECT state FROM jobs WHERE id = ?", jobId));
+    }
+
+    @Test
     void ownerStopFencesRunningLeaseAndReconcilesCanceled() throws Exception {
         UUID recipeId = recipe(1024L * 1024 * 1024);
         UUID jobId = verifiedQueuedJob(recipeId);

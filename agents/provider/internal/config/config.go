@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -18,18 +20,20 @@ const (
 var canonicalNodeID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 type Config struct {
-	AgentID                string
-	HealthAddress          string
-	LogLevel               string
-	GrpcAddress            string
-	NodeID                 string
-	ServerCA               string
-	ClientCert             string
-	ClientKey              string
-	StateDir               string
-	RuntimeRecoveryEnabled bool
-	InputReadEnabled       bool
-	ExecutionEnabled       bool
+	AgentID                         string
+	HealthAddress                   string
+	LogLevel                        string
+	GrpcAddress                     string
+	NodeID                          string
+	ServerCA                        string
+	ClientCert                      string
+	ClientKey                       string
+	StateDir                        string
+	RuntimeRecoveryEnabled          bool
+	InputReadEnabled                bool
+	ExecutionEnabled                bool
+	WindowsDirectMLExecutionEnabled bool
+	WindowsAMDVRAMBytes             uint64
 }
 
 func Load() (Config, error) {
@@ -45,19 +49,33 @@ func Load() (Config, error) {
 	if executionSetting != "true" && executionSetting != "false" {
 		return Config{}, fmt.Errorf("HYPERLOOMS_AGENT_EXECUTION_ENABLED must be true or false")
 	}
+	windowsSetting := valueOrDefault("HYPERLOOMS_AGENT_WINDOWS_DIRECTML_EXECUTION_ENABLED", "false")
+	if windowsSetting != "true" && windowsSetting != "false" {
+		return Config{}, fmt.Errorf("HYPERLOOMS_AGENT_WINDOWS_DIRECTML_EXECUTION_ENABLED must be true or false")
+	}
+	var windowsVRAM uint64
+	if value := valueOrDefault("HYPERLOOMS_WINDOWS_AMD_VRAM_BYTES", ""); value != "" {
+		var parseErr error
+		windowsVRAM, parseErr = strconv.ParseUint(value, 10, 64)
+		if parseErr != nil || windowsVRAM < 1<<30 || windowsVRAM > 64<<30 {
+			return Config{}, fmt.Errorf("HYPERLOOMS_WINDOWS_AMD_VRAM_BYTES must be 1-64 GiB in bytes")
+		}
+	}
 	cfg := Config{
-		AgentID:                valueOrDefault("HYPERLOOMS_AGENT_ID", defaultAgentID),
-		HealthAddress:          valueOrDefault("HYPERLOOMS_AGENT_HEALTH_ADDRESS", defaultHealthAddress),
-		LogLevel:               valueOrDefault("HYPERLOOMS_LOG_LEVEL", defaultLogLevel),
-		GrpcAddress:            valueOrDefault("HYPERLOOMS_AGENT_GRPC_ADDRESS", ""),
-		NodeID:                 valueOrDefault("HYPERLOOMS_AGENT_NODE_ID", ""),
-		ServerCA:               valueOrDefault("HYPERLOOMS_AGENT_SERVER_CA", ""),
-		ClientCert:             valueOrDefault("HYPERLOOMS_AGENT_CLIENT_CERT", ""),
-		ClientKey:              valueOrDefault("HYPERLOOMS_AGENT_CLIENT_KEY", ""),
-		StateDir:               valueOrDefault("HYPERLOOMS_AGENT_STATE_DIR", ""),
-		RuntimeRecoveryEnabled: recoverySetting == "true",
-		InputReadEnabled:       inputReadSetting == "true",
-		ExecutionEnabled:       executionSetting == "true",
+		AgentID:                         valueOrDefault("HYPERLOOMS_AGENT_ID", defaultAgentID),
+		HealthAddress:                   valueOrDefault("HYPERLOOMS_AGENT_HEALTH_ADDRESS", defaultHealthAddress),
+		LogLevel:                        valueOrDefault("HYPERLOOMS_LOG_LEVEL", defaultLogLevel),
+		GrpcAddress:                     valueOrDefault("HYPERLOOMS_AGENT_GRPC_ADDRESS", ""),
+		NodeID:                          valueOrDefault("HYPERLOOMS_AGENT_NODE_ID", ""),
+		ServerCA:                        valueOrDefault("HYPERLOOMS_AGENT_SERVER_CA", ""),
+		ClientCert:                      valueOrDefault("HYPERLOOMS_AGENT_CLIENT_CERT", ""),
+		ClientKey:                       valueOrDefault("HYPERLOOMS_AGENT_CLIENT_KEY", ""),
+		StateDir:                        valueOrDefault("HYPERLOOMS_AGENT_STATE_DIR", ""),
+		RuntimeRecoveryEnabled:          recoverySetting == "true",
+		InputReadEnabled:                inputReadSetting == "true",
+		ExecutionEnabled:                executionSetting == "true",
+		WindowsDirectMLExecutionEnabled: windowsSetting == "true",
+		WindowsAMDVRAMBytes:             windowsVRAM,
 	}
 
 	if strings.TrimSpace(cfg.AgentID) == "" {
@@ -90,8 +108,21 @@ func Load() (Config, error) {
 	if cfg.InputReadEnabled && cfg.GrpcAddress == "" {
 		return Config{}, fmt.Errorf("input read requires enrolled agent gRPC configuration")
 	}
-	if cfg.ExecutionEnabled && (!cfg.InputReadEnabled || !cfg.RuntimeRecoveryEnabled || cfg.GrpcAddress == "") {
-		return Config{}, fmt.Errorf("execution requires input read, runtime recovery, and enrolled gRPC configuration")
+	if cfg.ExecutionEnabled && (!cfg.InputReadEnabled || cfg.GrpcAddress == "") {
+		return Config{}, fmt.Errorf("execution requires input read and enrolled gRPC configuration")
+	}
+	if cfg.WindowsDirectMLExecutionEnabled {
+		if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" || !cfg.ExecutionEnabled ||
+			cfg.WindowsAMDVRAMBytes == 0 || cfg.RuntimeRecoveryEnabled ||
+			!filepath.IsAbs(valueOrDefault("HYPERLOOMS_DIRECTML_PYTHON", "")) {
+			return Config{}, fmt.Errorf("Windows DirectML test execution requires native Windows amd64, execution/input gates, a 1-64 GiB memory claim, an absolute Python path, and no Docker recovery")
+		}
+	}
+	if cfg.ExecutionEnabled && runtime.GOOS == "linux" && runtime.GOARCH == "amd64" && !cfg.RuntimeRecoveryEnabled {
+		return Config{}, fmt.Errorf("Linux execution requires runtime recovery")
+	}
+	if cfg.ExecutionEnabled && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") && !cfg.WindowsDirectMLExecutionEnabled {
+		return Config{}, fmt.Errorf("remote execution requires Linux amd64 or an explicitly enabled native Windows DirectML test lane")
 	}
 
 	return cfg, nil

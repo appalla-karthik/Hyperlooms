@@ -44,9 +44,9 @@ public final class VerifiedResultService {
                 || !declaredHash.equals(sha256(data))) {
             throw new LeaseExecutionDeniedException();
         }
-        validateRecipeResult(data);
         LeaseRuntimeService.Candidate candidate = transactions.execute(status -> {
             var current = runtime.currentLocked(peer, leaseId, commandId, token);
+            validateRecipeResult(data, current.executionBackend());
             if (!("RUNNING".equals(current.jobState()) && "RUNNING".equals(current.attemptState()))
                     && !("UPLOADING_RESULTS".equals(current.jobState())
                             && "UPLOADING_RESULTS".equals(current.attemptState()))) {
@@ -143,13 +143,18 @@ public final class VerifiedResultService {
         }
     }
 
-    private static void validateRecipeResult(byte[] data) {
+    private static void validateRecipeResult(byte[] data, String executionBackend) {
         try {
             JsonNode root = JSON.readTree(data);
+            String expectedDevice = switch (executionBackend) {
+                case "cuda" -> "cuda";
+                case "windows_directml" -> "directml";
+                default -> throw new LeaseExecutionDeniedException();
+            };
             if (root == null || !root.isObject() || root.size() != 6
                     || !root.path("schemaVersion").isIntegralNumber()
                     || root.path("schemaVersion").intValue() != 1
-                    || !"cuda".equals(root.path("device").textValue())
+                    || !expectedDevice.equals(root.path("device").textValue())
                     || !root.path("epochs").isIntegralNumber()
                     || root.path("epochs").intValue() < 1 || root.path("epochs").intValue() > 100
                     || !root.path("weights").isArray() || root.path("weights").isEmpty()

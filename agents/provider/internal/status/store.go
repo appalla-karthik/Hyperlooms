@@ -4,6 +4,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 const maxEvents = 32
@@ -16,26 +18,29 @@ type Event struct {
 
 // GPU is a provider claim. It does not imply that the control plane verified it.
 type GPU struct {
-	UUID          string `json:"uuid"`
-	Model         string `json:"model"`
-	VRAMBytes     uint64 `json:"vramBytes"`
-	DriverVersion string `json:"driverVersion"`
-	CUDAVersion   string `json:"cudaVersion"`
+	UUID             string `json:"uuid"`
+	Model            string `json:"model"`
+	VRAMBytes        uint64 `json:"vramBytes"`
+	DriverVersion    string `json:"driverVersion"`
+	CUDAVersion      string `json:"cudaVersion"`
+	ExecutionBackend string `json:"executionBackend,omitempty"`
+	RuntimeVersion   string `json:"runtimeVersion,omitempty"`
 }
 
 type Snapshot struct {
-	AgentID       string     `json:"agentId"`
-	Version       string     `json:"version"`
-	NodeID        string     `json:"nodeId,omitempty"`
-	ControlPlane  string     `json:"controlPlane,omitempty"`
-	Connection    string     `json:"connection"`
-	Ready         bool       `json:"ready"`
-	GPUs          []GPU      `json:"gpus"`
-	LastConnected *time.Time `json:"lastConnected,omitempty"`
-	LastHeartbeat *time.Time `json:"lastHeartbeat,omitempty"`
-	LastError     string     `json:"lastError,omitempty"`
-	HardwareError string     `json:"hardwareError,omitempty"`
-	Events        []Event    `json:"events"`
+	AgentID          string                    `json:"agentId"`
+	Version          string                    `json:"version"`
+	NodeID           string                    `json:"nodeId,omitempty"`
+	ControlPlane     string                    `json:"controlPlane,omitempty"`
+	Connection       string                    `json:"connection"`
+	Ready            bool                      `json:"ready"`
+	GPUs             []GPU                     `json:"gpus"`
+	ExperimentalGPUs []windowsdirectml.Adapter `json:"experimentalGpus,omitempty"`
+	LastConnected    *time.Time                `json:"lastConnected,omitempty"`
+	LastHeartbeat    *time.Time                `json:"lastHeartbeat,omitempty"`
+	LastError        string                    `json:"lastError,omitempty"`
+	HardwareError    string                    `json:"hardwareError,omitempty"`
+	Events           []Event                   `json:"events"`
 }
 
 // Store is the in-memory, read-only view exposed by the loopback console.
@@ -61,8 +66,31 @@ func (s *Store) Get() Snapshot {
 	defer s.mu.RUnlock()
 	copy := s.snapshot
 	copy.GPUs = append([]GPU{}, s.snapshot.GPUs...)
+	copy.ExperimentalGPUs = append([]windowsdirectml.Adapter{}, s.snapshot.ExperimentalGPUs...)
 	copy.Events = append([]Event{}, s.snapshot.Events...)
 	return copy
+}
+
+func (s *Store) ReportExperimentalGPUs(gpus []windowsdirectml.Adapter) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Equal(s.snapshot.ExperimentalGPUs, gpus) || s.snapshot.HardwareError != "" {
+		s.appendEvent("hardware", "Experimental Windows AMD inventory updated")
+	}
+	s.snapshot.ExperimentalGPUs = append([]windowsdirectml.Adapter{}, gpus...)
+	s.snapshot.HardwareError = ""
+}
+
+func (s *Store) ExperimentalHardwareFailed(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil && s.snapshot.HardwareError != err.Error() {
+		s.appendEvent("hardware", "Windows AMD diagnostic discovery failed")
+	}
+	s.snapshot.ExperimentalGPUs = nil
+	if err != nil {
+		s.snapshot.HardwareError = err.Error()
+	}
 }
 
 func (s *Store) SetReady(ready bool) {

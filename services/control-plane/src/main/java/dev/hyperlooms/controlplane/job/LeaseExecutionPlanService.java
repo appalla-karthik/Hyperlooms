@@ -44,7 +44,8 @@ public class LeaseExecutionPlanService {
         List<LeaseExecutionPlan> plans = jdbc.query("""
                 SELECT j.id AS job_id, a.id AS attempt_id, l.id AS lease_id,
                        l.node_id, l.gpu_uuid, l.fencing_token, l.expires_at,
-                       r.image_repository, r.image_digest, r.max_runtime_seconds,
+                       r.image_repository, r.image_digest, r.execution_backend,
+                       r.max_runtime_seconds,
                        j.input_artifact_prefix, j.input_manifest_sha256,
                        j.input_file_count, j.input_total_bytes
                 FROM gpu_leases l
@@ -63,6 +64,7 @@ public class LeaseExecutionPlanService {
                   AND r.state = 'APPROVED' AND r.approved_at IS NOT NULL
                   AND n.enrollment_state = 'VERIFIED' AND n.availability_state = 'BUSY'
                   AND g.verification_state = 'VERIFIED' AND g.vram_bytes >= r.min_vram_bytes
+                  AND g.execution_backend = r.execution_backend
                 FOR UPDATE OF l, a, j, n, r, g
                 """, (rs, row) -> new LeaseExecutionPlan(
                 rs.getObject("job_id", UUID.class), rs.getObject("attempt_id", UUID.class),
@@ -70,7 +72,8 @@ public class LeaseExecutionPlanService {
                 rs.getString("gpu_uuid"), rs.getLong("fencing_token"),
                 rs.getObject("expires_at", Timestamp.class).toInstant(),
                 rs.getString("image_repository"), rs.getString("image_digest"),
-                rs.getInt("max_runtime_seconds"), rs.getString("input_artifact_prefix"),
+                rs.getString("execution_backend"), rs.getInt("max_runtime_seconds"),
+                rs.getString("input_artifact_prefix"),
                 rs.getString("input_manifest_sha256"), rs.getInt("input_file_count"),
                 rs.getLong("input_total_bytes")), leaseId, peer.nodeId(), fencingToken);
         if (plans.size() != 1) {

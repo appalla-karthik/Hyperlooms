@@ -1,0 +1,115 @@
+# Private Windows RX 6500M remote-job rehearsal
+
+This procedure is for **one trusted laptop and one controlled test job**. It is not a public provider setup: the Windows Python process has no untrusted-workload sandbox, the development agent is unsigned, and GPU execution has not yet been witnessed on the RX 6500M. Keep every gate off outside this test.
+
+Use two machines on a trusted LAN: the **RX 6500M laptop** runs the provider agent; the **operator/requester PC** runs PostgreSQL, S3-compatible storage, local identity, Spring control plane, and Next.js console. Do not expose the development identity server, database, object storage, operator CLI, or agent console to the internet. Only the control-plane gRPC port needs to be reachable from the laptop, scoped to that LAN. The server certificate must identify the exact DNS name or IP address used in `HYPERLOOMS_AGENT_GRPC_ADDRESS`.
+
+## 0. Prepare the operator PC before the laptop test
+
+In the repository root, note the Git commit and bring up the local dependencies. The `.env` file configures Compose but does **not** automatically export settings into an independently started Java or Next.js process; set their required variables in those shells as described below.
+
+```powershell
+git rev-parse --short HEAD
+docker compose -f infrastructure/compose/compose.yaml --profile identity up -d
+cd services/control-plane
+.\gradlew.bat bootJar
+```
+
+Confirm PostgreSQL, S3-compatible storage, and the [local identity service](../../infrastructure/identity/README.md) are healthy. Create a temporary requester user in local Keycloak; self-registration is intentionally off. Do not share the identity admin password or any signing key with the provider laptop.
+
+## 1. Local GPU prerequisite
+
+On the RX laptop, first clone/copy the same repository commit. If Go 1.27+ is installed, build the executable from `agents/provider` with `go build -trimpath -o .\dist\hyperlooms-agent-windows-amd64.exe .\cmd\hyperlooms-agent`; otherwise copy the unsigned development `.exe` into that checkout's `agents/provider/dist` directory. Do not use a binary from a different source revision without checking its embedded digest. Run these local checks in PowerShell from the checkout root before any enrollment:
+
+```powershell
+Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID,AdapterRAM,Status
+py -3.11 --version
+cd .\agents\provider
+py -3.11 -m venv .venv-directml
+.\.venv-directml\Scripts\python.exe -m pip install --upgrade pip
+.\.venv-directml\Scripts\python.exe -m pip install torch-directml
+$env:HYPERLOOMS_DIRECTML_PYTHON = (Resolve-Path .\.venv-directml\Scripts\python.exe).Path
+.\dist\hyperlooms-agent-windows-amd64.exe preflight
+.\dist\hyperlooms-agent-windows-amd64.exe directml-smoke
+.\dist\hyperlooms-agent-windows-amd64.exe directml-recipe
+.\dist\hyperlooms-agent-windows-amd64.exe directml-run ..\..\workloads\recipes\linear-regression-v1\example-request.json
+```
+
+`preflight` exits 1 by design: its AMD adapter inventory is diagnostic, not approval. The smoke must report `backend: directml`, `verifiedValues: 256`, and the **RX 6500M** adapter rather than integrated Radeon. The recipe result must say `device: directml` and contain finite weights, bias, and loss. Keep the sanitized output and exact `sha256:` digest; do not share private keys, certificates' private-key material, invite tokens, or OIDC access tokens. If either GPU command fails, **stop here** and investigate it before enabling any remote gate. A tiny workload does not mean a tiny PyTorch/DirectML package download; check laptop disk space first.
+
+## 2. Control plane and identity
+
+On the operator PC, follow [provider identity operations](../security/provider-identity-operations.md): issue an invite to the test provider owner, redeem it through standard input, and record the `NODE_ID`. From `services/control-plane`, with the operator's database and client-CA environment configured:
+
+```text
+java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator issue-invite OWNER_SUBJECT 30
+java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator redeem-invite
+```
+
+Use the temporary provider owner's stable identity subject for `OWNER_SUBJECT`, not their display name or email. For `redeem-invite`, enter the one-time token on standard input; do **not** put it in the command line or a shared log. Generate the provider private key on the laptop. Have the trusted CA sign its CSR with client-auth usage and URI SAN `urn:hyperlooms:provider:<NODE_ID>`; issue a separate server-auth certificate whose SAN matches the laptop's gRPC address. Then bind **only the public client certificate**:
+
+```text
+java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator bind-certificate NODE_ID client-chain.pem
+```
+
+Copy the server CA certificate and the signed client chain to the laptop, but never the CA private key or operator database credentials. The repository has no turnkey certificate-issuance script, so this is a manual operator prerequisite, not a step to skip or fake.
+
+Start the control plane with the local database/S3 settings, the gRPC server certificate/key/client CA paths, and the local requester OIDC settings from [the identity README](../../infrastructure/identity/README.md). Keep Keycloak and web login on the operator PC's loopback address; do not point the laptop at `localhost` for gRPC. Confirm the Spring health endpoint is `UP` and its gRPC port is reachable from the laptop before enabling scheduling. Configure the Next.js console in a separate shell per [its README](../../apps/web/README.md), then sign in with the temporary requester user.
+
+For the private rehearsal only, enable these control-plane settings: `HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED=true`, `HYPERLOOMS_AGENT_GRPC_ENABLED=true`, `HYPERLOOMS_AGENT_COMMAND_STAGING_ENABLED=true`, `HYPERLOOMS_AGENT_INPUT_READ_ENABLED=true`, `HYPERLOOMS_AGENT_EXECUTION_ENABLED=true`, and `HYPERLOOMS_LEASE_EXPIRY_ENABLED=true`. Enable the requester API and its local OIDC configuration separately. Keep `HYPERLOOMS_SCHEDULER_ENABLED=false` through recipe registration and first GPU review; then restart the control plane with it set to `true`, wait for the agent to reconnect, and only then make the reviewed node available. Do not expose the test control plane or Python worker to untrusted users.
+
+The trusted operator can register the **exact** agent-embedded test recipe after building the control-plane JAR. Set `HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED=true` in the operator process too:
+
+```text
+java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator register-directml-test-recipe sha256:<64 lowercase hex characters from agent directml-recipe>
+```
+
+Record the printed `RECIPE_ID`. Registration is idempotent only for an identical approved recipe; it refuses to overwrite a changed digest.
+
+## 3. Enrolled Windows provider
+
+On the laptop, from `agents/provider`, set the enrolled identity and private state directory first. Substitute the real LAN server address, node ID, and local certificate paths; the address's host must match the server certificate SAN. The agent connects **outbound** and its local browser console stays on loopback.
+
+```powershell
+$env:HYPERLOOMS_AGENT_GRPC_ADDRESS = 'SERVER_LAN_NAME_OR_IP:9090'
+$env:HYPERLOOMS_AGENT_NODE_ID = 'NODE_ID'
+$env:HYPERLOOMS_AGENT_SERVER_CA = 'C:\private\hyperlooms-test\server-ca.pem'
+$env:HYPERLOOMS_AGENT_CLIENT_CERT = 'C:\private\hyperlooms-test\client-chain.pem'
+$env:HYPERLOOMS_AGENT_CLIENT_KEY = 'C:\private\hyperlooms-test\client-key.pem'
+$env:HYPERLOOMS_AGENT_STATE_DIR = (Join-Path $env:LOCALAPPDATA 'Hyperlooms\agent-test')
+```
+
+Then explicitly opt into this one private test:
+
+```powershell
+$env:HYPERLOOMS_AGENT_INPUT_READ_ENABLED = 'true'
+$env:HYPERLOOMS_AGENT_EXECUTION_ENABLED = 'true'
+$env:HYPERLOOMS_AGENT_WINDOWS_DIRECTML_EXECUTION_ENABLED = 'true'
+$env:HYPERLOOMS_WINDOWS_AMD_VRAM_BYTES = '4294967296' # operator-declared 4 GiB; verify independently
+$env:HYPERLOOMS_AGENT_RUNTIME_RECOVERY_ENABLED = 'false'
+$env:HYPERLOOMS_DIRECTML_PYTHON = (Resolve-Path .\.venv-directml\Scripts\python.exe).Path
+.\dist\hyperlooms-agent-windows-amd64.exe
+```
+
+The agent runs the DirectML smoke before its mTLS hello, matches it to one RX WMI adapter, and sends one **unverified** GPU claim. Its synthetic `GPU-...` identifier is derived from the device's Windows PNP ID; it is not a hardware attestation. The VRAM value is an explicit claim and **not** taken from WMI's truncated `AdapterRAM`.
+
+After the agent authenticates and heartbeats, the trusted operator uses `inspect-gpu`, independently checks the laptop evidence, stores its evidence SHA-256, then runs `approve-gpu` as in the identity guide. Finally, while the node is fresh and idle, enable it **once** for the test:
+
+```text
+java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator inspect-gpu NODE_ID GPU_UUID
+java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator approve-gpu NODE_ID GPU_UUID REPORT_SHA256 EVIDENCE_SHA256 REVIEWER_SUBJECT
+```
+
+Take `GPU_UUID` from the agent's preflight inventory and confirm it matches the control-plane inspection. Take `REPORT_SHA256` from `inspect-gpu`; calculate `EVIDENCE_SHA256` from the exact retained, independently witnessed laptop evidence file. This review is manual and **not** cryptographic GPU attestation. The node remains `OFFLINE` after review. Now restart the control plane with `HYPERLOOMS_SCHEDULER_ENABLED=true`, wait for a fresh agent heartbeat/reconnect, and inspect the GPU again. If its report changed, review it again; do not reuse a stale approval. Then enable it once:
+
+```text
+java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator enable-directml-test-node NODE_ID GPU_UUID
+```
+
+A reconnect makes the node `OFFLINE` again; repeat review only if the reported attributes changed. Completion also returns it to `OFFLINE`, so another job needs an explicit operator enable.
+
+## 4. Submit and verify
+
+With scheduling enabled and the reviewed node available, use the requester console's approved-recipe list, select `RECIPE_ID`, and submit the repository's linear-regression `example-request.json`. Confirm a single lease and command for the Windows node, `STARTING`/`RUNNING` and bounded renewals, then `SUCCEEDED`. Download `result.json` as the same requester and verify `device: directml`, finite weights/bias/MSE, the expected input epoch count, and the result SHA-256. The control plane validates backend/schema and artifact integrity, **not** provider honesty or mathematical correctness.
+
+Stop/cancel, disconnected agent, stale fencing token, and agent crash still need witnessed rehearsals. The current Windows process runner uses context cancellation but has **no qualified post-crash child-process recovery**; inspect and terminate any orphaned Python test process manually before re-enabling this node. Never run untrusted requester data in this lane.

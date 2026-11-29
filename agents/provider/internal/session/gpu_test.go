@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 func TestJetsonDiscoveryCannotInventDiscreteGPUIdentity(t *testing.T) {
@@ -28,5 +30,13 @@ func TestParseGPUsRejectsMalformedData(t *testing.T) {
 		if _, err := parseGPUs(input, "12.4"); err == nil {
 			t.Fatalf("expected invalid input to fail: %q", input)
 		}
+	}
+}
+
+func TestWindowsRXModelMatchingRequiresSameDiscreteModel(t *testing.T) {
+	if !windowsdirectml.SameRXModel("AMD Radeon(TM) RX 6500M", "AMD Radeon RX 6500M") ||
+		windowsdirectml.SameRXModel("AMD Radeon RX 6500M", "AMD Radeon RX 6600M") ||
+		windowsdirectml.SameRXModel("AMD Radeon Graphics", "AMD Radeon RX 6500M") {
+		t.Fatal("DirectML/WMI RX model matching is unsafe")
 	}
 }

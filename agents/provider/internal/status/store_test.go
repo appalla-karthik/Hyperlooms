@@ -3,6 +3,8 @@ package status
 import (
 	"errors"
 	"testing"
+
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 func TestConnectionAndGPUState(t *testing.T) {
@@ -41,5 +43,24 @@ func TestConnectionAndGPUState(t *testing.T) {
 	store.Connected()
 	if store.Get().LastError != "" {
 		t.Fatal("recovered connection retained stale error")
+	}
+}
+
+func TestExperimentalHardwareIsNotSchedulableAndSnapshotIsCopied(t *testing.T) {
+	store := New("provider-1", "test", "", "")
+	adapters := []windowsdirectml.Adapter{{Name: "AMD Radeon(TM) RX 6500M", DiscreteCandidate: true}}
+	store.ReportExperimentalGPUs(adapters)
+	adapters[0].Name = "changed"
+	got := store.Get()
+	if len(got.ExperimentalGPUs) != 1 || got.ExperimentalGPUs[0].Name != "AMD Radeon(TM) RX 6500M" || len(got.GPUs) != 0 {
+		t.Fatalf("experimental inventory leaked into qualified GPUs: %+v", got)
+	}
+	got.ExperimentalGPUs[0].Name = "changed again"
+	if store.Get().ExperimentalGPUs[0].Name != "AMD Radeon(TM) RX 6500M" {
+		t.Fatal("snapshot exposed mutable experimental inventory")
+	}
+	store.ExperimentalHardwareFailed(errors.New("CIM unavailable"))
+	if got := store.Get(); len(got.ExperimentalGPUs) != 0 || got.HardwareError == "" {
+		t.Fatalf("experimental discovery failure did not clear inventory: %+v", got)
 	}
 }

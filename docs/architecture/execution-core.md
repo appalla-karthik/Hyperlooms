@@ -65,6 +65,8 @@ The Python workload SDK can build deterministic input-manifest v1 bytes from reg
 
 The provider product is installable software on a supported host, with a background Go service and an embedded local browser console; it is not a hosted web service that can access a stranger's GPU by itself. The separate requester/operator dashboard and control plane are hosted services. The agent initiates outbound mTLS connections, so contributors should not need to expose the console to the public internet. The eventual customer package needs a signed installer, supported updates, service management, and a safe first-run enrollment path; none is complete yet.
 
+The Windows AMD [DirectML test lane](../development/windows-remote-execution-plan.md) is wired in software through the existing mTLS lease, input, renewal and result RPCs, with an explicit backend identity and exact embedded-recipe digest. Focused database-backed tests pass. It remains default-off and hardware-unqualified: native Python is not an untrusted-workload sandbox, crash/orphan-process behavior has not been witnessed, and the RX 6500M remote run is pending hardware access. CUDA and DirectML jobs must never cross-schedule.
+
 The agent currently serves a read-only console and status JSON on its local health port. Console routes require a loopback peer and Host header. They show locally discovered NVIDIA hardware, authenticated-session state, and bounded local connection/hardware events; they do not provide enrollment, private-key upload, workload controls, or public access. Local hardware discovery does not imply control-plane verification.
 
 ## Next qualification increment

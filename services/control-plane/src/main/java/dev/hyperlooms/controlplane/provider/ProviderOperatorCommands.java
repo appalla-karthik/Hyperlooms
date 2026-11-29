@@ -19,14 +19,17 @@ public final class ProviderOperatorCommands {
     private final ProviderIdentityService identities;
     private final OperatorCertificateVerifier certificates;
     private final ProviderHardwareReviewService hardwareReviews;
+    private final WindowsDirectMlTestOperatorService windowsDirectMlTests;
 
     public ProviderOperatorCommands(ProviderEnrollmentService enrollment,
             ProviderIdentityService identities, OperatorCertificateVerifier certificates,
-            ProviderHardwareReviewService hardwareReviews) {
+            ProviderHardwareReviewService hardwareReviews,
+            WindowsDirectMlTestOperatorService windowsDirectMlTests) {
         this.enrollment = enrollment;
         this.identities = identities;
         this.certificates = certificates;
         this.hardwareReviews = hardwareReviews;
+        this.windowsDirectMlTests = windowsDirectMlTests;
     }
 
     public String execute(String[] args, InputStream input) throws IOException {
@@ -78,6 +81,8 @@ public final class ProviderOperatorCommands {
                         + "\nMODEL=" + candidate.model() + "\nVRAM_BYTES=" + candidate.vramBytes()
                         + "\nDRIVER_VERSION=" + candidate.driverVersion()
                         + "\nCUDA_VERSION=" + candidate.cudaVersion()
+                        + "\nEXECUTION_BACKEND=" + candidate.executionBackend()
+                        + "\nRUNTIME_VERSION=" + candidate.runtimeVersion()
                         + "\nVERIFICATION_STATE=" + candidate.state()
                         + "\nREPORT_SHA256=" + candidate.reportSha256();
             }
@@ -85,6 +90,15 @@ public final class ProviderOperatorCommands {
                 requireLength(args, 6);
                 hardwareReviews.approve(UUID.fromString(args[1]), args[2], args[3], args[4], args[5]);
                 yield "GPU_REVIEW_RECORDED=" + args[2] + "\nNODE_REMAINS_OFFLINE=true";
+            }
+            case "register-directml-test-recipe" -> {
+                requireLength(args, 2);
+                yield "RECIPE_ID=" + windowsDirectMlTests.registerRecipe(args[1]);
+            }
+            case "enable-directml-test-node" -> {
+                requireLength(args, 3);
+                windowsDirectMlTests.enableNode(UUID.fromString(args[1]), args[2]);
+                yield "TEST_NODE_AVAILABLE=" + args[1];
             }
             default -> throw new IllegalArgumentException(usage());
         };
@@ -101,6 +115,8 @@ public final class ProviderOperatorCommands {
                 + "| revoke-invite INVITE_ID | bind-certificate NODE_ID CERT_PEM "
                 + "| stage-rotation NODE_ID CERT_PEM | revoke-node NODE_ID "
                 + "| inspect-gpu NODE_ID GPU_UUID "
-                + "| approve-gpu NODE_ID GPU_UUID REPORT_SHA256 EVIDENCE_SHA256 REVIEWER_SUBJECT>";
+                + "| approve-gpu NODE_ID GPU_UUID REPORT_SHA256 EVIDENCE_SHA256 REVIEWER_SUBJECT "
+                + "| register-directml-test-recipe EMBEDDED_DIGEST "
+                + "| enable-directml-test-node NODE_ID GPU_UUID>";
     }
 }

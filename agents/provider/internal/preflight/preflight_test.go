@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	agentv1 "github.com/appalla-karthik/Hyperlooms/agents/provider/gen/hyperlooms/agent/v1"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 func testGPUs(context.Context) ([]*agentv1.GpuCapability, error) {
@@ -14,6 +15,16 @@ func testGPUs(context.Context) ([]*agentv1.GpuCapability, error) {
 		Model:   "NVIDIA test GPU", VramBytes: 4 << 30,
 		DriverVersion: "test", CudaVersion: "test",
 	}}, nil
+}
+
+func TestWindowsAMDDiscoveryNeverQualifiesRemoteExecution(t *testing.T) {
+	report := checkWindowsAMDWith(context.Background(), func(context.Context) ([]windowsdirectml.Adapter, error) {
+		return []windowsdirectml.Adapter{{Name: "AMD Radeon(TM) RX 6500M", DiscreteCandidate: true}}, nil
+	})
+	if report.PrerequisitesObserved || len(report.GPUs) != 0 || len(report.ExperimentalGPUs) != 1 ||
+		len(report.Checks) != 2 || !report.Checks[0].Passed || report.Checks[1].Passed {
+		t.Fatalf("Windows AMD adapter became schedulable: %+v", report)
+	}
 }
 
 func TestPrerequisitesAreNotExecutionQualification(t *testing.T) {

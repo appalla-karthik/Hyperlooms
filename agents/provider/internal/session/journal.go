@@ -32,6 +32,7 @@ type savedCommand struct {
 	CommandID           string     `json:"commandId"`
 	ImageRepository     string     `json:"imageRepository"`
 	ImageDigest         string     `json:"imageDigest"`
+	ExecutionBackend    string     `json:"executionBackend,omitempty"`
 	MaxRuntimeSeconds   uint32     `json:"maxRuntimeSeconds"`
 	VerifiedInputPrefix string     `json:"verifiedInputPrefix"`
 	InputManifestSHA256 string     `json:"inputManifestSha256"`
@@ -99,6 +100,8 @@ func validSavedCommand(command *savedCommand, jobID string) bool {
 		strings.ContainsAny(command.ImageRepository, "@\\ \t\r\n") ||
 		!strings.HasPrefix(command.ImageDigest, "sha256:") ||
 		!validSHA256(strings.TrimPrefix(command.ImageDigest, "sha256:")) ||
+		(command.ExecutionBackend != "" && command.ExecutionBackend != "cuda" &&
+			command.ExecutionBackend != "windows_directml") ||
 		command.MaxRuntimeSeconds == 0 || command.MaxRuntimeSeconds > 86400 ||
 		len(command.VerifiedInputPrefix) > 1000 ||
 		!strings.HasPrefix(command.VerifiedInputPrefix, "jobs/"+jobID+"/verified/") ||
@@ -133,6 +136,15 @@ func (journal *leaseJournal) stageCommand(command *agentv1.ExecutionCommand) err
 		InputFileCount:      command.GetInputFileCount(), InputTotalBytes: command.GetInputTotalBytes(),
 		StagedAt: time.Now().UTC(),
 	}
+	switch command.GetExecutionBackend() {
+	case agentv1.ExecutionBackend_EXECUTION_BACKEND_UNSPECIFIED,
+		agentv1.ExecutionBackend_EXECUTION_BACKEND_CUDA:
+		next.ExecutionBackend = "cuda"
+	case agentv1.ExecutionBackend_EXECUTION_BACKEND_WINDOWS_DIRECTML:
+		next.ExecutionBackend = "windows_directml"
+	default:
+		return fmt.Errorf("unsupported command execution backend")
+	}
 	if !validSavedCommand(&next, lease.JobID) {
 		return fmt.Errorf("invalid command payload")
 	}
@@ -140,6 +152,8 @@ func (journal *leaseJournal) stageCommand(command *agentv1.ExecutionCommand) err
 		current := lease.Command
 		if current.CommandID == next.CommandID &&
 			current.ImageRepository == next.ImageRepository && current.ImageDigest == next.ImageDigest &&
+			(current.ExecutionBackend == next.ExecutionBackend ||
+				(current.ExecutionBackend == "" && next.ExecutionBackend == "cuda")) &&
 			current.MaxRuntimeSeconds == next.MaxRuntimeSeconds &&
 			current.VerifiedInputPrefix == next.VerifiedInputPrefix &&
 			current.InputManifestSHA256 == next.InputManifestSHA256 &&

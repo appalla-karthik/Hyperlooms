@@ -77,6 +77,55 @@ func (ExecutionAdvanceAction) EnumDescriptor() ([]byte, []int) {
 	return file_hyperlooms_agent_v1_agent_session_proto_rawDescGZIP(), []int{0}
 }
 
+type ExecutionBackend int32
+
+const (
+	ExecutionBackend_EXECUTION_BACKEND_UNSPECIFIED      ExecutionBackend = 0
+	ExecutionBackend_EXECUTION_BACKEND_CUDA             ExecutionBackend = 1
+	ExecutionBackend_EXECUTION_BACKEND_WINDOWS_DIRECTML ExecutionBackend = 2
+)
+
+// Enum value maps for ExecutionBackend.
+var (
+	ExecutionBackend_name = map[int32]string{
+		0: "EXECUTION_BACKEND_UNSPECIFIED",
+		1: "EXECUTION_BACKEND_CUDA",
+		2: "EXECUTION_BACKEND_WINDOWS_DIRECTML",
+	}
+	ExecutionBackend_value = map[string]int32{
+		"EXECUTION_BACKEND_UNSPECIFIED":      0,
+		"EXECUTION_BACKEND_CUDA":             1,
+		"EXECUTION_BACKEND_WINDOWS_DIRECTML": 2,
+	}
+)
+
+func (x ExecutionBackend) Enum() *ExecutionBackend {
+	p := new(ExecutionBackend)
+	*p = x
+	return p
+}
+
+func (x ExecutionBackend) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ExecutionBackend) Descriptor() protoreflect.EnumDescriptor {
+	return file_hyperlooms_agent_v1_agent_session_proto_enumTypes[1].Descriptor()
+}
+
+func (ExecutionBackend) Type() protoreflect.EnumType {
+	return &file_hyperlooms_agent_v1_agent_session_proto_enumTypes[1]
+}
+
+func (x ExecutionBackend) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ExecutionBackend.Descriptor instead.
+func (ExecutionBackend) EnumDescriptor() ([]byte, []int) {
+	return file_hyperlooms_agent_v1_agent_session_proto_rawDescGZIP(), []int{1}
+}
+
 type AvailabilityState int32
 
 const (
@@ -116,11 +165,11 @@ func (x AvailabilityState) String() string {
 }
 
 func (AvailabilityState) Descriptor() protoreflect.EnumDescriptor {
-	return file_hyperlooms_agent_v1_agent_session_proto_enumTypes[1].Descriptor()
+	return file_hyperlooms_agent_v1_agent_session_proto_enumTypes[2].Descriptor()
 }
 
 func (AvailabilityState) Type() protoreflect.EnumType {
-	return &file_hyperlooms_agent_v1_agent_session_proto_enumTypes[1]
+	return &file_hyperlooms_agent_v1_agent_session_proto_enumTypes[2]
 }
 
 func (x AvailabilityState) Number() protoreflect.EnumNumber {
@@ -129,7 +178,7 @@ func (x AvailabilityState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AvailabilityState.Descriptor instead.
 func (AvailabilityState) EnumDescriptor() ([]byte, []int) {
-	return file_hyperlooms_agent_v1_agent_session_proto_rawDescGZIP(), []int{1}
+	return file_hyperlooms_agent_v1_agent_session_proto_rawDescGZIP(), []int{2}
 }
 
 type HelloRejectionReason int32
@@ -171,11 +220,11 @@ func (x HelloRejectionReason) String() string {
 }
 
 func (HelloRejectionReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_hyperlooms_agent_v1_agent_session_proto_enumTypes[2].Descriptor()
+	return file_hyperlooms_agent_v1_agent_session_proto_enumTypes[3].Descriptor()
 }
 
 func (HelloRejectionReason) Type() protoreflect.EnumType {
-	return &file_hyperlooms_agent_v1_agent_session_proto_enumTypes[2]
+	return &file_hyperlooms_agent_v1_agent_session_proto_enumTypes[3]
 }
 
 func (x HelloRejectionReason) Number() protoreflect.EnumNumber {
@@ -184,7 +233,7 @@ func (x HelloRejectionReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use HelloRejectionReason.Descriptor instead.
 func (HelloRejectionReason) EnumDescriptor() ([]byte, []int) {
-	return file_hyperlooms_agent_v1_agent_session_proto_rawDescGZIP(), []int{2}
+	return file_hyperlooms_agent_v1_agent_session_proto_rawDescGZIP(), []int{3}
 }
 
 type AdvanceRequest struct {
@@ -940,8 +989,12 @@ type GpuCapability struct {
 	VramBytes     uint64                 `protobuf:"varint,3,opt,name=vram_bytes,json=vramBytes,proto3" json:"vram_bytes,omitempty"`
 	DriverVersion string                 `protobuf:"bytes,4,opt,name=driver_version,json=driverVersion,proto3" json:"driver_version,omitempty"`
 	CudaVersion   string                 `protobuf:"bytes,5,opt,name=cuda_version,json=cudaVersion,proto3" json:"cuda_version,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Unspecified means CUDA for legacy protocol-v1 agents.
+	ExecutionBackend ExecutionBackend `protobuf:"varint,6,opt,name=execution_backend,json=executionBackend,proto3,enum=hyperlooms.agent.v1.ExecutionBackend" json:"execution_backend,omitempty"`
+	// Backend package/runtime version; CUDA agents may leave this empty.
+	RuntimeVersion string `protobuf:"bytes,7,opt,name=runtime_version,json=runtimeVersion,proto3" json:"runtime_version,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *GpuCapability) Reset() {
@@ -1005,6 +1058,20 @@ func (x *GpuCapability) GetDriverVersion() string {
 func (x *GpuCapability) GetCudaVersion() string {
 	if x != nil {
 		return x.CudaVersion
+	}
+	return ""
+}
+
+func (x *GpuCapability) GetExecutionBackend() ExecutionBackend {
+	if x != nil {
+		return x.ExecutionBackend
+	}
+	return ExecutionBackend_EXECUTION_BACKEND_UNSPECIFIED
+}
+
+func (x *GpuCapability) GetRuntimeVersion() string {
+	if x != nil {
+		return x.RuntimeVersion
 	}
 	return ""
 }
@@ -1436,8 +1503,10 @@ type ExecutionCommand struct {
 	InputManifestSha256 string                 `protobuf:"bytes,13,opt,name=input_manifest_sha256,json=inputManifestSha256,proto3" json:"input_manifest_sha256,omitempty"`
 	InputFileCount      uint32                 `protobuf:"varint,14,opt,name=input_file_count,json=inputFileCount,proto3" json:"input_file_count,omitempty"`
 	InputTotalBytes     uint64                 `protobuf:"varint,15,opt,name=input_total_bytes,json=inputTotalBytes,proto3" json:"input_total_bytes,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The server must match this to the reported GPU and approved recipe.
+	ExecutionBackend ExecutionBackend `protobuf:"varint,16,opt,name=execution_backend,json=executionBackend,proto3,enum=hyperlooms.agent.v1.ExecutionBackend" json:"execution_backend,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ExecutionCommand) Reset() {
@@ -1573,6 +1642,13 @@ func (x *ExecutionCommand) GetInputTotalBytes() uint64 {
 		return x.InputTotalBytes
 	}
 	return 0
+}
+
+func (x *ExecutionCommand) GetExecutionBackend() ExecutionBackend {
+	if x != nil {
+		return x.ExecutionBackend
+	}
+	return ExecutionBackend_EXECUTION_BACKEND_UNSPECIFIED
 }
 
 type AgentCommandStaged struct {
@@ -1771,14 +1847,16 @@ const file_hyperlooms_agent_v1_agent_session_proto_rawDesc = "" +
 	"\x04gpus\x18\x04 \x03(\v2\".hyperlooms.agent.v1.GpuCapabilityR\x04gpus\x12;\n" +
 	"\vreported_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"reportedAt\x128\n" +
-	"\x18supports_command_staging\x18\x06 \x01(\bR\x16supportsCommandStaging\"\xa9\x01\n" +
+	"\x18supports_command_staging\x18\x06 \x01(\bR\x16supportsCommandStaging\"\xa6\x02\n" +
 	"\rGpuCapability\x12\x19\n" +
 	"\bgpu_uuid\x18\x01 \x01(\tR\agpuUuid\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x1d\n" +
 	"\n" +
 	"vram_bytes\x18\x03 \x01(\x04R\tvramBytes\x12%\n" +
 	"\x0edriver_version\x18\x04 \x01(\tR\rdriverVersion\x12!\n" +
-	"\fcuda_version\x18\x05 \x01(\tR\vcudaVersion\"\xc6\x01\n" +
+	"\fcuda_version\x18\x05 \x01(\tR\vcudaVersion\x12R\n" +
+	"\x11execution_backend\x18\x06 \x01(\x0e2%.hyperlooms.agent.v1.ExecutionBackendR\x10executionBackend\x12'\n" +
+	"\x0fruntime_version\x18\a \x01(\tR\x0eruntimeVersion\"\xc6\x01\n" +
 	"\x0eAgentHeartbeat\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1a\n" +
 	"\bsequence\x18\x02 \x01(\x04R\bsequence\x12J\n" +
@@ -1814,7 +1892,7 @@ const file_hyperlooms_agent_v1_agent_session_proto_rawDesc = "" +
 	"\x12request_message_id\x18\x01 \x01(\tR\x10requestMessageId\x12\x19\n" +
 	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12;\n" +
 	"\vserver_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"serverTime\"\xd2\x04\n" +
+	"serverTime\"\xa6\x05\n" +
 	"\x10ExecutionCommand\x12\x1d\n" +
 	"\n" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x15\n" +
@@ -1834,7 +1912,8 @@ const file_hyperlooms_agent_v1_agent_session_proto_rawDesc = "" +
 	"\x15verified_input_prefix\x18\f \x01(\tR\x13verifiedInputPrefix\x122\n" +
 	"\x15input_manifest_sha256\x18\r \x01(\tR\x13inputManifestSha256\x12(\n" +
 	"\x10input_file_count\x18\x0e \x01(\rR\x0einputFileCount\x12*\n" +
-	"\x11input_total_bytes\x18\x0f \x01(\x04R\x0finputTotalBytes\"\x8c\x01\n" +
+	"\x11input_total_bytes\x18\x0f \x01(\x04R\x0finputTotalBytes\x12R\n" +
+	"\x11execution_backend\x18\x10 \x01(\x0e2%.hyperlooms.agent.v1.ExecutionBackendR\x10executionBackend\"\x8c\x01\n" +
 	"\x12AgentCommandStaged\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x19\n" +
 	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12\x1d\n" +
@@ -1852,7 +1931,11 @@ const file_hyperlooms_agent_v1_agent_session_proto_rawDesc = "" +
 	"!EXECUTION_ADVANCE_ACTION_STARTING\x10\x01\x12$\n" +
 	" EXECUTION_ADVANCE_ACTION_RUNNING\x10\x02\x12\"\n" +
 	"\x1eEXECUTION_ADVANCE_ACTION_RENEW\x10\x03\x12#\n" +
-	"\x1fEXECUTION_ADVANCE_ACTION_FAILED\x10\x04*\xb7\x01\n" +
+	"\x1fEXECUTION_ADVANCE_ACTION_FAILED\x10\x04*y\n" +
+	"\x10ExecutionBackend\x12!\n" +
+	"\x1dEXECUTION_BACKEND_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16EXECUTION_BACKEND_CUDA\x10\x01\x12&\n" +
+	"\"EXECUTION_BACKEND_WINDOWS_DIRECTML\x10\x02*\xb7\x01\n" +
 	"\x11AvailabilityState\x12\"\n" +
 	"\x1eAVAILABILITY_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aAVAILABILITY_STATE_OFFLINE\x10\x01\x12 \n" +
@@ -1886,70 +1969,73 @@ func file_hyperlooms_agent_v1_agent_session_proto_rawDescGZIP() []byte {
 	return file_hyperlooms_agent_v1_agent_session_proto_rawDescData
 }
 
-var file_hyperlooms_agent_v1_agent_session_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_hyperlooms_agent_v1_agent_session_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_hyperlooms_agent_v1_agent_session_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_hyperlooms_agent_v1_agent_session_proto_goTypes = []any{
 	(ExecutionAdvanceAction)(0),          // 0: hyperlooms.agent.v1.ExecutionAdvanceAction
-	(AvailabilityState)(0),               // 1: hyperlooms.agent.v1.AvailabilityState
-	(HelloRejectionReason)(0),            // 2: hyperlooms.agent.v1.HelloRejectionReason
-	(*AdvanceRequest)(nil),               // 3: hyperlooms.agent.v1.AdvanceRequest
-	(*AdvanceResponse)(nil),              // 4: hyperlooms.agent.v1.AdvanceResponse
-	(*UploadResultRequest)(nil),          // 5: hyperlooms.agent.v1.UploadResultRequest
-	(*UploadResultResponse)(nil),         // 6: hyperlooms.agent.v1.UploadResultResponse
-	(*ReadInputRequest)(nil),             // 7: hyperlooms.agent.v1.ReadInputRequest
-	(*ReadInputResponse)(nil),            // 8: hyperlooms.agent.v1.ReadInputResponse
-	(*ConnectRequest)(nil),               // 9: hyperlooms.agent.v1.ConnectRequest
-	(*ConnectResponse)(nil),              // 10: hyperlooms.agent.v1.ConnectResponse
-	(*AgentHello)(nil),                   // 11: hyperlooms.agent.v1.AgentHello
-	(*GpuCapability)(nil),                // 12: hyperlooms.agent.v1.GpuCapability
-	(*AgentHeartbeat)(nil),               // 13: hyperlooms.agent.v1.AgentHeartbeat
-	(*HelloAcknowledgement)(nil),         // 14: hyperlooms.agent.v1.HelloAcknowledgement
-	(*HeartbeatAcknowledgement)(nil),     // 15: hyperlooms.agent.v1.HeartbeatAcknowledgement
-	(*LeaseOffer)(nil),                   // 16: hyperlooms.agent.v1.LeaseOffer
-	(*AgentLeaseReceipt)(nil),            // 17: hyperlooms.agent.v1.AgentLeaseReceipt
-	(*LeaseReceiptAcknowledgement)(nil),  // 18: hyperlooms.agent.v1.LeaseReceiptAcknowledgement
-	(*ExecutionCommand)(nil),             // 19: hyperlooms.agent.v1.ExecutionCommand
-	(*AgentCommandStaged)(nil),           // 20: hyperlooms.agent.v1.AgentCommandStaged
-	(*CommandStagedAcknowledgement)(nil), // 21: hyperlooms.agent.v1.CommandStagedAcknowledgement
-	(*timestamppb.Timestamp)(nil),        // 22: google.protobuf.Timestamp
+	(ExecutionBackend)(0),                // 1: hyperlooms.agent.v1.ExecutionBackend
+	(AvailabilityState)(0),               // 2: hyperlooms.agent.v1.AvailabilityState
+	(HelloRejectionReason)(0),            // 3: hyperlooms.agent.v1.HelloRejectionReason
+	(*AdvanceRequest)(nil),               // 4: hyperlooms.agent.v1.AdvanceRequest
+	(*AdvanceResponse)(nil),              // 5: hyperlooms.agent.v1.AdvanceResponse
+	(*UploadResultRequest)(nil),          // 6: hyperlooms.agent.v1.UploadResultRequest
+	(*UploadResultResponse)(nil),         // 7: hyperlooms.agent.v1.UploadResultResponse
+	(*ReadInputRequest)(nil),             // 8: hyperlooms.agent.v1.ReadInputRequest
+	(*ReadInputResponse)(nil),            // 9: hyperlooms.agent.v1.ReadInputResponse
+	(*ConnectRequest)(nil),               // 10: hyperlooms.agent.v1.ConnectRequest
+	(*ConnectResponse)(nil),              // 11: hyperlooms.agent.v1.ConnectResponse
+	(*AgentHello)(nil),                   // 12: hyperlooms.agent.v1.AgentHello
+	(*GpuCapability)(nil),                // 13: hyperlooms.agent.v1.GpuCapability
+	(*AgentHeartbeat)(nil),               // 14: hyperlooms.agent.v1.AgentHeartbeat
+	(*HelloAcknowledgement)(nil),         // 15: hyperlooms.agent.v1.HelloAcknowledgement
+	(*HeartbeatAcknowledgement)(nil),     // 16: hyperlooms.agent.v1.HeartbeatAcknowledgement
+	(*LeaseOffer)(nil),                   // 17: hyperlooms.agent.v1.LeaseOffer
+	(*AgentLeaseReceipt)(nil),            // 18: hyperlooms.agent.v1.AgentLeaseReceipt
+	(*LeaseReceiptAcknowledgement)(nil),  // 19: hyperlooms.agent.v1.LeaseReceiptAcknowledgement
+	(*ExecutionCommand)(nil),             // 20: hyperlooms.agent.v1.ExecutionCommand
+	(*AgentCommandStaged)(nil),           // 21: hyperlooms.agent.v1.AgentCommandStaged
+	(*CommandStagedAcknowledgement)(nil), // 22: hyperlooms.agent.v1.CommandStagedAcknowledgement
+	(*timestamppb.Timestamp)(nil),        // 23: google.protobuf.Timestamp
 }
 var file_hyperlooms_agent_v1_agent_session_proto_depIdxs = []int32{
 	0,  // 0: hyperlooms.agent.v1.AdvanceRequest.action:type_name -> hyperlooms.agent.v1.ExecutionAdvanceAction
-	22, // 1: hyperlooms.agent.v1.AdvanceResponse.expires_at:type_name -> google.protobuf.Timestamp
-	11, // 2: hyperlooms.agent.v1.ConnectRequest.hello:type_name -> hyperlooms.agent.v1.AgentHello
-	13, // 3: hyperlooms.agent.v1.ConnectRequest.heartbeat:type_name -> hyperlooms.agent.v1.AgentHeartbeat
-	17, // 4: hyperlooms.agent.v1.ConnectRequest.lease_receipt:type_name -> hyperlooms.agent.v1.AgentLeaseReceipt
-	20, // 5: hyperlooms.agent.v1.ConnectRequest.command_staged:type_name -> hyperlooms.agent.v1.AgentCommandStaged
-	14, // 6: hyperlooms.agent.v1.ConnectResponse.hello_acknowledgement:type_name -> hyperlooms.agent.v1.HelloAcknowledgement
-	15, // 7: hyperlooms.agent.v1.ConnectResponse.heartbeat_acknowledgement:type_name -> hyperlooms.agent.v1.HeartbeatAcknowledgement
-	16, // 8: hyperlooms.agent.v1.ConnectResponse.lease_offer:type_name -> hyperlooms.agent.v1.LeaseOffer
-	18, // 9: hyperlooms.agent.v1.ConnectResponse.lease_receipt_acknowledgement:type_name -> hyperlooms.agent.v1.LeaseReceiptAcknowledgement
-	19, // 10: hyperlooms.agent.v1.ConnectResponse.execution_command:type_name -> hyperlooms.agent.v1.ExecutionCommand
-	21, // 11: hyperlooms.agent.v1.ConnectResponse.command_staged_acknowledgement:type_name -> hyperlooms.agent.v1.CommandStagedAcknowledgement
-	12, // 12: hyperlooms.agent.v1.AgentHello.gpus:type_name -> hyperlooms.agent.v1.GpuCapability
-	22, // 13: hyperlooms.agent.v1.AgentHello.reported_at:type_name -> google.protobuf.Timestamp
-	1,  // 14: hyperlooms.agent.v1.AgentHeartbeat.availability:type_name -> hyperlooms.agent.v1.AvailabilityState
-	22, // 15: hyperlooms.agent.v1.AgentHeartbeat.sent_at:type_name -> google.protobuf.Timestamp
-	2,  // 16: hyperlooms.agent.v1.HelloAcknowledgement.rejection_reason:type_name -> hyperlooms.agent.v1.HelloRejectionReason
-	22, // 17: hyperlooms.agent.v1.HelloAcknowledgement.server_time:type_name -> google.protobuf.Timestamp
-	22, // 18: hyperlooms.agent.v1.HeartbeatAcknowledgement.server_time:type_name -> google.protobuf.Timestamp
-	22, // 19: hyperlooms.agent.v1.LeaseOffer.expires_at:type_name -> google.protobuf.Timestamp
-	22, // 20: hyperlooms.agent.v1.LeaseReceiptAcknowledgement.server_time:type_name -> google.protobuf.Timestamp
-	22, // 21: hyperlooms.agent.v1.ExecutionCommand.expires_at:type_name -> google.protobuf.Timestamp
-	22, // 22: hyperlooms.agent.v1.CommandStagedAcknowledgement.server_time:type_name -> google.protobuf.Timestamp
-	9,  // 23: hyperlooms.agent.v1.AgentSessionService.Connect:input_type -> hyperlooms.agent.v1.ConnectRequest
-	7,  // 24: hyperlooms.agent.v1.AgentArtifactService.ReadInput:input_type -> hyperlooms.agent.v1.ReadInputRequest
-	3,  // 25: hyperlooms.agent.v1.AgentExecutionService.Advance:input_type -> hyperlooms.agent.v1.AdvanceRequest
-	5,  // 26: hyperlooms.agent.v1.AgentExecutionService.UploadResult:input_type -> hyperlooms.agent.v1.UploadResultRequest
-	10, // 27: hyperlooms.agent.v1.AgentSessionService.Connect:output_type -> hyperlooms.agent.v1.ConnectResponse
-	8,  // 28: hyperlooms.agent.v1.AgentArtifactService.ReadInput:output_type -> hyperlooms.agent.v1.ReadInputResponse
-	4,  // 29: hyperlooms.agent.v1.AgentExecutionService.Advance:output_type -> hyperlooms.agent.v1.AdvanceResponse
-	6,  // 30: hyperlooms.agent.v1.AgentExecutionService.UploadResult:output_type -> hyperlooms.agent.v1.UploadResultResponse
-	27, // [27:31] is the sub-list for method output_type
-	23, // [23:27] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	23, // 1: hyperlooms.agent.v1.AdvanceResponse.expires_at:type_name -> google.protobuf.Timestamp
+	12, // 2: hyperlooms.agent.v1.ConnectRequest.hello:type_name -> hyperlooms.agent.v1.AgentHello
+	14, // 3: hyperlooms.agent.v1.ConnectRequest.heartbeat:type_name -> hyperlooms.agent.v1.AgentHeartbeat
+	18, // 4: hyperlooms.agent.v1.ConnectRequest.lease_receipt:type_name -> hyperlooms.agent.v1.AgentLeaseReceipt
+	21, // 5: hyperlooms.agent.v1.ConnectRequest.command_staged:type_name -> hyperlooms.agent.v1.AgentCommandStaged
+	15, // 6: hyperlooms.agent.v1.ConnectResponse.hello_acknowledgement:type_name -> hyperlooms.agent.v1.HelloAcknowledgement
+	16, // 7: hyperlooms.agent.v1.ConnectResponse.heartbeat_acknowledgement:type_name -> hyperlooms.agent.v1.HeartbeatAcknowledgement
+	17, // 8: hyperlooms.agent.v1.ConnectResponse.lease_offer:type_name -> hyperlooms.agent.v1.LeaseOffer
+	19, // 9: hyperlooms.agent.v1.ConnectResponse.lease_receipt_acknowledgement:type_name -> hyperlooms.agent.v1.LeaseReceiptAcknowledgement
+	20, // 10: hyperlooms.agent.v1.ConnectResponse.execution_command:type_name -> hyperlooms.agent.v1.ExecutionCommand
+	22, // 11: hyperlooms.agent.v1.ConnectResponse.command_staged_acknowledgement:type_name -> hyperlooms.agent.v1.CommandStagedAcknowledgement
+	13, // 12: hyperlooms.agent.v1.AgentHello.gpus:type_name -> hyperlooms.agent.v1.GpuCapability
+	23, // 13: hyperlooms.agent.v1.AgentHello.reported_at:type_name -> google.protobuf.Timestamp
+	1,  // 14: hyperlooms.agent.v1.GpuCapability.execution_backend:type_name -> hyperlooms.agent.v1.ExecutionBackend
+	2,  // 15: hyperlooms.agent.v1.AgentHeartbeat.availability:type_name -> hyperlooms.agent.v1.AvailabilityState
+	23, // 16: hyperlooms.agent.v1.AgentHeartbeat.sent_at:type_name -> google.protobuf.Timestamp
+	3,  // 17: hyperlooms.agent.v1.HelloAcknowledgement.rejection_reason:type_name -> hyperlooms.agent.v1.HelloRejectionReason
+	23, // 18: hyperlooms.agent.v1.HelloAcknowledgement.server_time:type_name -> google.protobuf.Timestamp
+	23, // 19: hyperlooms.agent.v1.HeartbeatAcknowledgement.server_time:type_name -> google.protobuf.Timestamp
+	23, // 20: hyperlooms.agent.v1.LeaseOffer.expires_at:type_name -> google.protobuf.Timestamp
+	23, // 21: hyperlooms.agent.v1.LeaseReceiptAcknowledgement.server_time:type_name -> google.protobuf.Timestamp
+	23, // 22: hyperlooms.agent.v1.ExecutionCommand.expires_at:type_name -> google.protobuf.Timestamp
+	1,  // 23: hyperlooms.agent.v1.ExecutionCommand.execution_backend:type_name -> hyperlooms.agent.v1.ExecutionBackend
+	23, // 24: hyperlooms.agent.v1.CommandStagedAcknowledgement.server_time:type_name -> google.protobuf.Timestamp
+	10, // 25: hyperlooms.agent.v1.AgentSessionService.Connect:input_type -> hyperlooms.agent.v1.ConnectRequest
+	8,  // 26: hyperlooms.agent.v1.AgentArtifactService.ReadInput:input_type -> hyperlooms.agent.v1.ReadInputRequest
+	4,  // 27: hyperlooms.agent.v1.AgentExecutionService.Advance:input_type -> hyperlooms.agent.v1.AdvanceRequest
+	6,  // 28: hyperlooms.agent.v1.AgentExecutionService.UploadResult:input_type -> hyperlooms.agent.v1.UploadResultRequest
+	11, // 29: hyperlooms.agent.v1.AgentSessionService.Connect:output_type -> hyperlooms.agent.v1.ConnectResponse
+	9,  // 30: hyperlooms.agent.v1.AgentArtifactService.ReadInput:output_type -> hyperlooms.agent.v1.ReadInputResponse
+	5,  // 31: hyperlooms.agent.v1.AgentExecutionService.Advance:output_type -> hyperlooms.agent.v1.AdvanceResponse
+	7,  // 32: hyperlooms.agent.v1.AgentExecutionService.UploadResult:output_type -> hyperlooms.agent.v1.UploadResultResponse
+	29, // [29:33] is the sub-list for method output_type
+	25, // [25:29] is the sub-list for method input_type
+	25, // [25:25] is the sub-list for extension type_name
+	25, // [25:25] is the sub-list for extension extendee
+	0,  // [0:25] is the sub-list for field type_name
 }
 
 func init() { file_hyperlooms_agent_v1_agent_session_proto_init() }
@@ -1976,7 +2062,7 @@ func file_hyperlooms_agent_v1_agent_session_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hyperlooms_agent_v1_agent_session_proto_rawDesc), len(file_hyperlooms_agent_v1_agent_session_proto_rawDesc)),
-			NumEnums:      3,
+			NumEnums:      4,
 			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   3,

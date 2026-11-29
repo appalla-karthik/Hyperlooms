@@ -2,6 +2,13 @@
 
 This is an evidence ledger, not a completion certificate. Phase 1 remains in progress.
 
+## 2026-11-29 private Windows AMD/DirectML software lane
+
+- Added an explicit execution-backend contract across the gRPC capability/command messages, Flyway V13 GPU/recipe/command records, scheduler matching, durable agent command journal, and backend-specific result validation. CUDA remains the default for existing protocol-v1 reports. The Windows lane requires separate default-off server/operator/agent gates, mTLS enrollment, manual hardware review, and an explicit one-test availability transition.
+- The native Windows agent can report one smoke-tested discrete AMD RX DirectML adapter with an operator-declared VRAM value and run only its pinned embedded linear-regression recipe. It rechecks the adapter before execution, uses the existing fenced start/renewal/input/result RPCs, bounds input/output/runtime, and refuses arbitrary Python or image commands. The Python child is **not a sandbox**; cancellation and crash/orphan recovery are not qualified.
+- Go `go test ./...` and Python recipe-contract tests passed. Java `test` and the focused live-PostgreSQL `WindowsDirectMlTestOperatorIntegrationTest` passed after the final recipe-registration guard; earlier focused scheduler/result and provider-review integration suites passed against the local PostgreSQL instance. `bootJar` and the Windows amd64 Go cross-build passed. The Windows executable's `directml-recipe` command printed the embedded identity; local `preflight` correctly found no AMD GPU on this development PC and exited 1.
+- **Not witnessed:** RX 6500M DirectML execution, real Windows-agent mTLS/S3 job completion, requester result download, stop/disconnect/stale-token/crash tests, and isolation from untrusted workloads. The [private rehearsal](windows-directml-remote-test.md) is the next hardware-dependent acceptance gate. This does not close Phase 1 or alter the Linux NVIDIA host target.
+
 ## 2026-11-26 bounded claim polling and safe requester cancellation
 
 - Added a default-disabled scheduler worker that invokes at most 16 independent transactional claims per poll. It is forcibly disabled for operator CLI runs. Unit tests cover the default-off gate, explicit registration, empty poll, batch bound, and database failure propagation; a live PostgreSQL test confirms one eligible provider is not double-booked by the worker.

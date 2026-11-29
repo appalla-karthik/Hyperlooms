@@ -112,16 +112,18 @@ public class LeaseExecutionCommandService {
         int inserted = jdbc.update("""
                 INSERT INTO lease_execution_commands
                     (id, lease_id, node_id, gpu_uuid, fencing_token, image_repository, image_digest,
+                     execution_backend,
                      max_runtime_seconds, verified_input_prefix, input_manifest_sha256,
                      input_file_count, input_total_bytes)
-                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 WHERE EXISTS (
                     SELECT 1 FROM gpu_leases
                     WHERE id = ? AND node_id = ? AND fencing_token = ?
                       AND state = 'ACKNOWLEDGED' AND expires_at > clock_timestamp()
                 )
                 """, commandId, plan.leaseId(), plan.nodeId(), plan.gpuUuid(), plan.fencingToken(),
-                plan.imageRepository(), plan.imageDigest(), plan.maxRuntimeSeconds(),
+                plan.imageRepository(), plan.imageDigest(), plan.executionBackend(),
+                plan.maxRuntimeSeconds(),
                 plan.verifiedInputPrefix(), plan.inputManifestSha256(),
                 plan.inputFileCount(), plan.inputTotalBytes(),
                 plan.leaseId(), plan.nodeId(), plan.fencingToken());
@@ -148,7 +150,7 @@ public class LeaseExecutionCommandService {
     private List<LeaseExecutionCommand> load(UUID leaseId) {
         return jdbc.query("""
                 SELECT id, lease_id, node_id, gpu_uuid, fencing_token, image_repository,
-                       image_digest, max_runtime_seconds, verified_input_prefix,
+                       image_digest, execution_backend, max_runtime_seconds, verified_input_prefix,
                        input_manifest_sha256, input_file_count, input_total_bytes,
                        prepared_at
                 FROM lease_execution_commands WHERE lease_id = ?
@@ -157,7 +159,8 @@ public class LeaseExecutionCommandService {
                 rs.getObject("node_id", UUID.class), rs.getString("gpu_uuid"),
                 rs.getLong("fencing_token"),
                 rs.getString("image_repository"), rs.getString("image_digest"),
-                rs.getInt("max_runtime_seconds"), rs.getString("verified_input_prefix"),
+                rs.getString("execution_backend"), rs.getInt("max_runtime_seconds"),
+                rs.getString("verified_input_prefix"),
                 rs.getString("input_manifest_sha256"), rs.getInt("input_file_count"),
                 rs.getLong("input_total_bytes"),
                 rs.getObject("prepared_at", Timestamp.class).toInstant()), leaseId);

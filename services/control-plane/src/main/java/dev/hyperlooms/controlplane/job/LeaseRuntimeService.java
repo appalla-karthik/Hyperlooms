@@ -91,7 +91,7 @@ public final class LeaseRuntimeService {
         List<Candidate> rows = jdbc.query("""
                 SELECT j.id AS job_id, j.state AS job_state, a.id AS attempt_id,
                        a.state AS attempt_state, l.expires_at, l.execution_started_at,
-                       r.max_runtime_seconds
+                       r.max_runtime_seconds, r.execution_backend
                 FROM gpu_leases l
                 JOIN job_attempts a ON a.id = l.attempt_id
                 JOIN jobs j ON j.id = a.job_id AND j.request_version = 1
@@ -104,6 +104,7 @@ public final class LeaseRuntimeService {
                   AND c.id = ? AND c.node_id = l.node_id AND c.fencing_token = l.fencing_token
                   AND s.lease_id = l.id AND s.node_id = l.node_id AND s.fencing_token = l.fencing_token
                   AND c.image_repository = r.image_repository AND c.image_digest = r.image_digest
+                  AND c.execution_backend = r.execution_backend
                   AND c.max_runtime_seconds = r.max_runtime_seconds
                   AND c.gpu_uuid = l.gpu_uuid AND c.verified_input_prefix = j.input_artifact_prefix
                   AND c.input_manifest_sha256 = j.verified_input_manifest_sha256
@@ -113,6 +114,7 @@ public final class LeaseRuntimeService {
                   AND j.stop_requested_at IS NULL
                   AND n.enrollment_state = 'VERIFIED' AND n.availability_state = 'BUSY'
                   AND g.verification_state = 'VERIFIED' AND g.vram_bytes >= r.min_vram_bytes
+                  AND g.execution_backend = r.execution_backend
                   AND l.state = 'ACKNOWLEDGED' AND l.expires_at > clock_timestamp()
                 FOR UPDATE OF l, a, j, n, r, g
                 """, (rs, index) -> new Candidate(rs.getObject("job_id", UUID.class),
@@ -120,7 +122,8 @@ public final class LeaseRuntimeService {
                 rs.getString("attempt_state"), rs.getTimestamp("expires_at").toInstant(),
                 rs.getTimestamp("execution_started_at") == null ? null
                         : rs.getTimestamp("execution_started_at").toInstant(),
-                rs.getInt("max_runtime_seconds")), leaseId, peer.nodeId(), token, commandId);
+                rs.getInt("max_runtime_seconds"), rs.getString("execution_backend")),
+                leaseId, peer.nodeId(), token, commandId);
         if (rows.size() != 1) {
             throw new LeaseExecutionDeniedException();
         }
@@ -144,5 +147,6 @@ public final class LeaseRuntimeService {
     public enum Action { STARTING, RUNNING, RENEW, FAILED }
 
     public record Candidate(UUID jobId, UUID attemptId, String jobState, String attemptState,
-            Instant expiresAt, Instant startedAt, int maxRuntimeSeconds) { }
+            Instant expiresAt, Instant startedAt, int maxRuntimeSeconds,
+            String executionBackend) { }
 }

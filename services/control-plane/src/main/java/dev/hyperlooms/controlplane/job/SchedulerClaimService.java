@@ -31,7 +31,7 @@ public class SchedulerClaimService {
 
     private Optional<LeaseAssignment> claimInTransaction() {
         List<JobCandidate> jobs = jdbc.query("""
-                SELECT j.id, r.min_vram_bytes
+                SELECT j.id, r.id AS recipe_id, r.min_vram_bytes
                 FROM jobs j
                 JOIN workload_recipes r ON r.id = j.recipe_id
                 WHERE j.state = 'QUEUED' AND r.state = 'APPROVED'
@@ -43,6 +43,7 @@ public class SchedulerClaimService {
                         AND n.protocol_version = 1
                         AND n.last_seen_at > clock_timestamp() - INTERVAL '90 seconds'
                         AND g.verification_state = 'VERIFIED'
+                        AND g.execution_backend = r.execution_backend
                         AND g.vram_bytes >= r.min_vram_bytes
                         AND EXISTS (
                             SELECT 1 FROM provider_certificates c
@@ -59,7 +60,8 @@ public class SchedulerClaimService {
                 FOR UPDATE OF j SKIP LOCKED
                 FOR SHARE OF r SKIP LOCKED
                 """, (rs, row) -> new JobCandidate(
-                rs.getObject("id", UUID.class), rs.getLong("min_vram_bytes")));
+                rs.getObject("id", UUID.class), rs.getObject("recipe_id", UUID.class),
+                rs.getLong("min_vram_bytes")));
         if (jobs.isEmpty()) {
             return Optional.empty();
         }
@@ -69,11 +71,13 @@ public class SchedulerClaimService {
                 SELECT n.id AS node_id, g.gpu_uuid
                 FROM provider_gpus g
                 JOIN provider_nodes n ON n.id = g.node_id
+                JOIN workload_recipes r ON r.id = ?
                 WHERE n.enrollment_state = 'VERIFIED'
                   AND n.availability_state = 'AVAILABLE'
                   AND n.protocol_version = 1
                   AND n.last_seen_at > clock_timestamp() - INTERVAL '90 seconds'
                   AND g.verification_state = 'VERIFIED'
+                  AND g.execution_backend = r.execution_backend
                   AND g.vram_bytes >= ?
                   AND EXISTS (
                       SELECT 1 FROM provider_certificates c
@@ -89,7 +93,7 @@ public class SchedulerClaimService {
                 FOR UPDATE OF n, g SKIP LOCKED
                 """, (rs, row) -> new GpuCandidate(
                 rs.getObject("node_id", UUID.class), rs.getString("gpu_uuid")),
-                job.minVramBytes());
+                job.recipeId(), job.minVramBytes());
         if (gpus.isEmpty()) {
             return Optional.empty();
         }
@@ -148,7 +152,7 @@ public class SchedulerClaimService {
                 gpu.nodeId(), gpu.gpuUuid(), lease.fencingToken(), lease.expiresAt()));
     }
 
-    private record JobCandidate(UUID id, long minVramBytes) {
+    private record JobCandidate(UUID id, UUID recipeId, long minVramBytes) {
     }
 
     private record GpuCandidate(UUID nodeId, String gpuUuid) {

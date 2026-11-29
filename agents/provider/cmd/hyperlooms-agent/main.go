@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/session"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/singleinstance"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 var (
@@ -48,6 +51,50 @@ func run() int {
 			return 1
 		}
 		return 0
+	}
+	if len(os.Args) == 2 && os.Args[1] == "directml-smoke" {
+		result, err := windowsdirectml.Smoke(context.Background())
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "DirectML smoke failed: %v\n", err)
+			return 1
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+			fmt.Fprintf(os.Stderr, "DirectML smoke output failed: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	if len(os.Args) == 2 && os.Args[1] == "directml-recipe" {
+		fmt.Printf("repository=%s\ndigest=%s\n", windowsdirectml.BuiltinRepository,
+			windowsdirectml.BuiltinDigest())
+		return 0
+	}
+	if len(os.Args) == 3 && os.Args[1] == "directml-run" {
+		file, err := os.Open(os.Args[2])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "open local recipe input: %v\n", err)
+			return 1
+		}
+		input, readErr := io.ReadAll(io.LimitReader(file, 1_048_577))
+		closeErr := file.Close()
+		if readErr != nil || closeErr != nil {
+			fmt.Fprintf(os.Stderr, "read local recipe input: %v %v\n", readErr, closeErr)
+			return 1
+		}
+		output, err := windowsdirectml.RunLocalApprovedRecipe(context.Background(), input)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "DirectML local recipe failed: %v\n", err)
+			return 1
+		}
+		if _, err := os.Stdout.Write(output); err != nil {
+			fmt.Fprintf(os.Stderr, "DirectML result output failed: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "directml-") {
+		fmt.Fprintln(os.Stderr, "usage: hyperlooms-agent directml-smoke | directml-recipe | directml-run <local-request.json>")
+		return 2
 	}
 
 	cfg, err := config.Load()
@@ -146,6 +193,20 @@ func probeHardware(ctx context.Context, state *status.Store) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
+		if runtime.GOOS == "windows" {
+			gpus, err := windowsdirectml.Discover(ctx)
+			if err != nil {
+				state.ExperimentalHardwareFailed(err)
+			} else {
+				state.ReportExperimentalGPUs(gpus)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			continue
+		}
 		gpus, err := session.DiscoverGPUs(ctx)
 		if err != nil {
 			state.HardwareFailed(err)

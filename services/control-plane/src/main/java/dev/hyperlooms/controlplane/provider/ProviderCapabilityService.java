@@ -51,11 +51,13 @@ public class ProviderCapabilityService {
             Map<String, StoredGpu> existing = new HashMap<>();
             List<StoredGpu> oldGpus = jdbc.query("""
                     SELECT gpu_uuid, model, vram_bytes, driver_version, cuda_version,
+                           execution_backend, runtime_version,
                            verification_state
                     FROM provider_gpus WHERE node_id = ? FOR UPDATE
                     """, (rs, row) -> new StoredGpu(
                     rs.getString("gpu_uuid"), rs.getString("model"), rs.getLong("vram_bytes"),
                     rs.getString("driver_version"), rs.getString("cuda_version"),
+                    rs.getString("execution_backend"), rs.getString("runtime_version"),
                     rs.getString("verification_state")), peer.nodeId());
             for (StoredGpu gpu : oldGpus) {
                 existing.put(gpu.gpuUuid(), gpu);
@@ -72,18 +74,22 @@ public class ProviderCapabilityService {
                     jdbc.update("""
                             INSERT INTO provider_gpus
                                 (node_id, gpu_uuid, model, vram_bytes, driver_version,
-                                 cuda_version, verification_state, verified_at)
-                            VALUES (?, ?, ?, ?, ?, ?, 'REPORTED', NULL)
+                                 cuda_version, execution_backend, runtime_version,
+                                 verification_state, verified_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'REPORTED', NULL)
                             ON CONFLICT (node_id, gpu_uuid) DO UPDATE SET
                                 model = EXCLUDED.model,
                                 vram_bytes = EXCLUDED.vram_bytes,
                                 driver_version = EXCLUDED.driver_version,
                                 cuda_version = EXCLUDED.cuda_version,
+                                execution_backend = EXCLUDED.execution_backend,
+                                runtime_version = EXCLUDED.runtime_version,
                                 verification_state = 'REPORTED',
                                 verified_at = NULL,
                                 reported_at = CURRENT_TIMESTAMP
                             """, peer.nodeId(), gpu.gpuUuid(), gpu.model(), gpu.vramBytes(),
-                            gpu.driverVersion(), gpu.cudaVersion());
+                            gpu.driverVersion(), gpu.cudaVersion(), gpu.executionBackend(),
+                            gpu.runtimeVersion());
                 }
             }
             for (String missingGpuUuid : existing.keySet()) {
@@ -121,14 +127,17 @@ public class ProviderCapabilityService {
 
     private record StoredGpu(
             String gpuUuid, String model, long vramBytes, String driverVersion,
-            String cudaVersion, String verificationState) {
+            String cudaVersion, String executionBackend, String runtimeVersion,
+            String verificationState) {
 
         boolean matchesVerified(GpuCapabilityReport reported) {
             return "VERIFIED".equals(verificationState)
                     && model.equals(reported.model())
                     && vramBytes == reported.vramBytes()
                     && driverVersion.equals(reported.driverVersion())
-                    && cudaVersion.equals(reported.cudaVersion());
+                    && cudaVersion.equals(reported.cudaVersion())
+                    && executionBackend.equals(reported.executionBackend())
+                    && runtimeVersion.equals(reported.runtimeVersion());
         }
     }
 }

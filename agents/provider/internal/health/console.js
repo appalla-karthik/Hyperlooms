@@ -14,11 +14,31 @@ function renderGPU(gpu) {
   id.textContent = gpu.uuid;
   const spec = document.createElement("div");
   spec.className = "gpu-spec";
-  spec.textContent = `${(gpu.vramBytes / 1073741824).toFixed(1)} GiB VRAM / Driver ${gpu.driverVersion} / CUDA ${gpu.cudaVersion}`;
+  spec.textContent = gpu.executionBackend === "EXECUTION_BACKEND_WINDOWS_DIRECTML"
+    ? `${(gpu.vramBytes / 1073741824).toFixed(1)} GiB claimed VRAM / Driver ${gpu.driverVersion} / DirectML ${gpu.runtimeVersion}`
+    : `${(gpu.vramBytes / 1073741824).toFixed(1)} GiB VRAM / Driver ${gpu.driverVersion} / CUDA ${gpu.cudaVersion}`;
   info.append(name, id, spec);
   const badge = document.createElement("span");
   badge.className = "gpu-status";
   badge.textContent = "DETECTED";
+  row.append(info, badge);
+  return row;
+}
+
+function renderExperimentalGPU(gpu) {
+  const row = document.createElement("div");
+  row.className = "gpu";
+  const info = document.createElement("div");
+  const name = document.createElement("div");
+  name.className = "gpu-name";
+  name.textContent = gpu.name;
+  const detail = document.createElement("div");
+  detail.className = "gpu-spec";
+  detail.textContent = `Driver ${gpu.driverVersion || "unknown"} / Hardware ${gpu.hardwareIdHash} / ${gpu.discreteCandidate ? "discrete candidate" : "integrated or unknown"}`;
+  info.append(name, detail);
+  const badge = document.createElement("span");
+  badge.className = "gpu-status";
+  badge.textContent = "NOT QUALIFIED";
   row.append(info, badge);
   return row;
 }
@@ -45,9 +65,15 @@ function render(data) {
   } else {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = "No supported NVIDIA GPU detected. The agent needs a compatible driver and nvidia-smi on PATH.";
+    empty.textContent = experimentalText(data);
     list.append(empty);
   }
+
+  const experimental = Array.isArray(data.experimentalGpus) ? data.experimentalGpus : [];
+  byId("experimental-hardware").hidden = experimental.length === 0;
+  const experimentalList = byId("experimental-gpu-list");
+  experimentalList.replaceChildren();
+  experimental.forEach((gpu) => experimentalList.append(renderExperimentalGPU(gpu)));
 
   const diagnostic = byId("diagnostic");
   diagnostic.hidden = !data.lastError && !data.hardwareError;
@@ -83,6 +109,12 @@ function render(data) {
     : data.connection === "connected"
       ? "Secure reporting is active. Your GPU still needs independent verification before it can accept a workload."
       : "The agent is retrying its outbound secure connection. Check the diagnostic above, certificate paths, network reachability, and NVIDIA discovery.");
+}
+
+function experimentalText(data) {
+  return Array.isArray(data.experimentalGpus) && data.experimentalGpus.length
+    ? "No execution-qualified GPU detected. Experimental AMD adapters are listed below."
+    : "No supported NVIDIA GPU detected. The agent needs a compatible driver and nvidia-smi on PATH.";
 }
 
 let refreshing = false;

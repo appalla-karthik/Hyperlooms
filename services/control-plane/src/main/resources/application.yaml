@@ -53,6 +53,8 @@ springdoc:
     tags-sorter: alpha
 
 hyperlooms:
+  windows-directml-test:
+    enabled: ${HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED:false}
   scheduler:
     enabled: ${HYPERLOOMS_SCHEDULER_ENABLED:false}
     poll-interval-ms: ${HYPERLOOMS_SCHEDULER_POLL_INTERVAL_MS:5000}

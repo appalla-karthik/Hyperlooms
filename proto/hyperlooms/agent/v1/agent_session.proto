@@ -111,6 +111,16 @@ message GpuCapability {
   uint64 vram_bytes = 3;
   string driver_version = 4;
   string cuda_version = 5;
+  // Unspecified means CUDA for legacy protocol-v1 agents.
+  ExecutionBackend execution_backend = 6;
+  // Backend package/runtime version; CUDA agents may leave this empty.
+  string runtime_version = 7;
+}
+
+enum ExecutionBackend {
+  EXECUTION_BACKEND_UNSPECIFIED = 0;
+  EXECUTION_BACKEND_CUDA = 1;
+  EXECUTION_BACKEND_WINDOWS_DIRECTML = 2;
 }
 
 enum AvailabilityState {
@@ -189,6 +199,8 @@ message ExecutionCommand {
   string input_manifest_sha256 = 13;
   uint32 input_file_count = 14;
   uint64 input_total_bytes = 15;
+  // The server must match this to the reported GPU and approved recipe.
+  ExecutionBackend execution_backend = 16;
 }
 
 message AgentCommandStaged {

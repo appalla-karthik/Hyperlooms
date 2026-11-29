@@ -11,6 +11,7 @@ import (
 
 	agentv1 "github.com/appalla-karthik/Hyperlooms/agents/provider/gen/hyperlooms/agent/v1"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/session"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 var gpuUUID = regexp.MustCompile(`^GPU-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -31,15 +32,16 @@ type GPU struct {
 
 // Report is a read-only prerequisite report, not execution qualification.
 type Report struct {
-	HostOS                string  `json:"hostOs"`
-	HostArch              string  `json:"hostArch"`
-	HostModel             string  `json:"hostModel,omitempty"`
-	L4TRelease            string  `json:"l4tRelease,omitempty"`
-	DockerServer          string  `json:"dockerServer,omitempty"`
-	GPUs                  []GPU   `json:"gpus"`
-	Checks                []Check `json:"checks"`
-	PrerequisitesObserved bool    `json:"prerequisitesObserved"`
-	Qualification         string  `json:"qualification"`
+	HostOS                string                    `json:"hostOs"`
+	HostArch              string                    `json:"hostArch"`
+	HostModel             string                    `json:"hostModel,omitempty"`
+	L4TRelease            string                    `json:"l4tRelease,omitempty"`
+	DockerServer          string                    `json:"dockerServer,omitempty"`
+	GPUs                  []GPU                     `json:"gpus"`
+	ExperimentalGPUs      []windowsdirectml.Adapter `json:"experimentalGpus,omitempty"`
+	Checks                []Check                   `json:"checks"`
+	PrerequisitesObserved bool                      `json:"prerequisitesObserved"`
+	Qualification         string                    `json:"qualification"`
 }
 
 // CheckHost never creates or removes a Docker container or changes host state.
@@ -47,7 +49,31 @@ func CheckHost(ctx context.Context) Report {
 	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
 		return checkJetson(ctx)
 	}
+	if runtime.GOOS == "windows" {
+		return checkWindowsAMDWith(ctx, windowsdirectml.Discover)
+	}
 	return checkWith(ctx, runtime.GOOS, runtime.GOARCH, session.DiscoverGPUs, dockerServer)
+}
+
+func checkWindowsAMDWith(ctx context.Context, discover func(context.Context) ([]windowsdirectml.Adapter, error)) Report {
+	report := Report{
+		HostOS: "windows", HostArch: runtime.GOARCH, GPUs: []GPU{}, Checks: []Check{},
+		Qualification: "Diagnostic only: this command never enrolls a GPU. The private DirectML test lane requires explicit opt-in, a passing smoke, mTLS enrollment, and operator review; hardware execution, isolation, and crash recovery remain unqualified.",
+	}
+	adapters, err := discover(ctx)
+	if err != nil {
+		report.Checks = append(report.Checks, Check{Name: "amd_discovery", Detail: err.Error()})
+	} else {
+		report.ExperimentalGPUs = adapters
+		report.Checks = append(report.Checks, Check{
+			Name: "amd_discovery", Passed: len(adapters) > 0,
+			Detail: fmt.Sprintf("%d healthy AMD display adapter(s) observed; WMI memory is only a hint", len(adapters)),
+		})
+	}
+	report.Checks = append(report.Checks, Check{
+		Name: "execution_qualification", Detail: report.Qualification,
+	})
+	return report
 }
 
 func checkWith(ctx context.Context, hostOS, hostArch string,

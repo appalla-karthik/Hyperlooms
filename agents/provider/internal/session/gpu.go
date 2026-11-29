@@ -12,6 +12,8 @@ import (
 	"time"
 
 	agentv1 "github.com/appalla-karthik/Hyperlooms/agents/provider/gen/hyperlooms/agent/v1"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 var cudaVersion = regexp.MustCompile(`CUDA Version:\s*([0-9.]+)`)
@@ -19,6 +21,45 @@ var cudaVersion = regexp.MustCompile(`CUDA Version:\s*([0-9.]+)`)
 // DiscoverGPUs reads local NVIDIA driver output. These are unverified claims.
 func DiscoverGPUs(ctx context.Context) ([]*agentv1.GpuCapability, error) {
 	return discoverGPUsOnPlatform(ctx, runtime.GOOS, runtime.GOARCH)
+}
+
+// DiscoverSessionGPUs is opt-in on Windows. A manual memory claim is still
+// unverified until an operator approves the exact report and enables the node.
+func DiscoverSessionGPUs(ctx context.Context, cfg config.Config) ([]*agentv1.GpuCapability, error) {
+	if runtime.GOOS != "windows" {
+		return DiscoverGPUs(ctx)
+	}
+	if !cfg.WindowsDirectMLExecutionEnabled {
+		return nil, fmt.Errorf("Windows provider session requires explicit DirectML test opt-in")
+	}
+	adapters, err := windowsdirectml.Discover(ctx)
+	if err != nil {
+		return nil, err
+	}
+	smoke, err := windowsdirectml.Smoke(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("DirectML provider smoke: %w", err)
+	}
+	var candidate *windowsdirectml.Adapter
+	for index := range adapters {
+		adapter := &adapters[index]
+		if !adapter.DiscreteCandidate || !windowsdirectml.SameRXModel(adapter.Name, smoke.AdapterName) {
+			continue
+		}
+		if candidate != nil {
+			return nil, fmt.Errorf("more than one matching discrete AMD adapter")
+		}
+		candidate = adapter
+	}
+	if candidate == nil || cfg.WindowsAMDVRAMBytes == 0 {
+		return nil, fmt.Errorf("no uniquely matched AMD DirectML adapter or memory claim")
+	}
+	return []*agentv1.GpuCapability{{
+		GpuUuid: candidate.GPUUUID, Model: candidate.Name,
+		VramBytes: cfg.WindowsAMDVRAMBytes, DriverVersion: candidate.DriverVersion,
+		ExecutionBackend: agentv1.ExecutionBackend_EXECUTION_BACKEND_WINDOWS_DIRECTML,
+		RuntimeVersion:   smoke.DirectMLVersion,
+	}}, nil
 }
 
 func discoverGPUsOnPlatform(ctx context.Context, hostOS, hostArch string) ([]*agentv1.GpuCapability, error) {

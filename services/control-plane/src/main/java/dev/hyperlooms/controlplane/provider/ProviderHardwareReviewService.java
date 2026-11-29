@@ -101,11 +101,13 @@ public class ProviderHardwareReviewService {
     private List<GpuSnapshot> gpuRows(UUID nodeId, String gpuUuid, boolean lock) {
         return jdbc.query("""
                 SELECT gpu_uuid, model, vram_bytes, driver_version, cuda_version,
+                       execution_backend, runtime_version,
                        verification_state
                 FROM provider_gpus WHERE node_id = ? AND gpu_uuid = ?
                 """ + (lock ? " FOR UPDATE" : ""), (rs, row) -> new GpuSnapshot(
                 rs.getString("gpu_uuid"), rs.getString("model"), rs.getLong("vram_bytes"),
                 rs.getString("driver_version"), rs.getString("cuda_version"),
+                rs.getString("execution_backend"), rs.getString("runtime_version"),
                 rs.getString("verification_state")), nodeId, gpuUuid);
     }
 
@@ -128,6 +130,13 @@ public class ProviderHardwareReviewService {
                 digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
                 digest.update(bytes);
             }
+            if (!"cuda".equals(gpu.executionBackend())) {
+                for (String field : List.of(gpu.executionBackend(), gpu.runtimeVersion())) {
+                    byte[] bytes = field.getBytes(StandardCharsets.UTF_8);
+                    digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                    digest.update(bytes);
+                }
+            }
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 unavailable", exception);
@@ -135,7 +144,8 @@ public class ProviderHardwareReviewService {
     }
 
     public record Candidate(UUID nodeId, String gpuUuid, String model, long vramBytes,
-            String driverVersion, String cudaVersion, String state, String reportSha256) {
+            String driverVersion, String cudaVersion, String executionBackend,
+            String runtimeVersion, String state, String reportSha256) {
     }
 
     private record NodeSnapshot(String enrollment, String availability, boolean fresh) {
@@ -145,10 +155,12 @@ public class ProviderHardwareReviewService {
     }
 
     private record GpuSnapshot(String gpuUuid, String model, long vramBytes,
-            String driverVersion, String cudaVersion, String state) {
+            String driverVersion, String cudaVersion, String executionBackend,
+            String runtimeVersion, String state) {
         Candidate candidate(UUID nodeId) {
             return new Candidate(nodeId, gpuUuid, model, vramBytes, driverVersion,
-                    cudaVersion, state, reportHash(nodeId, this));
+                    cudaVersion, executionBackend, runtimeVersion, state,
+                    reportHash(nodeId, this));
         }
     }
 }

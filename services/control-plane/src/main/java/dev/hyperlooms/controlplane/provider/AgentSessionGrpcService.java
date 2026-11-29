@@ -149,8 +149,14 @@ public final class AgentSessionGrpcService extends AgentSessionServiceGrpc.Agent
         }
 
         private GpuCapabilityReport toReport(GpuCapability gpu) {
+            String backend = switch (gpu.getExecutionBackend()) {
+                case EXECUTION_BACKEND_UNSPECIFIED, EXECUTION_BACKEND_CUDA -> "cuda";
+                case EXECUTION_BACKEND_WINDOWS_DIRECTML -> "windows_directml";
+                default -> throw new IllegalArgumentException("unsupported GPU execution backend");
+            };
             return new GpuCapabilityReport(gpu.getGpuUuid(), gpu.getModel(),
-                    gpu.getVramBytes(), gpu.getDriverVersion(), gpu.getCudaVersion());
+                    gpu.getVramBytes(), gpu.getDriverVersion(), gpu.getCudaVersion(),
+                    backend, gpu.getRuntimeVersion());
         }
 
         private void heartbeat(ConnectRequest request) {
@@ -288,6 +294,9 @@ public final class AgentSessionGrpcService extends AgentSessionServiceGrpc.Agent
                 .setExpiresAt(timestamp(plan.expiresAt()))
                 .setImageRepository(command.imageRepository())
                 .setImageDigest(command.imageDigest())
+                .setExecutionBackend("windows_directml".equals(command.executionBackend())
+                        ? dev.hyperlooms.protocol.agent.v1.ExecutionBackend.EXECUTION_BACKEND_WINDOWS_DIRECTML
+                        : dev.hyperlooms.protocol.agent.v1.ExecutionBackend.EXECUTION_BACKEND_CUDA)
                 .setMaxRuntimeSeconds(command.maxRuntimeSeconds())
                 .setVerifiedInputPrefix(command.verifiedInputPrefix())
                 .setInputManifestSha256(command.inputManifestSha256())

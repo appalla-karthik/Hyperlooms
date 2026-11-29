@@ -17,6 +17,10 @@ go test ./...
 
 The operator has now reported CUDA kernel passes on the Jetson host, in a root container, and in a restricted non-root NVIDIA-runtime container with cleanup. The [Jetson host survey](../../docs/development/jetson-host-survey.md) records the exact evidence and test commands. This is not a remote Hyperlooms job; ARM64 still reports zero schedulable GPUs.
 
+Native Windows AMD has a separate **experimental DirectML test lane**. `preflight` and the loopback console show AMD adapter candidates, while `directml-smoke` runs a fixed 256-value PyTorch GPU check and `directml-run <local-request.json>` runs the embedded, bounded linear-regression recipe. `directml-recipe` prints the pinned embedded-recipe identity. See the [Windows AMD test instructions](../../docs/development/windows-amd-directml.md) and [remote-job stages](../../docs/development/windows-remote-execution-plan.md). Remote reporting requires an explicit test-only gate, a matching smoke-tested discrete adapter, an operator-supplied VRAM claim, mTLS enrollment, independent GPU review and provider availability. The process runner is not a sandbox; public-provider qualification and actual RX 6500M end-to-end evidence are still missing.
+
+The [private Windows remote-job rehearsal](../../docs/development/windows-directml-remote-test.md) records the exact gates and operator sequence for a later RX 6500M test. Do not use those settings for public contributors.
+
 To collect Jetson compatibility information without cloning the repository on that device, download and review the read-only survey script, then run it. It does not use `sudo`, start a container, or change settings:
 
 ```sh

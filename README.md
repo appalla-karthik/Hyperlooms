@@ -2,7 +2,7 @@
 
 Community-owned, verifiable GPU compute for AI workloads.
 
-> **Development status:** Phase 0 is complete; Phase 1 is in progress. The opt-in requester console, owner-scoped API, PostgreSQL scheduler/lease, certificate-bound gRPC command/input transfer, Linux amd64 Docker worker, bounded renewal/stop, and digest-checked result path are wired in software. Default-off gates and operator approval still protect the execution path. Local PostgreSQL/S3 and mTLS component tests have passed, but a complete Go-agent-to-control-plane PyTorch run on a supported NVIDIA host has **not** passed. A signed recipe candidate is not an approved public workload. Production PKI, provider onboarding, supported-host qualification, crash/recovery acceptance, and live remote GPU execution remain open; do not treat the repository as a usable public compute network yet.
+> **Development status:** Phase 0 is complete; Phase 1 is in progress. The opt-in requester console, owner-scoped API, PostgreSQL scheduler/lease, certificate-bound gRPC command/input transfer, Linux amd64 Docker worker, bounded renewal/stop, and digest-checked result path are wired in software. A separate, default-off Windows AMD/DirectML test lane is also wired for one fixed recipe; it is not sandboxed or public provider support. Local PostgreSQL/S3, mTLS component, and focused backend-aware database tests have passed, but no complete Go-agent-to-control-plane PyTorch GPU run on either host has passed. A signed CUDA recipe candidate is not an approved public workload. Production PKI, provider onboarding, supported-host qualification, crash/recovery acceptance, and live remote GPU execution remain open; do not treat the repository as a usable public compute network yet.
 
 Hyperlooms is being built as a distributed compute network in which independently owned provider machines contribute opt-in GPU capacity and consumers submit supported AI workloads without owning equivalent hardware. The initial architecture decentralizes compute ownership while retaining a centrally operated, auditable control plane.
 
@@ -115,7 +115,7 @@ Local endpoints:
 - SeaweedFS Admin UI: `http://localhost:9001`
 - Provider-agent health: `http://127.0.0.1:9091/health/live`
 
-The Phase 1 agent gRPC listener is disabled by default. Enabling it requires an operator-issued CA, server certificate/key, a bound provider client certificate, and the corresponding `.env.example` settings. Execution additionally requires an approved image, qualified Linux amd64 NVIDIA host, enabled scheduler/reconciler/input/execution gates, and a witnessed acceptance run. Build the control-plane Docker image from the repository root so Gradle can access the shared protocol: `docker build -f services/control-plane/Dockerfile .`.
+The Phase 1 agent gRPC listener is disabled by default. Enabling it requires an operator-issued CA, server certificate/key, a bound provider client certificate, and the corresponding `.env.example` settings. The Linux NVIDIA qualification path additionally requires an approved image, qualified host, enabled scheduler/reconciler/input/execution gates, and a witnessed acceptance run. The separate Windows AMD lane is only for the controlled, fixed-recipe test described below; it does not satisfy public execution requirements. Build the control-plane Docker image from the repository root so Gradle can access the shared protocol: `docker build -f services/control-plane/Dockerfile .`.
 
 ## Documentation
 
@@ -127,6 +127,7 @@ The Phase 1 agent gRPC listener is disabled by default. Enabling it requires an 
 - [Execution-core invariants](docs/architecture/execution-core.md)
 - [Threat model](docs/security/threat-model.md)
 - [Provider identity operations](docs/security/provider-identity-operations.md)
+- [Private Windows AMD remote-job rehearsal](docs/development/windows-directml-remote-test.md)
 - [Architecture decisions](docs/decisions/README.md)
 - [Engineering standards](docs/development/engineering-standards.md)
 - [Testing strategy](docs/development/testing-strategy.md)

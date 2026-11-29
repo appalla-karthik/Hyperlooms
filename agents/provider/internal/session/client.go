@@ -58,7 +58,7 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 	if err != nil {
 		return fmt.Errorf("open durable lease journal: %w", err)
 	}
-	gpus, err := DiscoverGPUs(ctx)
+	gpus, err := DiscoverSessionGPUs(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -195,6 +195,7 @@ func StatusGPUs(gpus []*agentv1.GpuCapability) []status.GPU {
 		reported = append(reported, status.GPU{
 			UUID: gpu.GetGpuUuid(), Model: gpu.GetModel(), VRAMBytes: gpu.GetVramBytes(),
 			DriverVersion: gpu.GetDriverVersion(), CUDAVersion: gpu.GetCudaVersion(),
+			ExecutionBackend: gpu.GetExecutionBackend().String(), RuntimeVersion: gpu.GetRuntimeVersion(),
 		})
 	}
 	return reported
