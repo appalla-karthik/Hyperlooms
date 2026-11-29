@@ -8,6 +8,8 @@ The control plane trusts the CA configured by `HYPERLOOMS_AGENT_GRPC_CLIENT_CA`.
 
 The current verifier accepts a leaf or leaf-first PEM chain anchored at one configured CA. Automated CA trust-root rotation, revocation lists/OCSP, operator SSO/RBAC, and private-key custody are not implemented. Use a dedicated, audited PKI and operator access controls before a public network.
 
+For a **trusted LAN rehearsal only**, the [operator-side test-PKI helper](../development/lan-test-pki.md) can create a short-lived CA and sign the provider's public CSR outside the control-plane process and Git worktree. It does not replace production issuance or the separate `bind-certificate` authorization step.
+
 ## Trusted operator sequence
 
 Build the control plane with `./gradlew bootJar` from `services/control-plane`. Set the database environment variables and `HYPERLOOMS_AGENT_GRPC_CLIENT_CA` on the trusted operator machine. The examples below use the produced JAR path; use `gradlew.bat` on Windows.

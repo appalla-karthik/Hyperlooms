@@ -55,7 +55,7 @@ Use the temporary provider owner's issuer-scoped `ownerSubject` returned by auth
 java -jar build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar operator bind-certificate NODE_ID client-chain.pem
 ```
 
-Copy the server CA certificate and the signed client chain to the laptop, but never the CA private key or operator database credentials. The repository has no turnkey certificate-issuance script, so this is a manual operator prerequisite, not a step to skip or fake.
+Copy the server CA certificate and the signed client chain to the laptop, but never the CA private key or operator database credentials. For a trusted local rehearsal, the [operator-only LAN test-PKI helper](lan-test-pki.md) can generate short-lived CA/server/client certificates from the laptop's public CSR. The CA key still stays on the operator PC; a human still verifies the intended node, runs `bind-certificate`, and imports only the public files into the provider console. This does not create a production issuance service or a step to skip or fake.
 
 Start the control plane with the local database/S3 settings, the gRPC server certificate/key/client CA paths, and the local requester OIDC settings from [the identity README](../../infrastructure/identity/README.md). Keep Keycloak and web login on the operator PC's loopback address; do not point the laptop at `localhost` for gRPC. Confirm the Spring health endpoint is `UP` and its gRPC port is reachable from the laptop before enabling scheduling. Configure the Next.js console in a separate shell per [its README](../../apps/web/README.md), then sign in with the temporary requester user.
 

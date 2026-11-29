@@ -28,6 +28,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           go build -trimpath -ldflags '-s -w' -o dist/hyperlooms-agent-windows-amd64.exe ./cmd/hyperlooms-agent
           go build -trimpath -ldflags '-s -w -H windowsgui' -o dist/hyperlooms-launcher-windows-amd64.exe ./cmd/hyperlooms-launcher
+          go build -trimpath -ldflags '-s -w' -o dist/hyperlooms-lan-test-pki-windows-amd64.exe ./cmd/hyperlooms-lan-test-pki
       - name: Compile unsigned per-user installer
         shell: pwsh
         run: |
@@ -42,6 +43,9 @@ jobs:
           if (-not $installer) { throw 'Installer was not created' }
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer.FullName).Hash.ToLowerInvariant()
           "$hash  $($installer.Name)" | Set-Content -Encoding ascii (Join-Path $installer.DirectoryName ($installer.Name + '.sha256'))
+          $testPki = Join-Path $installer.DirectoryName 'hyperlooms-lan-test-pki-windows-amd64.exe'
+          $testPkiHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $testPki).Hash.ToLowerInvariant()
+          "$testPkiHash  hyperlooms-lan-test-pki-windows-amd64.exe" | Set-Content -Encoding ascii ($testPki + '.sha256')
       - name: Install, launch, and uninstall private preview
         shell: pwsh
         run: |
@@ -96,4 +100,11 @@ jobs:
           path: |
             agents/provider/dist/Hyperlooms-Provider-Private-Preview-*.exe
             agents/provider/dist/Hyperlooms-Provider-Private-Preview-*.sha256
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hyperlooms-operator-lan-test-pki-unsigned
+          path: |
+            agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe
+            agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe.sha256
           retention-days: 7
