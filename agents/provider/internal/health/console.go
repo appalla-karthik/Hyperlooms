@@ -24,6 +24,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /console.css", s.localOnly(s.consoleCSS))
 	mux.HandleFunc("GET /console.js", s.localOnly(s.consoleJS))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
+	mux.HandleFunc("GET /api/setup/check", s.localOnly(s.setupCheckState))
 	mux.HandleFunc("POST /api/setup/check", s.localOnly(s.setupCheck))
 	mux.HandleFunc("GET /api/setup/runtime", s.localOnly(s.runtimeSelection))
 	mux.HandleFunc("POST /api/setup/runtime", s.localOnly(s.saveRuntimeSelection))
@@ -71,6 +72,10 @@ func (s *Server) saveRuntimeSelection(writer http.ResponseWriter, request *http.
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.setupMu.Lock()
+	s.setupResult = nil
+	s.setupGeneration++
+	s.setupMu.Unlock()
 	writer.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(writer).Encode(struct {
 		PythonPath string `json:"pythonPath"`
@@ -131,8 +136,36 @@ func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	defer s.setupBusy.Store(false)
+	s.setupMu.RLock()
+	generation := s.setupGeneration
+	s.setupMu.RUnlock()
+	report := s.checkSetup(request.Context())
+	if request.Context().Err() == nil {
+		s.setupMu.Lock()
+		if s.setupGeneration == generation {
+			s.setupResult = &report
+		}
+		s.setupMu.Unlock()
+	}
 	writer.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(writer).Encode(s.checkSetup(request.Context()))
+	_ = json.NewEncoder(writer).Encode(report)
+}
+
+func (s *Server) setupCheckState(writer http.ResponseWriter, _ *http.Request) {
+	s.setupMu.RLock()
+	report := s.setupResult
+	s.setupMu.RUnlock()
+	state := "not_run"
+	if s.setupBusy.Load() {
+		state = "running"
+	} else if report != nil {
+		state = "complete"
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(writer).Encode(struct {
+		State  string                       `json:"state"`
+		Report *windowsdirectml.SetupReport `json:"report,omitempty"`
+	}{State: state, Report: report})
 }
 
 func (s *Server) identityRequest(writer http.ResponseWriter, request *http.Request) {

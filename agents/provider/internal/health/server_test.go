@@ -101,12 +101,25 @@ func TestLocalSetupCheckRequiresSameOriginAndSerializesRuns(t *testing.T) {
 		req.Header.Set("Origin", origin)
 		return req
 	}
+	getState := func() (int, string) {
+		req := httptest.NewRequest(http.MethodGet, "http://localhost:9091/api/setup/check", nil)
+		req.RemoteAddr = "127.0.0.1:50000"
+		response := httptest.NewRecorder()
+		server.handler().ServeHTTP(response, req)
+		return response.Code, response.Body.String()
+	}
+	if code, body := getState(); code != http.StatusOK || !strings.Contains(body, `"state":"not_run"`) {
+		t.Fatalf("expected initial not-run state: %d %s", code, body)
+	}
 	response := httptest.NewRecorder()
 	server.handler().ServeHTTP(response, request("http://attacker.example"))
 	if response.Code != http.StatusForbidden || calls != 0 {
 		t.Fatalf("cross-origin setup request was accepted: %d calls=%d", response.Code, calls)
 	}
 	server.setupBusy.Store(true)
+	if code, body := getState(); code != http.StatusOK || !strings.Contains(body, `"state":"running"`) {
+		t.Fatalf("expected running setup state: %d %s", code, body)
+	}
 	response = httptest.NewRecorder()
 	server.handler().ServeHTTP(response, request("http://localhost:9091"))
 	if response.Code != http.StatusConflict || calls != 0 {
@@ -118,6 +131,35 @@ func TestLocalSetupCheckRequiresSameOriginAndSerializesRuns(t *testing.T) {
 	if response.Code != http.StatusOK || calls != 1 ||
 		!strings.Contains(response.Body.String(), `"localGpuSmokePass":true`) {
 		t.Fatalf("local setup check failed: %d calls=%d body=%s", response.Code, calls, response.Body.String())
+	}
+	if code, body := getState(); code != http.StatusOK ||
+		!strings.Contains(body, `"state":"complete"`) ||
+		!strings.Contains(body, `"localGpuSmokePass":true`) {
+		t.Fatalf("completed setup result not available after reload: %d %s", code, body)
+	}
+}
+
+func TestRuntimeChangeDuringSetupCannotPublishStaleResult(t *testing.T) {
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	server.checkSetup = func(context.Context) windowsdirectml.SetupReport {
+		server.setupMu.Lock()
+		server.setupGeneration++
+		server.setupMu.Unlock()
+		return windowsdirectml.SetupReport{LocalGpuSmokePass: true}
+	}
+	request := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/setup/check", nil)
+	request.RemoteAddr = "127.0.0.1:50000"
+	request.Header.Set("Origin", "http://localhost:9091")
+	response := httptest.NewRecorder()
+	server.handler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("setup check failed: %d", response.Code)
+	}
+	server.setupMu.RLock()
+	result := server.setupResult
+	server.setupMu.RUnlock()
+	if result != nil {
+		t.Fatal("result from previous runtime generation was cached")
 	}
 }
 

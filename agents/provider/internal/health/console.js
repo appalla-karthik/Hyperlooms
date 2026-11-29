@@ -138,11 +138,56 @@ async function refresh() {
 }
 
 byId("refresh-button").addEventListener("click", refresh);
+function renderSetupReport(report) {
+  const status = byId("setup-check-status");
+  const details = byId("setup-check-details");
+  status.className = `setup-check-status ${report.localGpuSmokePass ? "passed" : "failed"}`;
+  status.textContent = report.localGpuSmokePass
+    ? `Local GPU check passed on ${report.adapterName}. Enrollment and operator approval are still required.`
+    : "Local GPU check did not pass. This machine cannot join the Windows test lane yet.";
+  details.replaceChildren();
+  const labels = { host_platform: "Host platform", amd_discovery: "AMD adapter", directml_smoke: "GPU compute", adapter_match: "Adapter match" };
+  (Array.isArray(report.checks) ? report.checks : []).forEach((check) => {
+    const item = document.createElement("div");
+    item.className = "setup-check-item";
+    const heading = document.createElement("strong");
+    heading.textContent = `${check.passed ? "PASS" : "CHECK"} / ${labels[check.name] || check.name}`;
+    const detail = document.createElement("span");
+    detail.textContent = check.detail;
+    item.append(heading, detail);
+    details.append(item);
+  });
+}
+let setupState = "not_run";
+async function loadSetupCheck() {
+  try {
+    const response = await fetch("/api/setup/check", { cache: "no-store" });
+    if (!response.ok) throw new Error(`Compatibility status unavailable (${response.status})`);
+    const result = await response.json();
+    setupState = result.state;
+    if (result.state === "complete" && result.report) {
+      renderSetupReport(result.report);
+    } else if (result.state === "running") {
+      byId("setup-check-status").className = "setup-check-status";
+      set("setup-check-status", "Local GPU check is running. The result will appear here.");
+      byId("setup-check-details").replaceChildren();
+    } else {
+      byId("setup-check-status").className = "setup-check-status";
+      set("setup-check-status", "No compatibility result for this agent session yet.");
+      byId("setup-check-details").replaceChildren();
+    }
+    return result.state;
+  } catch {
+    set("setup-check-status", "Could not read the compatibility result. Check the local agent log.");
+    return "unavailable";
+  }
+}
 async function performSetupCheck() {
   const button = byId("setup-check-button");
   const status = byId("setup-check-status");
   const details = byId("setup-check-details");
   button.disabled = true;
+  setupState = "running";
   status.className = "setup-check-status";
   status.textContent = "Running a bounded local GPU calculation. This can take about a minute.";
   details.replaceChildren();
@@ -153,24 +198,15 @@ async function performSetupCheck() {
       body: "{}",
       cache: "no-store",
     });
+    if (response.status === 409) {
+      await loadSetupCheck();
+      return;
+    }
     if (!response.ok) throw new Error(`Compatibility check unavailable (${response.status})`);
-    const report = await response.json();
-    status.classList.add(report.localGpuSmokePass ? "passed" : "failed");
-    status.textContent = report.localGpuSmokePass
-      ? `Local GPU check passed on ${report.adapterName}. Enrollment and operator approval are still required.`
-      : "Local GPU check did not pass. This machine cannot join the Windows test lane yet.";
-    const labels = { host_platform: "Host platform", amd_discovery: "AMD adapter", directml_smoke: "GPU compute", adapter_match: "Adapter match" };
-    (Array.isArray(report.checks) ? report.checks : []).forEach((check) => {
-      const item = document.createElement("div");
-      item.className = "setup-check-item";
-      const heading = document.createElement("strong");
-      heading.textContent = `${check.passed ? "PASS" : "CHECK"} / ${labels[check.name] || check.name}`;
-      const detail = document.createElement("span");
-      detail.textContent = check.detail;
-      item.append(heading, detail);
-      details.append(item);
-    });
+    renderSetupReport(await response.json());
+    setupState = "complete";
   } catch (error) {
+    setupState = "unavailable";
     status.classList.add("failed");
     status.textContent = error instanceof Error ? error.message : "Compatibility check unavailable.";
   } finally {
@@ -189,7 +225,7 @@ async function loadPythonSelection() {
     if (response.status === 404) {
       byId("python-form").hidden = true;
       byId("python-status").hidden = true;
-      return;
+      return false;
     }
     if (!response.ok) throw new Error("Runtime selection unavailable");
     const selection = await response.json();
@@ -197,8 +233,10 @@ async function loadPythonSelection() {
     set("python-status", selection.pythonPath
       ? "Python runtime selected. Run the GPU check to verify it."
       : "No Python runtime selected. Local check will try python.exe on PATH.");
+    return true;
   } catch {
     set("python-status", "Could not read runtime selection. Check the local agent log.");
+    return false;
   }
 }
 byId("python-form").addEventListener("submit", async (event) => {
@@ -301,18 +339,10 @@ function updateActiveLink() {
 window.addEventListener("hashchange", updateActiveLink);
 updateActiveLink();
 refresh();
-void loadPythonSelection();
+void (async () => {
+  const windowsSetup = await loadPythonSelection();
+  const state = await loadSetupCheck();
+  if (windowsSetup && state === "not_run") void runSetupCheck();
+})();
 setInterval(refresh, 3000);
-// The installer opens this local console on Windows. Run the diagnostic once
-// for this browser profile so setup immediately reports compatibility; the
-// explicit button remains available after driver or runtime changes.
-if (navigator.userAgent.includes("Windows")) {
-  try {
-    if (!localStorage.getItem("hyperlooms-compatibility-first-run-v1")) {
-      localStorage.setItem("hyperlooms-compatibility-first-run-v1", "started");
-      void runSetupCheck();
-    }
-  } catch {
-    // Storage may be disabled; the manual check remains available.
-  }
-}
+setInterval(() => { if (setupState === "running") void loadSetupCheck(); }, 3000);

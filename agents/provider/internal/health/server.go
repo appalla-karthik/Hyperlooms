@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,15 +19,18 @@ import (
 const shutdownTimeout = 5 * time.Second
 
 type Server struct {
-	address        string
-	logger         *slog.Logger
-	ready          atomic.Bool
-	state          *status.Store
-	setupBusy      atomic.Bool
-	checkSetup     func(context.Context) windowsdirectml.SetupReport
-	createIdentity func(string) (enrollment.Request, error)
-	importSigned   func(enrollment.Activation) (config.ConnectionFile, error)
-	onActivated    func()
+	address         string
+	logger          *slog.Logger
+	ready           atomic.Bool
+	state           *status.Store
+	setupBusy       atomic.Bool
+	setupMu         sync.RWMutex
+	setupResult     *windowsdirectml.SetupReport
+	setupGeneration uint64
+	checkSetup      func(context.Context) windowsdirectml.SetupReport
+	createIdentity  func(string) (enrollment.Request, error)
+	importSigned    func(enrollment.Activation) (config.ConnectionFile, error)
+	onActivated     func()
 }
 
 type response struct {
