@@ -80,7 +80,7 @@
             <div class="identity-row"><input id="identity-node-id" name="nodeId" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000"><button id="identity-button" class="setup-check-button" type="submit">Create request <span aria-hidden="true">&#8599;</span></button></div>
           </form>
           <div id="identity-status" class="setup-check-status" role="status">No device identity created in this session.</div>
-          <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div>
+          <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><div class="identity-actions"><button id="download-csr-button" class="refresh-button" type="button">Download public request</button><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div></div>
           <details class="activation-details">
             <summary>Have the signed certificates? Activate connection</summary>
             <p>Only continue after the operator has signed and bound this device certificate. Load the public-only activation file from the trusted operator, review the details, then activate. The file never contains a private key. Sharing and execution remain off.</p>

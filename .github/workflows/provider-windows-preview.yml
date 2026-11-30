@@ -7,6 +7,10 @@ on:
     paths:
       - .github/workflows/provider-windows-preview.yml
       - agents/provider/**
+      - services/control-plane/**
+      - proto/**
+      - scripts/operator-pair-lan.ps1
+      - scripts/test-operator-pair-lan.ps1
 
 permissions:
   contents: read
@@ -136,10 +140,16 @@ jobs:
               if ($suite.tests -ne '1' -or $suite.skipped -ne '0' -or $suite.failures -ne '0' -or $suite.errors -ne '0') {
                 throw "Installed provider presence test did not execute cleanly: tests=$($suite.tests) skipped=$($suite.skipped) failures=$($suite.failures) errors=$($suite.errors)"
               }
+              .\gradlew.bat --no-daemon bootJar
+              if ($LASTEXITCODE -ne 0) { throw 'Operator CLI JAR build failed' }
             } finally {
               Pop-Location
               Remove-Item Env:HYPERLOOMS_TEST_PROVIDER_AGENT,Env:HYPERLOOMS_TEST_LAN_PKI,Env:HYPERLOOMS_TEST_OPENSSL -ErrorAction SilentlyContinue
             }
+            .\scripts\test-operator-pair-lan.ps1 `
+              -ControlPlaneJar (Resolve-Path -LiteralPath 'services/control-plane/build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar').Path `
+              -PkiHelper (Resolve-Path -LiteralPath 'agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe').Path `
+              -OpenSsl $openssl
           } finally {
             Get-CimInstance Win32_Process -Filter "Name='hyperlooms-agent.exe'" |
               Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath($_.ExecutablePath).Equals($agent, [StringComparison]::OrdinalIgnoreCase) } |

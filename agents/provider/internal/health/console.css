@@ -72,7 +72,7 @@ main{padding:0 5.2%}
 .identity-row input:focus-visible,.identity-output textarea:focus-visible{outline:2px solid #242424;outline-offset:2px}
 .identity-output{margin-top:22px}
 .identity-output textarea{display:block;width:100%;min-height:155px;resize:vertical;border:1px solid #cfcac0;background:#f2f0e9;padding:12px;font-family:Consolas,"Courier New",monospace;font-size:11px;line-height:1.5;color:#34332f}
-.identity-output button{margin-top:10px}
+.identity-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
 .activation-details{border-top:1px solid #dedbd3;margin-top:25px;padding-top:18px}
 .activation-details summary{cursor:pointer;font-size:13px;font-weight:700;color:#2d2c29}
 .activation-details summary:focus-visible{outline:2px solid #242424;outline-offset:3px}

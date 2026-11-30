@@ -280,6 +280,7 @@ byId("identity-form").addEventListener("submit", async (event) => {
     if (!response.ok) throw new Error(`Device request failed (${response.status}). Check the pending node ID and local agent log.`);
     const result = await response.json();
     byId("identity-csr").value = result.csrPem;
+    byId("download-csr-button").dataset.nodeId = result.nodeId;
     output.hidden = false;
     status.classList.add("passed");
     status.textContent = "Device request ready. Only the public request is shown; the private key remains on this PC. The operator must sign and bind it before connection.";
@@ -289,6 +290,21 @@ byId("identity-form").addEventListener("submit", async (event) => {
   } finally {
     button.disabled = false;
   }
+});
+byId("download-csr-button").addEventListener("click", () => {
+  const nodeId = byId("download-csr-button").dataset.nodeId;
+  const csr = byId("identity-csr").value;
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(nodeId || "") ||
+      !csr.startsWith("-----BEGIN CERTIFICATE REQUEST-----")) {
+    set("identity-status", "Create a valid public device request before downloading it.");
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([csr], { type: "application/pkcs10" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `hyperlooms-provider-${nodeId}.csr`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 });
 byId("copy-csr-button").addEventListener("click", async () => {
   try {

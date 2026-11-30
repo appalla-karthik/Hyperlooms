@@ -19,3 +19,27 @@ This helper is for a **single trusted local-network rehearsal**, not production 
 5. Transfer **only `provider-activation.json`** to the provider PC through a protected channel; never transfer the containing directory, `ca.key`, or `server.key`. In its local **Activate connection** section, load that file, review the node ID and LAN address, then select **Activate connection**. The agent checks the signed leaf against its device key, saves the profile, and attempts outbound mTLS. Manual entry of the same public values remains available. The owner dashboard shows **Online** only after an authenticated hello/heartbeat; GPU approval and remote jobs remain separate, default-off gates.
 
 The helper makes certificate creation reproducible for a LAN test. It does **not** authenticate the person approving a CSR, verify a GPU, sandbox Windows Python, provide revocation distribution, perform production key custody, or prove the two-PC test succeeded. Record the actual runtime evidence before making any of those claims.
+
+## Guided operator handoff (Windows private rehearsal)
+
+The repository also includes `scripts/operator-pair-lan.ps1` to reduce the operator's repeated commands. It keeps the same trust boundary: it runs **only on the operator PC** with Java/database access and the separate test-PKI helper. It never runs in the provider installer. The owner first creates the invitation in `/console`; do not paste its token into a command argument or shared log.
+
+From the repository root, after building the control-plane JAR and obtaining the matching `hyperlooms-lan-test-pki-windows-amd64.exe` artifact:
+
+```powershell
+$jar = (Resolve-Path .\services\control-plane\build\libs\hyperlooms-control-plane-0.1.0-SNAPSHOT.jar).Path
+.\scripts\operator-pair-lan.ps1 -ControlPlaneJar $jar -RedeemInvitation
+```
+
+Paste the invitation token only into the hidden prompt. The command returns `NODE_ID`; provide that ID to the intended provider. The provider enters it under **Pairing** at `http://127.0.0.1:9091/`, selects **Create request**, then **Download public request**. Transfer only the `.csr` file back to the trusted operator. The private key stays on the provider PC. Verify the node ID and intended owner before signing.
+
+```powershell
+$nodeId = 'REDEEMED_NODE_UUID'
+$serverIp = '192.168.1.10' # operator PC's private LAN IP, not the provider IP
+$pki = (Resolve-Path .\agents\provider\dist\hyperlooms-lan-test-pki-windows-amd64.exe).Path
+$csr = 'C:\Users\Operator\Downloads\hyperlooms-provider-REDEEMED_NODE_UUID.csr'
+$bundles = Join-Path $env:LOCALAPPDATA 'Hyperlooms\lan-test-pki'
+.\scripts\operator-pair-lan.ps1 -ControlPlaneJar $jar -NodeId $nodeId -PkiHelper $pki -ServerIp $serverIp -CsrPath $csr -BundleRoot $bundles
+```
+
+This second stage validates the CSR's provider URI and key, issues short-lived LAN test certificates, binds the exact public client certificate fingerprint in PostgreSQL, and prints paths for the server TLS files and **public-only** activation JSON. It refuses an existing bundle directory and a Git-worktree secret target. Set the Java gRPC server certificate/key/client-CA environment to those printed paths, start the control plane, and transfer **only** `provider-activation.json` to the provider. The provider reviews/imports it in the local console; the owner dashboard becomes Online only after the authenticated hello/heartbeat. GPU approval and execution remain off. If any step fails, do not transfer the activation file; keep the bundle private for operator recovery. This is still a two-stage, human-reviewed lab flow, not self-service production issuance.
