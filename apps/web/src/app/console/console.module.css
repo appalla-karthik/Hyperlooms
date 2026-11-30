@@ -281,6 +281,74 @@
   border-color: #7b9b85;
   color: #225739;
 }
+.providerName {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.providerIdentity {
+  color: #666760;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.providerIdentity code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.renameTrigger {
+  display: block;
+  border: 0;
+  background: transparent;
+  padding: 10px 0 0;
+  color: #343530;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.renameForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+}
+.renameForm label {
+  width: 100%;
+  font-size: 12px;
+  font-weight: 700;
+}
+.renameForm input {
+  min-width: 190px;
+  flex: 1;
+  border: 1px solid #d2cfc5;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 13px;
+}
+.renameForm button {
+  border: 1px solid #d2cfc5;
+  background: #fffefa;
+  padding: 9px 11px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.renameForm button[type="submit"] {
+  border-color: #232420;
+  background: #232420;
+  color: #fffefa;
+}
+.renameForm button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+.renameForm span[role="alert"] {
+  width: 100%;
+  color: #8c473b;
+  font-size: 12px;
+}
 .pairingCallout {
   display: flex;
   align-items: center;

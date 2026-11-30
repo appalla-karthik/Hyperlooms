@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.web.servlet.MockMvc;
@@ -117,6 +119,44 @@ class ProviderNodeControllerIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/providers"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void ownerCanNameOwnMachineWithoutChangingIdentityOrAnotherOwnersNode() throws Exception {
+        UUID aliceNode = node("alice", "VERIFIED", "OFFLINE", "CURRENT_TIMESTAMP");
+        UUID bobNode = node("bob", "VERIFIED", "OFFLINE", "CURRENT_TIMESTAMP");
+        String alicePath = "/api/v1/providers/" + aliceNode + "/name";
+        String bobPath = "/api/v1/providers/" + bobNode + "/name";
+
+        mvc.perform(patch(alicePath).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"  Studio   RX 6500M  \"}")
+                        .with(requester("alice", "jobs:write")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nodeId").value(aliceNode.toString()))
+                .andExpect(jsonPath("$.displayName").value("Studio RX 6500M"));
+        mvc.perform(get("/api/v1/providers").with(requester("alice", "jobs:read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].displayName").value("Studio RX 6500M"))
+                .andExpect(jsonPath("$[0].connectionState").value("ONLINE"));
+        mvc.perform(patch(bobPath).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Not mine\"}")
+                        .with(requester("alice", "jobs:write")))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch(alicePath).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Bad\\nName\"}")
+                        .with(requester("alice", "jobs:write")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(patch(alicePath).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Other\"}")
+                        .with(requester("alice", "jobs:read")))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(alicePath).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"displayName\":\"Other\"}"))
+                .andExpect(status().isUnauthorized());
+        org.junit.jupiter.api.Assertions.assertEquals("Studio RX 6500M", jdbc.queryForObject(
+                "SELECT display_name FROM provider_nodes WHERE id = ?", String.class, aliceNode));
+        org.junit.jupiter.api.Assertions.assertNull(jdbc.queryForObject(
+                "SELECT display_name FROM provider_nodes WHERE id = ?", String.class, bobNode));
     }
 
     private UUID node(String subject, String enrollment, String availability, String seenExpression) {

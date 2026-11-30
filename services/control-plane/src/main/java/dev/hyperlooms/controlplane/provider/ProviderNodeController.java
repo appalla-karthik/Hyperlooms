@@ -1,6 +1,7 @@
 package dev.hyperlooms.controlplane.provider;
 
 import java.util.List;
+import java.util.UUID;
 
 import dev.hyperlooms.controlplane.shared.security.RequesterIdentity;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -11,7 +12,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -24,13 +28,16 @@ public class ProviderNodeController {
 
     private final ProviderNodeReadService reads;
     private final ProviderEnrollmentService enrollment;
+    private final ProviderNodeNamingService naming;
     private final boolean onboardingEnabled;
 
     public ProviderNodeController(ProviderNodeReadService reads,
             ProviderEnrollmentService enrollment,
+            ProviderNodeNamingService naming,
             @Value("${hyperlooms.provider-onboarding.enabled:false}") boolean onboardingEnabled) {
         this.reads = reads;
         this.enrollment = enrollment;
+        this.naming = naming;
         this.onboardingEnabled = onboardingEnabled;
     }
 
@@ -45,6 +52,26 @@ public class ProviderNodeController {
     }
 
     public record OwnerIdentity(String ownerSubject) { }
+
+    public record NameUpdate(String displayName) { }
+
+    public record NameResult(UUID nodeId, String displayName) { }
+
+    @PatchMapping("/{nodeId}/name")
+    public ResponseEntity<NameResult> rename(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID nodeId, @RequestBody NameUpdate input) {
+        try {
+            String displayName = naming.renameOwned(RequesterIdentity.fromVerifiedJwt(jwt),
+                    nodeId, input == null ? null : input.displayName());
+            if (displayName == null) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            }
+            return ResponseEntity.ok().header("Cache-Control", "no-store")
+                    .body(new NameResult(nodeId, displayName));
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
+        }
+    }
 
     @PostMapping("/invites")
     public ResponseEntity<ProviderEnrollmentInvite> invite(@AuthenticationPrincipal Jwt jwt) {

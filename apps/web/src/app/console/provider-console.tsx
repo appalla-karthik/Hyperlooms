@@ -5,6 +5,7 @@ import styles from "./console.module.css";
 
 type Provider = {
   nodeId: string;
+  displayName: string | null;
   connectionState: "ONLINE" | "OFFLINE";
   enrollmentState: string;
   availabilityState: string;
@@ -22,6 +23,45 @@ export function ProviderConsole() {
   const [invite, setInvite] = useState<Invite | null>(null);
   const [inviteError, setInviteError] = useState("");
   const [issuing, setIssuing] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState("");
+
+  async function renameMachine(nodeId: string) {
+    const displayName = draftName.trim();
+    if (!displayName || displayName.length > 48) {
+      setRenameError("Use a machine name between 1 and 48 characters.");
+      return;
+    }
+    setRenameBusy(true);
+    setRenameError("");
+    try {
+      const response = await fetch(`/api/console/providers/${nodeId}/name`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName }),
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Name change failed");
+      const updated = (await response.json()) as {
+        nodeId: string;
+        displayName: string;
+      };
+      setProviders((current) =>
+        current.map((provider) =>
+          provider.nodeId === updated.nodeId
+            ? { ...provider, displayName: updated.displayName }
+            : provider,
+        ),
+      );
+      setRenameTarget(null);
+    } catch {
+      setRenameError("Could not save this name. Check your session and retry.");
+    } finally {
+      setRenameBusy(false);
+    }
+  }
 
   async function issueInvite() {
     setInvite(null);
@@ -155,8 +195,9 @@ export function ProviderConsole() {
           {providers.map((provider) => (
             <li key={provider.nodeId}>
               <div className={styles.jobTop}>
-                <span className={styles.jobId}>
-                  {provider.gpuModel || "Provider machine"}
+                <span className={styles.providerName}>
+                  {provider.displayName ||
+                    `Provider ${provider.nodeId.slice(0, 8)}`}
                 </span>
                 <span
                   className={styles.state}
@@ -164,6 +205,10 @@ export function ProviderConsole() {
                 >
                   {provider.connectionState}
                 </span>
+              </div>
+              <div className={styles.providerIdentity}>
+                Node <code>{provider.nodeId}</code>
+                {provider.gpuModel && ` · ${provider.gpuModel}`}
               </div>
               <p>
                 {provider.enrollmentState === "VERIFIED"
@@ -179,6 +224,49 @@ export function ProviderConsole() {
                   ? `Last contact: ${new Date(provider.lastSeenAt).toLocaleString()}`
                   : "No contact received"}
               </small>
+              {renameTarget === provider.nodeId ? (
+                <form
+                  className={styles.renameForm}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void renameMachine(provider.nodeId);
+                  }}
+                >
+                  <label htmlFor={`machine-name-${provider.nodeId}`}>
+                    Machine name
+                  </label>
+                  <input
+                    id={`machine-name-${provider.nodeId}`}
+                    value={draftName}
+                    maxLength={48}
+                    onChange={(event) => setDraftName(event.target.value)}
+                    autoComplete="off"
+                  />
+                  <button type="submit" disabled={renameBusy}>
+                    {renameBusy ? "Saving..." : "Save name"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={renameBusy}
+                    onClick={() => setRenameTarget(null)}
+                  >
+                    Cancel
+                  </button>
+                  {renameError && <span role="alert">{renameError}</span>}
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className={styles.renameTrigger}
+                  onClick={() => {
+                    setDraftName(provider.displayName || "");
+                    setRenameError("");
+                    setRenameTarget(provider.nodeId);
+                  }}
+                >
+                  Name this machine
+                </button>
+              )}
             </li>
           ))}
         </ul>

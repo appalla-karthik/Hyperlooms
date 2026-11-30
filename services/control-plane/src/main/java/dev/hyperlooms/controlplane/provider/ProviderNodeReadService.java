@@ -19,7 +19,7 @@ public class ProviderNodeReadService {
                 SELECT n.id, n.enrollment_state, n.availability_state, n.last_seen_at,
                        n.enrollment_state = 'VERIFIED' AND n.last_seen_at >
                            clock_timestamp() - INTERVAL '90 seconds' AS online,
-                       gpu.model, gpu.verification_state
+                       gpu.model, gpu.verification_state, n.display_name
                 FROM provider_nodes n
                 LEFT JOIN LATERAL (
                     SELECT model, verification_state FROM provider_gpus
@@ -33,6 +33,7 @@ public class ProviderNodeReadService {
                 rs.getString("enrollment_state"), rs.getString("availability_state"),
                 rs.getTimestamp("last_seen_at") == null ? null
                         : rs.getTimestamp("last_seen_at").toInstant(),
-                rs.getString("model"), rs.getString("verification_state")), ownerSubject);
+                rs.getString("model"), rs.getString("verification_state"),
+                rs.getString("display_name")), ownerSubject);
     }
 }

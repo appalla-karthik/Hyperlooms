@@ -58,6 +58,8 @@ public class RequesterApiSecurityConfiguration {
                                 .hasAuthority("SCOPE_jobs:read");
                         auth.requestMatchers(HttpMethod.POST, "/api/v1/providers/invites")
                                 .hasAuthority("SCOPE_jobs:write");
+                        auth.requestMatchers(HttpMethod.PATCH, "/api/v1/providers/*/name")
+                                .hasAuthority("SCOPE_jobs:write");
                     }
                     auth.anyRequest().denyAll();
         });
