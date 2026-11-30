@@ -20,6 +20,12 @@ jobs:
         with:
           go-version-file: agents/provider/go.mod
           cache-dependency-path: agents/provider/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/wrapper-validation@v4
       - name: Test agent and build private preview binaries
         shell: pwsh
         working-directory: agents/provider
@@ -48,6 +54,10 @@ jobs:
           "$testPkiHash  hyperlooms-lan-test-pki-windows-amd64.exe" | Set-Content -Encoding ascii ($testPki + '.sha256')
       - name: Install, launch, and uninstall private preview
         shell: pwsh
+        env:
+          HYPERLOOMS_DATABASE_URL: jdbc:postgresql://localhost:5432/postgres
+          HYPERLOOMS_DATABASE_USER: postgres
+          HYPERLOOMS_DATABASE_PASSWORD: root
         run: |
           $installer = Get-ChildItem -LiteralPath agents/provider/dist -Filter 'Hyperlooms-Provider-Private-Preview-*.exe' | Select-Object -First 1
           $tempRoot = [IO.Path]::GetFullPath($env:RUNNER_TEMP)
@@ -94,6 +104,33 @@ jobs:
               }
             } finally {
               Remove-Item Env:HYPERLOOMS_INSTALLED_AGENT -ErrorAction SilentlyContinue
+            }
+            $postgres = Get-Service -Name 'postgresql-x64-*' -ErrorAction Stop | Select-Object -First 1
+            if ($postgres.Status -ne 'Running') { Start-Service -Name $postgres.Name }
+            $env:PGPASSWORD = 'root'
+            $psql = Join-Path $env:PGBIN 'psql.exe'
+            if (-not (Test-Path -LiteralPath $psql)) { throw 'PostgreSQL client is unavailable on this runner' }
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              & (Join-Path $env:PGBIN 'pg_isready.exe') -h localhost -p 5432 | Out-Null
+              if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $ready) { throw 'PostgreSQL service did not become ready' }
+            & $psql -h localhost -U postgres -d postgres -tAc 'SELECT 1'
+            if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL did not accept the test connection' }
+            $openssl = Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'
+            if (-not (Test-Path -LiteralPath $openssl)) { throw 'OpenSSL is unavailable on this runner' }
+            $env:HYPERLOOMS_TEST_PROVIDER_AGENT = $agent
+            $env:HYPERLOOMS_TEST_LAN_PKI = (Resolve-Path -LiteralPath 'agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe').Path
+            $env:HYPERLOOMS_TEST_OPENSSL = $openssl
+            Push-Location services/control-plane
+            try {
+              .\gradlew.bat --no-daemon integrationTest --tests 'dev.hyperlooms.controlplane.provider.ProviderMtlsIntegrationTest.realGoAgentAuthenticatesAndAppearsOnlineWithoutGpuOrJobs'
+              if ($LASTEXITCODE -ne 0) { throw 'Installed Windows agent did not appear Online through Java and PostgreSQL' }
+            } finally {
+              Pop-Location
+              Remove-Item Env:HYPERLOOMS_TEST_PROVIDER_AGENT,Env:HYPERLOOMS_TEST_LAN_PKI,Env:HYPERLOOMS_TEST_OPENSSL -ErrorAction SilentlyContinue
             }
           } finally {
             Get-CimInstance Win32_Process -Filter "Name='hyperlooms-agent.exe'" |
