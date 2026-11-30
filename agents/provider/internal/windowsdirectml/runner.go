@@ -179,12 +179,13 @@ func runPython(ctx context.Context, mode string, input []byte, timeout time.Dura
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	command := exec.CommandContext(runCtx, python, "-c", approvedRecipe, mode)
+	command := exec.Command(python, "-c", approvedRecipe, mode)
+	command.WaitDelay = 3 * time.Second
 	command.Stdin = bytes.NewReader(input)
 	var stdout, stderr cappedBuffer
 	command.Stdout = &stdout
 	command.Stderr = &stderr
-	if err := command.Run(); err != nil {
+	if err := runGuardedCommand(runCtx, command); err != nil {
 		if runCtx.Err() != nil {
 			return nil, fmt.Errorf("DirectML recipe timed out or was canceled: %w", runCtx.Err())
 		}
