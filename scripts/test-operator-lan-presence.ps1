@@ -6,7 +6,11 @@ param(
     [Parameter(Mandatory = $true)] [string] $Agent,
     [Parameter(Mandatory = $true)] [string] $PkiHelper,
     [Parameter(Mandatory = $true)] [string] $OpenSsl,
-    [Parameter(Mandatory = $true)] [string] $PrivateIp
+    [Parameter(Mandatory = $true)] [string] $PrivateIp,
+    [string] $PsqlPath,
+    [string] $DatabaseHost = 'localhost',
+    [string] $DatabaseUser = 'hyperlooms',
+    [string] $DatabaseName = 'hyperlooms'
 )
 
 Set-StrictMode -Version Latest
@@ -22,6 +26,7 @@ $jar = Resolve-NonemptyFile $ControlPlaneJar
 $agentBinary = Resolve-NonemptyFile $Agent
 $pki = Resolve-NonemptyFile $PkiHelper
 $opensslBinary = Resolve-NonemptyFile $OpenSsl
+$psqlBinary = if ($PsqlPath) { Resolve-NonemptyFile $PsqlPath } else { $null }
 $java = (Get-Command java -ErrorAction Stop).Source
 $address = $null
 if (-not [Net.IPAddress]::TryParse($PrivateIp, [ref] $address) -or
@@ -43,9 +48,17 @@ foreach ($port in @(8080, 9090, 19091)) {
 }
 
 $compose = Join-Path $PSScriptRoot '..\infrastructure\compose\compose.yaml'
-$dbCheck = & docker compose -f $compose exec -T postgres psql -U hyperlooms -d hyperlooms -Atq -c 'SELECT 1' 2>&1
-if ($LASTEXITCODE -ne 0 -or ($dbCheck -join '').Trim() -ne '1') {
-    throw 'The local Hyperlooms PostgreSQL Compose service is not ready'
+function Invoke-DatabaseScalar([string] $sql) {
+    if ($psqlBinary) {
+        $result = & $psqlBinary -h $DatabaseHost -U $DatabaseUser -d $DatabaseName -Atq -c $sql 2>&1
+    } else {
+        $result = & docker compose -f $compose exec -T postgres psql -U $DatabaseUser -d $DatabaseName -Atq -c $sql 2>&1
+    }
+    if ($LASTEXITCODE -ne 0) { throw 'PostgreSQL query failed during LAN presence smoke' }
+    return ($result -join '').Trim()
+}
+if ((Invoke-DatabaseScalar 'SELECT 1') -ne '1') {
+    throw 'The operator PostgreSQL database is not ready'
 }
 
 $testRoot = Join-Path ([IO.Path]::GetFullPath($env:TEMP)) ('hyperlooms-lan-presence-' + [guid]::NewGuid().ToString('N'))
@@ -165,8 +178,8 @@ try {
         "CASE WHEN last_seen_at > now() - interval '90 seconds' THEN 'ONLINE' ELSE 'OFFLINE' END || '|' || " +
         "(SELECT COUNT(*) FROM provider_gpus WHERE node_id = '$nodeId') " +
         "FROM provider_nodes WHERE id = '$nodeId'"
-    $record = & docker compose -f $compose exec -T postgres psql -U hyperlooms -d hyperlooms -Atq -c $sql
-    if ($LASTEXITCODE -ne 0 -or ($record -join '').Trim() -ne 'VERIFIED|OFFLINE|ONLINE|0') {
+    $record = Invoke-DatabaseScalar $sql
+    if ($record -ne 'VERIFIED|OFFLINE|ONLINE|0') {
         throw 'Authenticated provider state did not match VERIFIED|OFFLINE|ONLINE|0'
     }
     $passed = $true

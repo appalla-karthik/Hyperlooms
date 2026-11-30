@@ -11,6 +11,7 @@ on:
       - proto/**
       - scripts/operator-pair-lan.ps1
       - scripts/test-operator-pair-lan.ps1
+      - scripts/test-operator-lan-presence.ps1
 
 permissions:
   contents: read
@@ -150,6 +151,20 @@ jobs:
               -ControlPlaneJar (Resolve-Path -LiteralPath 'services/control-plane/build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar').Path `
               -PkiHelper (Resolve-Path -LiteralPath 'agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe').Path `
               -OpenSsl $openssl
+            $privateIp = Get-NetIPAddress -AddressFamily IPv4 |
+              Where-Object {
+                $_.AddressState -eq 'Preferred' -and (
+                  $_.IPAddress -match '^10\.' -or
+                  $_.IPAddress -match '^192\.168\.' -or
+                  $_.IPAddress -match '^172\.(1[6-9]|2[0-9]|3[01])\.')
+              } | Select-Object -First 1 -ExpandProperty IPAddress
+            if (-not $privateIp) { throw 'Runner has no assigned private IPv4 address for LAN smoke' }
+            .\scripts\test-operator-lan-presence.ps1 `
+              -ControlPlaneJar (Resolve-Path -LiteralPath 'services/control-plane/build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar').Path `
+              -Agent $agent `
+              -PkiHelper (Resolve-Path -LiteralPath 'agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe').Path `
+              -OpenSsl $openssl -PrivateIp $privateIp `
+              -PsqlPath $psql -DatabaseUser postgres -DatabaseName postgres
           } finally {
             Get-CimInstance Win32_Process -Filter "Name='hyperlooms-agent.exe'" |
               Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath($_.ExecutablePath).Equals($agent, [StringComparison]::OrdinalIgnoreCase) } |
