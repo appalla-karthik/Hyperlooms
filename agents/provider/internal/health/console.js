@@ -118,6 +118,23 @@ function experimentalText(data) {
 }
 
 let refreshing = false;
+async function loadSetupProgress() {
+  try {
+    const response = await fetch("/api/setup/progress", { cache: "no-store" });
+    if (!response.ok) throw new Error("Setup progress unavailable");
+    const progress = await response.json();
+    for (const step of progress.steps || []) {
+      const row = byId(`progress-${step.id}`);
+      if (!row) continue;
+      row.dataset.state = step.state;
+      row.querySelector("strong").textContent = step.title;
+      row.querySelector("small").textContent = step.detail;
+      row.querySelector(".progress-state").textContent = step.state.toUpperCase();
+    }
+  } catch {
+    // The network badge already reports a console outage. Keep the last known steps.
+  }
+}
 async function refresh() {
   if (refreshing) return;
   refreshing = true;
@@ -126,6 +143,7 @@ async function refresh() {
     const response = await fetch("/api/status", { cache: "no-store" });
     if (!response.ok) throw new Error(`Status request failed (${response.status})`);
     render(await response.json());
+    await loadSetupProgress();
     set("last-updated", `Updated ${new Date().toLocaleTimeString()}`);
   } catch {
     set("connection-label", "Console offline");

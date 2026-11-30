@@ -1,0 +1,74 @@
+package health
+
+import (
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
+)
+
+// SetupProgress is a local explanation of observed state, not an approval or
+// scheduling decision. In particular, an authenticated session may have no
+// qualified GPU and must never imply that sharing is enabled.
+type SetupProgress struct {
+	Stage string      `json:"stage"`
+	Steps []SetupStep `json:"steps"`
+}
+
+type SetupStep struct {
+	ID     string `json:"id"`
+	State  string `json:"state"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+}
+
+func buildSetupProgress(snapshot status.Snapshot, report *windowsdirectml.SetupReport, checking bool) SetupProgress {
+	progress := SetupProgress{Stage: "pairing_required", Steps: []SetupStep{
+		{ID: "software", State: "complete", Title: "Agent running",
+			Detail: "The local provider agent and console are running on this PC."},
+		{ID: "identity", State: "pending", Title: "Device identity",
+			Detail: "Create a device request and import the operator-signed activation file."},
+		{ID: "network", State: "pending", Title: "Secure connection",
+			Detail: "An authenticated session has not been established."},
+		{ID: "compute", State: "pending", Title: "Local GPU check",
+			Detail: "Run a local hardware and workload check. This does not approve a GPU."},
+	}}
+	if snapshot.NodeID != "" && snapshot.ControlPlane != "" {
+		progress.Steps[1].State = "complete"
+		progress.Steps[1].Detail = "Signed credentials are configured for this node; server authentication is separate."
+		progress.Stage = "connecting"
+	}
+	switch snapshot.Connection {
+	case "connected":
+		if progress.Steps[1].State == "complete" {
+			progress.Steps[2].State = "complete"
+			progress.Steps[2].Detail = "The control plane accepted this device over mTLS."
+			progress.Stage = "connected"
+		}
+	case "connecting":
+		if progress.Steps[1].State == "complete" {
+			progress.Steps[2].State = "running"
+			progress.Steps[2].Detail = "Waiting for an authenticated control-plane response."
+		}
+	case "disconnected":
+		if progress.Steps[1].State == "complete" {
+			progress.Steps[2].State = "attention"
+			progress.Steps[2].Detail = "Connection failed or ended. Check the diagnostic and LAN address."
+			progress.Stage = "connection_attention"
+		}
+	}
+	if checking {
+		progress.Steps[3].State = "running"
+		progress.Steps[3].Detail = "A local compatibility check is running."
+	} else if report != nil {
+		if report.LocalGpuSmokePass {
+			progress.Steps[3].State = "complete"
+			progress.Steps[3].Detail = "A local GPU calculation passed; operator review and job sharing are still separate."
+		} else {
+			progress.Steps[3].State = "attention"
+			progress.Steps[3].Detail = "The local GPU calculation did not pass. See Compatibility for details."
+		}
+	} else if len(snapshot.GPUs) > 0 {
+		progress.Steps[3].State = "observed"
+		progress.Steps[3].Detail = "GPU hardware was detected, but no local workload check is recorded."
+	}
+	return progress
+}

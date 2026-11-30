@@ -24,6 +24,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /console.css", s.localOnly(s.consoleCSS))
 	mux.HandleFunc("GET /console.js", s.localOnly(s.consoleJS))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
+	mux.HandleFunc("GET /api/setup/progress", s.localOnly(s.setupProgress))
 	mux.HandleFunc("GET /api/setup/check", s.localOnly(s.setupCheckState))
 	mux.HandleFunc("POST /api/setup/check", s.localOnly(s.setupCheck))
 	mux.HandleFunc("GET /api/setup/runtime", s.localOnly(s.runtimeSelection))
@@ -124,6 +125,14 @@ func (s *Server) consoleJS(writer http.ResponseWriter, _ *http.Request) {
 func (s *Server) status(writer http.ResponseWriter, _ *http.Request) {
 	writer.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(writer).Encode(s.state.Get())
+}
+
+func (s *Server) setupProgress(writer http.ResponseWriter, _ *http.Request) {
+	s.setupMu.RLock()
+	report := s.setupResult
+	s.setupMu.RUnlock()
+	writer.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(writer).Encode(buildSetupProgress(s.state.Get(), report, s.setupBusy.Load()))
 }
 
 func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
