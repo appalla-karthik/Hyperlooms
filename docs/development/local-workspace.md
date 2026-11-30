@@ -24,7 +24,15 @@ This default workspace enables authenticated requester and owner-scoped provider
 
 ## Optional LAN presence
 
-For a trusted two-PC presence rehearsal, use the operator-only [LAN test-PKI handoff](lan-test-pki.md) to create a server certificate whose SAN matches the operator PC's private IP or LAN name, its private key, and a client CA. Keep those files on the operator PC. Then start:
+For a trusted two-PC presence rehearsal, put the operator-only `hyperlooms-lan-test-pki-windows-amd64.exe` from the **same reviewed commit** in `agents/provider/dist/` (or pass its absolute path with `-PkiHelper`). Use an RFC1918 IPv4 address actually assigned to this operator PC:
+
+```powershell
+.\scripts\start-local-workspace.ps1 -LanPrivateIp '192.168.1.10'
+```
+
+On first use, the launcher creates a short-lived test issuer under `%LOCALAPPDATA%\Hyperlooms\lan-test-issuer`, outside Git. On later starts it verifies the issuer's CA/key, server certificate/key, expiry, and exact IP SAN before opening the listener. It prints the provider's `IP:9090` address. The CA private key stays on the operator PC and is not passed to the control-plane process. Use that **same issuer directory** with the [operator-only pairing handoff](lan-test-pki.md#guided-operator-handoff-windows-private-rehearsal) when signing a provider CSR. An expired issuer or changed IP fails closed: choose a **new** directory with `-LanIssuerDirectory`, reissue and bind the provider certificate, and import a new activation file. Never overwrite or remove an issuer still serving test nodes. This is lab PKI, not production certificate issuance.
+
+If you already manage server certificate/key and client CA files, pass all three absolute paths instead:
 
 ```powershell
 .\scripts\start-local-workspace.ps1 `
@@ -37,7 +45,7 @@ All three paths must be absolute existing files. The launcher then enables **onl
 
 ## Controlled Windows AMD job mode
 
-The same launcher can run the operator side of the **private, non-sandboxed** DirectML rehearsal after the real laptop passes its local GPU check and its certificate is bound. This is an explicit opt-in for a trusted LAN and a fixed approved recipe, not a customer-facing mode. It requires all three mTLS certificate paths. First start with `-PrivateDirectMlTest` and **without** `-EnableScheduling`:
+The same launcher can run the operator side of the **private, non-sandboxed** DirectML rehearsal after the real laptop passes its local GPU check and its certificate is bound. This is an explicit opt-in for a trusted LAN and a fixed approved recipe, not a customer-facing mode. It requires `-LanPrivateIp` with the operator-only helper **or** all three mTLS certificate paths. First start with `-PrivateDirectMlTest` and **without** `-EnableScheduling`:
 
 ```powershell
 .\scripts\start-local-workspace.ps1 -PrivateDirectMlTest `
@@ -46,7 +54,7 @@ The same launcher can run the operator side of the **private, non-sandboxed** Di
   -GrpcClientCa 'C:\private\hyperlooms\ca.pem'
 ```
 
-This enables the DirectML test recipe, command staging, input read, execution protocol, and lease expiry on the control plane, but **not** scheduling. The provider agent still needs its own separate explicit execution opt-in. Register the exact recipe and review the real GPU evidence as described in the [remote-job rehearsal](windows-directml-remote-test.md); neither installation nor Online presence approves a GPU. Stop the launcher with Ctrl+C, then restart with the **same three certificates** plus `-PrivateDirectMlTest -EnableScheduling`. Wait for an authenticated reconnect, check the report is unchanged, and only then use the operator's one-time `enable-directml-test-node` command. The requester can submit the approved example job in `/console` after that gate. Without `-PrivateDirectMlTest`, scheduling cannot be enabled through this launcher. Do not use this mode with untrusted providers or expose it to the internet.
+This enables the DirectML test recipe, command staging, input read, execution protocol, and lease expiry on the control plane, but **not** scheduling. The provider agent still needs its own separate explicit execution opt-in. Register the exact recipe and review the real GPU evidence as described in the [remote-job rehearsal](windows-directml-remote-test.md); neither installation nor Online presence approves a GPU. Stop the launcher with Ctrl+C, then restart with the **same issuer/IP or three certificates** plus `-PrivateDirectMlTest -EnableScheduling`. Wait for an authenticated reconnect, check the report is unchanged, and only then use the operator's one-time `enable-directml-test-node` command. The requester can submit the approved example job in `/console` after that gate. Without `-PrivateDirectMlTest`, scheduling cannot be enabled through this launcher. Do not use this mode with untrusted providers or expose it to the internet.
 
 ## Boundaries and recovery
 

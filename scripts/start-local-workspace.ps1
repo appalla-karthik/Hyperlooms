@@ -6,6 +6,9 @@ param(
     [switch] $NoBrowser,
     [switch] $PrivateDirectMlTest,
     [switch] $EnableScheduling,
+    [string] $LanPrivateIp,
+    [string] $PkiHelper,
+    [string] $LanIssuerDirectory,
     [string] $GrpcServerCertificate,
     [string] $GrpcServerPrivateKey,
     [string] $GrpcClientCa
@@ -88,8 +91,58 @@ try {
     }
     $certificateArgs = @(@($GrpcServerCertificate, $GrpcServerPrivateKey, $GrpcClientCa) |
         Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if ($PrivateDirectMlTest -and $certificateArgs.Count -ne 3) {
-        throw '-PrivateDirectMlTest requires all three gRPC certificate paths. Never run the test lane without mTLS.'
+    if ($LanPrivateIp -and $certificateArgs.Count -ne 0) {
+        throw 'Use -LanPrivateIp or the three gRPC certificate paths, not both.'
+    }
+    if (-not $LanPrivateIp -and ($PkiHelper -or $LanIssuerDirectory)) {
+        throw '-PkiHelper and -LanIssuerDirectory require -LanPrivateIp.'
+    }
+    if ($PrivateDirectMlTest -and -not $LanPrivateIp -and $certificateArgs.Count -ne 3) {
+        throw '-PrivateDirectMlTest requires -LanPrivateIp or all three gRPC certificate paths. Never run the test lane without mTLS.'
+    }
+    if ($LanPrivateIp) {
+        $address = $null
+        if (-not [Net.IPAddress]::TryParse($LanPrivateIp, [ref] $address) -or
+            $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
+            -not (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+                Where-Object IPAddress -eq $LanPrivateIp)) {
+            throw '-LanPrivateIp must be an IPv4 address assigned to this operator PC.'
+        }
+        $octets = $address.GetAddressBytes()
+        if (-not ($octets[0] -eq 10 -or
+            ($octets[0] -eq 172 -and $octets[1] -ge 16 -and $octets[1] -le 31) -or
+            ($octets[0] -eq 192 -and $octets[1] -eq 168))) {
+            throw '-LanPrivateIp must be an RFC1918 address, not public or loopback.'
+        }
+        Assert-PortFree 9090
+        $helper = if ($PkiHelper) { $PkiHelper } else {
+            Join-Path $workspace 'agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe'
+        }
+        if (-not [IO.Path]::IsPathRooted($helper) -or -not (Test-Path -LiteralPath $helper -PathType Leaf)) {
+            throw 'The operator-only LAN test-PKI helper must be an existing absolute executable path.'
+        }
+        $issuerDirectory = if ($LanIssuerDirectory) { $LanIssuerDirectory } else {
+            Join-Path $env:LOCALAPPDATA 'Hyperlooms/lan-test-issuer'
+        }
+        if (-not [IO.Path]::IsPathRooted($issuerDirectory)) {
+            throw 'LAN issuer directory must be an absolute path outside this repository.'
+        }
+        if (Test-Path -LiteralPath $issuerDirectory) {
+            if (-not (Test-Path -LiteralPath $issuerDirectory -PathType Container)) {
+                throw 'LAN issuer path exists but is not a directory.'
+            }
+        } else {
+            & $helper bootstrap -dir $issuerDirectory -server-ip $LanPrivateIp
+            if ($LASTEXITCODE -ne 0) { throw 'Could not create the short-lived operator LAN test issuer.' }
+        }
+        & $helper verify-issuer -dir $issuerDirectory -server-ip $LanPrivateIp | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw 'LAN issuer is invalid, expired, or for a different IP. Use a new issuer directory; do not overwrite existing keys.'
+        }
+        $GrpcServerCertificate = Join-Path $issuerDirectory 'server.pem'
+        $GrpcServerPrivateKey = Join-Path $issuerDirectory 'server.key'
+        $GrpcClientCa = Join-Path $issuerDirectory 'ca.pem'
+        $certificateArgs = @($GrpcServerCertificate, $GrpcServerPrivateKey, $GrpcClientCa)
     }
     $docker = Assert-Command 'docker'
     $java = Assert-Command 'java'
@@ -221,6 +274,10 @@ try {
     Write-Host 'Requester API: http://127.0.0.1:8080 (loopback only)'
     if ($lanPresence) {
         Write-Host 'Provider mTLS listener: port 9090. Permit only the trusted LAN in your firewall.'
+        if ($LanPrivateIp) {
+            Write-Host "Provider address: $($LanPrivateIp):9090 (server certificate SAN verified)"
+            Write-Host "Operator-only test issuer: $issuerDirectory (short-lived; never transfer its keys)"
+        }
     } else {
         Write-Host 'Provider mTLS listener is off. Pass the three certificate paths to enable LAN presence.'
     }

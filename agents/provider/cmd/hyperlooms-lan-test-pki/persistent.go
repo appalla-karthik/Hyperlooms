@@ -43,7 +43,7 @@ func runPersistentCommand(mode string, args []string) error {
 	nodeID := flags.String("node-id", "", "redeemed pending node UUID for sign-client")
 	csrPath := flags.String("csr", "", "provider public CSR for sign-client")
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
-		return errors.New("usage: bootstrap -dir NEW_ABSOLUTE_DIR -server-ip PRIVATE_IP | sign-client -dir ISSUER_DIR -node-id UUID -csr PUBLIC_CSR_FILE")
+		return errors.New("usage: bootstrap -dir NEW_ABSOLUTE_DIR -server-ip PRIVATE_IP | verify-issuer -dir ISSUER_DIR -server-ip PRIVATE_IP | sign-client -dir ISSUER_DIR -node-id UUID -csr PUBLIC_CSR_FILE")
 	}
 	switch mode {
 	case "bootstrap":
@@ -66,8 +66,39 @@ func runPersistentCommand(mode string, args []string) error {
 		fmt.Printf("CLIENT_CERT=%s\nACTIVATION_FILE=%s\n", filepath.Join(*directory, "providers", *nodeID, "client.pem"),
 			filepath.Join(*directory, "providers", *nodeID, "provider-activation.json"))
 		fmt.Fprintln(os.Stderr, "Bind client.pem to the pending node before transferring only provider-activation.json to the provider.")
+	case "verify-issuer":
+		if *directory == "" || *serverIP == "" || *nodeID != "" || *csrPath != "" {
+			return errors.New("verify-issuer requires only -dir and -server-ip")
+		}
+		if err := verifyLanIssuer(*directory, *serverIP, time.Now()); err != nil {
+			return err
+		}
+		fmt.Printf("SERVER_IP=%s\nSERVER_CERT=%s\nSERVER_KEY=%s\nCLIENT_CA=%s\n", *serverIP,
+			filepath.Join(*directory, "server.pem"), filepath.Join(*directory, "server.key"),
+			filepath.Join(*directory, "ca.pem"))
 	default:
 		return errors.New("unknown LAN test-PKI command")
+	}
+	return nil
+}
+
+func verifyLanIssuer(directory, expectedIP string, now time.Time) error {
+	if !filepath.IsAbs(directory) || filepath.Dir(filepath.Clean(directory)) == filepath.Clean(directory) {
+		return errors.New("issuer directory must be an absolute non-root path")
+	}
+	resolved, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return fmt.Errorf("resolve issuer directory: %w", err)
+	}
+	if err := refuseGitTree(resolved); err != nil {
+		return err
+	}
+	issuer, err := loadLanIssuer(resolved, now)
+	if err != nil {
+		return err
+	}
+	if issuer.serverIP != expectedIP {
+		return fmt.Errorf("issuer server IP %s does not match requested IP %s", issuer.serverIP, expectedIP)
 	}
 	return nil
 }

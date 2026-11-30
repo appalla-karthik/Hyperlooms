@@ -37,6 +37,8 @@ $env:HYPERLOOMS_AGENT_GRPC_ENABLED = 'true'
 
 The directory must be new; the helper refuses overwrite, public IPs, and Git-worktree targets. Start the control plane with these server credentials and keep it running. After redeeming a private invitation and receiving the provider's public CSR, issue only that node's client certificate:
 
+Before reusing an existing issuer, the operator launcher calls `verify-issuer -dir $issuerDir -server-ip $serverIp`. This checks the CA and server keys, chain, validity, and exact private-IP SAN without printing private material. If it fails because the certificate expired or the PC's IP changed, create a new issuer directory and re-enroll affected test providers; never silently overwrite a trust root while an agent uses it. `start-local-workspace.ps1 -LanPrivateIp $serverIp` can bootstrap and verify the issuer automatically on this trusted operator PC, while still keeping CA signing outside the control plane.
+
 ```powershell
 $nodeId = 'REDEEMED_NODE_UUID'
 $csr = 'C:\Users\Operator\Downloads\hyperlooms-provider-REDEEMED_NODE_UUID.csr'

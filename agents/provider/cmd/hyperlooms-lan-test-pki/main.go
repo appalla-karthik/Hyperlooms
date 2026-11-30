@@ -27,7 +27,7 @@ type bundle struct {
 }
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "bootstrap" || os.Args[1] == "sign-client") {
+	if len(os.Args) > 1 && (os.Args[1] == "bootstrap" || os.Args[1] == "sign-client" || os.Args[1] == "verify-issuer") {
 		if err := runPersistentCommand(os.Args[1], os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "LAN test PKI:", err)
 			os.Exit(1)

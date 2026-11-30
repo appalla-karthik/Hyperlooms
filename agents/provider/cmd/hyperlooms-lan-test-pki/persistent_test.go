@@ -86,6 +86,23 @@ func TestPersistentLanIssuerRejectsWrongCSRAndExpiredIssuer(t *testing.T) {
 	}
 }
 
+func TestVerifyLanIssuerChecksPrivateServerIPAndExpiry(t *testing.T) {
+	now := time.Now()
+	issuerDirectory := filepath.Join(t.TempDir(), "lan-issuer")
+	if err := bootstrapIssuer(issuerDirectory, "192.168.1.10", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyLanIssuer(issuerDirectory, "192.168.1.10", now); err != nil {
+		t.Fatalf("valid issuer was rejected: %v", err)
+	}
+	if err := verifyLanIssuer(issuerDirectory, "192.168.1.11", now); err == nil {
+		t.Fatal("issuer for another private IP was accepted")
+	}
+	if err := verifyLanIssuer(issuerDirectory, "192.168.1.10", now.Add(13*time.Hour)); err == nil {
+		t.Fatal("expired server certificate was accepted")
+	}
+}
+
 func TestPersistentLanIssuerRejectsMismatchedCAKey(t *testing.T) {
 	now := time.Now()
 	root := t.TempDir()
