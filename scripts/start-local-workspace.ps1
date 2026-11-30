@@ -4,6 +4,8 @@
 param(
     [switch] $Build,
     [switch] $NoBrowser,
+    [switch] $PrivateDirectMlTest,
+    [switch] $EnableScheduling,
     [string] $GrpcServerCertificate,
     [string] $GrpcServerPrivateKey,
     [string] $GrpcClientCa
@@ -81,6 +83,14 @@ try {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         throw 'This local workspace launcher currently supports the Windows operator PC only.'
     }
+    if ($EnableScheduling -and -not $PrivateDirectMlTest) {
+        throw '-EnableScheduling requires -PrivateDirectMlTest. Scheduling is off by default.'
+    }
+    $certificateArgs = @(@($GrpcServerCertificate, $GrpcServerPrivateKey, $GrpcClientCa) |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($PrivateDirectMlTest -and $certificateArgs.Count -ne 3) {
+        throw '-PrivateDirectMlTest requires all three gRPC certificate paths. Never run the test lane without mTLS.'
+    }
     $docker = Assert-Command 'docker'
     $java = Assert-Command 'java'
     $node = Assert-Command 'node'
@@ -88,8 +98,6 @@ try {
     if ([version] $nodeVersion -lt [version] '22.0') {
         throw "Node.js 22 or newer is required; found $nodeVersion."
     }
-    $certificateArgs = @(@($GrpcServerCertificate, $GrpcServerPrivateKey, $GrpcClientCa) |
-        Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($certificateArgs.Count -ne 0 -and $certificateArgs.Count -ne 3) {
         throw 'Provide all three gRPC certificate paths together, or none.'
     }
@@ -156,12 +164,12 @@ try {
         HYPERLOOMS_AGENT_GRPC_CERTIFICATE = $(if ($lanPresence) { $GrpcServerCertificate } else { '' })
         HYPERLOOMS_AGENT_GRPC_PRIVATE_KEY = $(if ($lanPresence) { $GrpcServerPrivateKey } else { '' })
         HYPERLOOMS_AGENT_GRPC_CLIENT_CA = $(if ($lanPresence) { $GrpcClientCa } else { '' })
-        HYPERLOOMS_AGENT_COMMAND_STAGING_ENABLED = 'false'
-        HYPERLOOMS_AGENT_INPUT_READ_ENABLED = 'false'
-        HYPERLOOMS_AGENT_EXECUTION_ENABLED = 'false'
-        HYPERLOOMS_LEASE_EXPIRY_ENABLED = 'false'
-        HYPERLOOMS_SCHEDULER_ENABLED = 'false'
-        HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED = 'false'
+        HYPERLOOMS_AGENT_COMMAND_STAGING_ENABLED = $(if ($PrivateDirectMlTest) { 'true' } else { 'false' })
+        HYPERLOOMS_AGENT_INPUT_READ_ENABLED = $(if ($PrivateDirectMlTest) { 'true' } else { 'false' })
+        HYPERLOOMS_AGENT_EXECUTION_ENABLED = $(if ($PrivateDirectMlTest) { 'true' } else { 'false' })
+        HYPERLOOMS_LEASE_EXPIRY_ENABLED = $(if ($PrivateDirectMlTest) { 'true' } else { 'false' })
+        HYPERLOOMS_SCHEDULER_ENABLED = $(if ($EnableScheduling) { 'true' } else { 'false' })
+        HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED = $(if ($PrivateDirectMlTest) { 'true' } else { 'false' })
         HYPERLOOMS_WEB_ORIGIN = 'http://localhost:3000'
         HYPERLOOMS_WEB_API_ORIGIN = 'http://127.0.0.1:8080'
         HYPERLOOMS_WEB_OIDC_ISSUER = $issuer
@@ -216,7 +224,17 @@ try {
     } else {
         Write-Host 'Provider mTLS listener is off. Pass the three certificate paths to enable LAN presence.'
     }
-    Write-Host 'Scheduling and remote execution remain OFF. Press Ctrl+C to stop the Java and web processes.'
+    if ($PrivateDirectMlTest) {
+        Write-Warning 'PRIVATE DIRECTML TEST ONLY: the Windows provider runner is not sandboxed. Use one trusted laptop, an approved fixed recipe, and no untrusted users.'
+        if ($EnableScheduling) {
+            Write-Host 'Scheduler ON. Confirm recipe registration, GPU review, and a fresh authenticated provider before enabling the node.'
+        } else {
+            Write-Host 'Execution protocol ON; scheduler OFF for recipe registration and first GPU review.'
+        }
+    } else {
+        Write-Host 'Scheduling and remote execution remain OFF.'
+    }
+    Write-Host 'Press Ctrl+C to stop the Java and web processes.'
     if (-not $Build) { Write-Host 'Using existing application builds. Pass -Build after source changes.' }
     Write-Host "Service logs: $logs"
     if (-not $NoBrowser) { Start-Process 'http://localhost:3000/console' | Out-Null }

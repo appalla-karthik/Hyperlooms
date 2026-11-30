@@ -35,6 +35,19 @@ For a trusted two-PC presence rehearsal, use the operator-only [LAN test-PKI han
 
 All three paths must be absolute existing files. The launcher then enables **only** the mTLS gRPC listener on port 9090; it does not open a firewall rule or enable compute sharing. Restrict any manually configured firewall rule to the trusted LAN and verify the provider uses the exact address named by the server certificate. The laptop must have its own bound device certificate; the owner dashboard shows Online only after authenticated hello/heartbeat, never merely because this listener started. For a controlled Windows AMD job, follow the [separate remote-job rehearsal](windows-directml-remote-test.md), which requires operator review and explicit execution gates. No RX 6500M remote GPU result has been witnessed yet.
 
+## Controlled Windows AMD job mode
+
+The same launcher can run the operator side of the **private, non-sandboxed** DirectML rehearsal after the real laptop passes its local GPU check and its certificate is bound. This is an explicit opt-in for a trusted LAN and a fixed approved recipe, not a customer-facing mode. It requires all three mTLS certificate paths. First start with `-PrivateDirectMlTest` and **without** `-EnableScheduling`:
+
+```powershell
+.\scripts\start-local-workspace.ps1 -PrivateDirectMlTest `
+  -GrpcServerCertificate 'C:\private\hyperlooms\server.pem' `
+  -GrpcServerPrivateKey 'C:\private\hyperlooms\server.key' `
+  -GrpcClientCa 'C:\private\hyperlooms\ca.pem'
+```
+
+This enables the DirectML test recipe, command staging, input read, execution protocol, and lease expiry on the control plane, but **not** scheduling. The provider agent still needs its own separate explicit execution opt-in. Register the exact recipe and review the real GPU evidence as described in the [remote-job rehearsal](windows-directml-remote-test.md); neither installation nor Online presence approves a GPU. Stop the launcher with Ctrl+C, then restart with the **same three certificates** plus `-PrivateDirectMlTest -EnableScheduling`. Wait for an authenticated reconnect, check the report is unchanged, and only then use the operator's one-time `enable-directml-test-node` command. The requester can submit the approved example job in `/console` after that gate. Without `-PrivateDirectMlTest`, scheduling cannot be enabled through this launcher. Do not use this mode with untrusted providers or expose it to the internet.
+
 ## Boundaries and recovery
 
 - `http://localhost:3000/console` is the requester/owner browser UI. `http://127.0.0.1:8080/actuator/health` is the control-plane health probe. `http://localhost:8180` is development identity only.

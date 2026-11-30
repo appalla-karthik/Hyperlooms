@@ -39,6 +39,18 @@ jobs:
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/start-local-workspace.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          try {
+            .\scripts\start-local-workspace.ps1 -EnableScheduling -NoBrowser
+            throw 'Scheduler was accepted without the private test mode'
+          } catch {
+            if ($_.Exception.Message -notlike '*requires -PrivateDirectMlTest*') { throw }
+          }
+          try {
+            .\scripts\start-local-workspace.ps1 -PrivateDirectMlTest -NoBrowser
+            throw 'Private test mode was accepted without mTLS certificates'
+          } catch {
+            if ($_.Exception.Message -notlike '*requires all three gRPC certificate paths*') { throw }
+          }
       - name: Test agent and build private preview binaries
         shell: pwsh
         working-directory: agents/provider
