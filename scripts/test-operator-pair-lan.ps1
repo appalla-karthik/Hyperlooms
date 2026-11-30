@@ -35,10 +35,12 @@ try {
         -addext "subjectAltName=URI:urn:hyperlooms:provider:$nodeId"
     if ($LASTEXITCODE -ne 0) { throw 'Could not create test provider CSR' }
 
-    $bundleRoot = Join-Path $testRoot 'bundles'
+    $issuerDirectory = Join-Path $testRoot 'issuer'
+    & $PkiHelper bootstrap -dir $issuerDirectory -server-ip '127.0.0.1' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not bootstrap persistent LAN test issuer' }
     $activated = & $scriptPath -ControlPlaneJar $ControlPlaneJar -NodeId $nodeId `
-        -PkiHelper $PkiHelper -ServerIp '127.0.0.1' -CsrPath $csr -BundleRoot $bundleRoot
-    $bundle = Join-Path $bundleRoot $nodeId
+        -PkiHelper $PkiHelper -CsrPath $csr -IssuerDirectory $issuerDirectory
+    $bundle = Join-Path (Join-Path $issuerDirectory 'providers') $nodeId
     $activationFile = Join-Path $bundle 'provider-activation.json'
     $activation = Get-Content -LiteralPath $activationFile -Raw | ConvertFrom-Json
     if ($activation.nodeId -ne $nodeId -or $activation.grpcAddress -ne '127.0.0.1:9090' -or
@@ -46,7 +48,7 @@ try {
         $activation.PSObject.Properties.Name -contains 'clientKeyPem') {
         throw 'Public activation bundle did not match the redeemed node'
     }
-    Write-Output 'PAIR_LAN_SMOKE_PASS: invitation redeemed, CSR signed, leaf bound, public activation generated'
+    Write-Output 'PAIR_LAN_SMOKE_PASS: stable LAN issuer, invitation redeemed, CSR signed, leaf bound, public activation generated'
 } finally {
     if ($nodeId) {
         $revoked = & java -jar $ControlPlaneJar operator revoke-node $nodeId 2>&1

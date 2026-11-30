@@ -4,22 +4,14 @@
 package main
 
 import (
-	"bytes"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"math/big"
 	"net"
-	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,6 +27,13 @@ type bundle struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "bootstrap" || os.Args[1] == "sign-client") {
+		if err := runPersistentCommand(os.Args[1], os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "LAN test PKI:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	directory := flag.String("dir", "", "new absolute directory outside every Git repository")
 	serverIP := flag.String("server-ip", "", "private/loopback control-plane IP in the server TLS SAN")
 	nodeID := flag.String("node-id", "", "redeemed pending provider node UUID")
@@ -173,102 +172,16 @@ func refuseGitTree(target string) error {
 }
 
 func generate(serverIP, nodeID string, csrPEM []byte, now time.Time) (bundle, error) {
-	address, err := netip.ParseAddr(serverIP)
-	if err != nil || !(address.IsPrivate() || address.IsLoopback()) || address.Is4In6() ||
-		!canonicalNodeID.MatchString(nodeID) {
-		return bundle{}, errors.New("LAN test requires a private/loopback server IP and canonical node UUID")
-	}
-	block, rest := pem.Decode(csrPEM)
-	if block == nil || block.Type != "CERTIFICATE REQUEST" || len(bytes.TrimSpace(rest)) != 0 {
-		return bundle{}, errors.New("CSR is not one PEM certificate request")
-	}
-	request, err := x509.ParseCertificateRequest(block.Bytes)
-	if err != nil || request.CheckSignature() != nil {
-		return bundle{}, errors.New("CSR signature is invalid")
-	}
-	publicKey, ok := request.PublicKey.(*ecdsa.PublicKey)
-	uri := "urn:hyperlooms:provider:" + nodeID
-	if !ok || publicKey.Curve != elliptic.P256() || len(request.URIs) != 1 ||
-		request.URIs[0].String() != uri || len(request.DNSNames) != 0 ||
-		len(request.IPAddresses) != 0 || len(request.EmailAddresses) != 0 {
-		return bundle{}, errors.New("CSR must contain only the requested P-256 provider URI identity")
-	}
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	issuer, err := newLanIssuer(serverIP, now)
 	if err != nil {
 		return bundle{}, err
 	}
-	serverKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	client, err := signProviderCSR(issuer, nodeID, csrPEM, now)
 	if err != nil {
 		return bundle{}, err
 	}
-	caSerial, err := serial()
-	if err != nil {
-		return bundle{}, err
-	}
-	caTemplate := &x509.Certificate{
-		SerialNumber: caSerial, Subject: pkix.Name{CommonName: "Hyperlooms LAN test CA"},
-		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(24 * time.Hour),
-		IsCA: true, BasicConstraintsValid: true,
-		KeyUsage:       x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		MaxPathLenZero: true,
-	}
-	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
-	if err != nil {
-		return bundle{}, err
-	}
-	ca, err := x509.ParseCertificate(caDER)
-	if err != nil {
-		return bundle{}, err
-	}
-	serverSerial, err := serial()
-	if err != nil {
-		return bundle{}, err
-	}
-	serverTemplate := &x509.Certificate{
-		SerialNumber: serverSerial, Subject: pkix.Name{CommonName: "Hyperlooms LAN test control plane"},
-		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(12 * time.Hour),
-		KeyUsage:    x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		IPAddresses: []net.IP{net.IP(address.AsSlice())},
-	}
-	serverDER, err := x509.CreateCertificate(rand.Reader, serverTemplate, ca, &serverKey.PublicKey, caKey)
-	if err != nil {
-		return bundle{}, err
-	}
-	clientSerial, err := serial()
-	if err != nil {
-		return bundle{}, err
-	}
-	providerURI, err := url.Parse(uri)
-	if err != nil {
-		return bundle{}, err
-	}
-	clientTemplate := &x509.Certificate{
-		SerialNumber: clientSerial, Subject: pkix.Name{CommonName: "Hyperlooms LAN test provider"},
-		NotBefore: now.Add(-5 * time.Minute), NotAfter: now.Add(12 * time.Hour),
-		KeyUsage:    x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-		URIs:        []*url.URL{providerURI},
-	}
-	clientDER, err := x509.CreateCertificate(rand.Reader, clientTemplate, ca, publicKey, caKey)
-	if err != nil {
-		return bundle{}, err
-	}
-	caPrivateDER, err := x509.MarshalPKCS8PrivateKey(caKey)
-	if err != nil {
-		return bundle{}, err
-	}
-	serverPrivateDER, err := x509.MarshalPKCS8PrivateKey(serverKey)
-	if err != nil {
-		return bundle{}, err
-	}
-	return bundle{
-		caKey:      pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: caPrivateDER}),
-		caCert:     pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}),
-		serverKey:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: serverPrivateDER}),
-		serverCert: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: serverDER}),
-		clientCert: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: clientDER}),
-	}, nil
+	return bundle{caKey: issuer.caKeyPEM, caCert: issuer.caCertPEM,
+		serverKey: issuer.serverKey, serverCert: issuer.serverCert, clientCert: client}, nil
 }
 
 func serial() (*big.Int, error) {

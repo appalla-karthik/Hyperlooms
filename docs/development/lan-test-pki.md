@@ -20,6 +20,33 @@ This helper is for a **single trusted local-network rehearsal**, not production 
 
 The helper makes certificate creation reproducible for a LAN test. It does **not** authenticate the person approving a CSR, verify a GPU, sandbox Windows Python, provide revocation distribution, perform production key custody, or prove the two-PC test succeeded. Record the actual runtime evidence before making any of those claims.
 
+## Stable operator issuer for a running LAN control plane
+
+The one-shot command above creates a new CA and server certificate for each provider. For a repeatable private rehearsal, bootstrap the short-lived operator issuer **once before starting** the gRPC listener. Keep the issuer directory outside Git and on the trusted operator PC:
+
+```powershell
+$pki = (Resolve-Path .\agents\provider\dist\hyperlooms-lan-test-pki-windows-amd64.exe).Path
+$issuerDir = Join-Path $env:LOCALAPPDATA 'Hyperlooms\lan-test-issuer'
+$serverIp = '192.168.1.10' # this operator PC's private LAN IP
+& $pki bootstrap -dir $issuerDir -server-ip $serverIp
+$env:HYPERLOOMS_AGENT_GRPC_CERTIFICATE = Join-Path $issuerDir 'server.pem'
+$env:HYPERLOOMS_AGENT_GRPC_PRIVATE_KEY = Join-Path $issuerDir 'server.key'
+$env:HYPERLOOMS_AGENT_GRPC_CLIENT_CA = Join-Path $issuerDir 'ca.pem'
+$env:HYPERLOOMS_AGENT_GRPC_ENABLED = 'true'
+```
+
+The directory must be new; the helper refuses overwrite, public IPs, and Git-worktree targets. Start the control plane with these server credentials and keep it running. After redeeming a private invitation and receiving the provider's public CSR, issue only that node's client certificate:
+
+```powershell
+$nodeId = 'REDEEMED_NODE_UUID'
+$csr = 'C:\Users\Operator\Downloads\hyperlooms-provider-REDEEMED_NODE_UUID.csr'
+$jar = (Resolve-Path .\services\control-plane\build\libs\hyperlooms-control-plane-0.1.0-SNAPSHOT.jar).Path
+.\scripts\operator-pair-lan.ps1 -ControlPlaneJar $jar -NodeId $nodeId -PkiHelper $pki `
+    -CsrPath $csr -IssuerDirectory $issuerDir
+```
+
+This command signs the CSR with the existing CA, binds its public certificate to the pending database node, and prints the public-only activation file under `providers\<NODE_ID>`. The server certificate and CA do **not** rotate for each provider. Transfer only the activation JSON after reviewing the intended owner and device. Duplicate node directories, mismatched CSRs, an expired issuer/server, and a mismatched CA/server key are rejected. The lab CA still expires after 24 hours and the server certificate after 12 hours; a long-lived customer network requires managed PKI and rotation. This is operator-assisted pairing, **not** one-code customer self-service.
+
 ## Guided operator handoff (Windows private rehearsal)
 
 The repository also includes `scripts/operator-pair-lan.ps1` to reduce the operator's repeated commands. It keeps the same trust boundary: it runs **only on the operator PC** with Java/database access and the separate test-PKI helper. It never runs in the provider installer. The owner first creates the invitation in `/console`; do not paste its token into a command argument or shared log.
@@ -35,11 +62,10 @@ Paste the invitation token only into the hidden prompt. The command returns `NOD
 
 ```powershell
 $nodeId = 'REDEEMED_NODE_UUID'
-$serverIp = '192.168.1.10' # operator PC's private LAN IP, not the provider IP
 $pki = (Resolve-Path .\agents\provider\dist\hyperlooms-lan-test-pki-windows-amd64.exe).Path
 $csr = 'C:\Users\Operator\Downloads\hyperlooms-provider-REDEEMED_NODE_UUID.csr'
-$bundles = Join-Path $env:LOCALAPPDATA 'Hyperlooms\lan-test-pki'
-.\scripts\operator-pair-lan.ps1 -ControlPlaneJar $jar -NodeId $nodeId -PkiHelper $pki -ServerIp $serverIp -CsrPath $csr -BundleRoot $bundles
+$issuerDir = Join-Path $env:LOCALAPPDATA 'Hyperlooms\lan-test-issuer' # previously bootstrapped above
+.\scripts\operator-pair-lan.ps1 -ControlPlaneJar $jar -NodeId $nodeId -PkiHelper $pki -CsrPath $csr -IssuerDirectory $issuerDir
 ```
 
-This second stage validates the CSR's provider URI and key, issues short-lived LAN test certificates, binds the exact public client certificate fingerprint in PostgreSQL, and prints paths for the server TLS files and **public-only** activation JSON. It refuses an existing bundle directory and a Git-worktree secret target. Set the Java gRPC server certificate/key/client-CA environment to those printed paths, start the control plane, and transfer **only** `provider-activation.json` to the provider. The provider reviews/imports it in the local console; the owner dashboard becomes Online only after the authenticated hello/heartbeat. GPU approval and execution remain off. If any step fails, do not transfer the activation file; keep the bundle private for operator recovery. This is still a two-stage, human-reviewed lab flow, not self-service production issuance.
+This second stage validates the CSR's provider URI and key, issues a short-lived client certificate from the already-running server's trust root, binds the exact public client certificate fingerprint in PostgreSQL, and prints the **public-only** activation JSON path. Transfer **only** that file to the provider. The provider reviews/imports it in the local console; the owner dashboard becomes Online only after the authenticated hello/heartbeat. GPU approval and execution remain off. If any step fails, do not transfer the activation file; keep the bundle private for operator recovery. This is still a two-stage, human-reviewed lab flow, not self-service production issuance.
