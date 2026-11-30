@@ -781,15 +781,20 @@ class ProviderMtlsIntegrationTest {
             String openssl = System.getenv("HYPERLOOMS_TEST_OPENSSL");
             command.add(openssl == null || openssl.isBlank() ? "openssl" : openssl);
             command.addAll(List.of(args));
-            Process process = new ProcessBuilder(command).directory(directory.toFile())
-                    .redirectErrorStream(true).start();
-            if (!process.waitFor(20, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-                throw new IOException("OpenSSL fixture generation timed out");
-            }
-            if (process.exitValue() != 0) {
-                throw new IOException("OpenSSL fixture generation failed: "
-                        + new String(process.getInputStream().readAllBytes()));
+            Path output = Files.createTempFile(directory, "openssl-fixture-", ".log");
+            try {
+                Process process = new ProcessBuilder(command).directory(directory.toFile())
+                        .redirectErrorStream(true).redirectOutput(output.toFile()).start();
+                if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+                    process.waitFor(5, TimeUnit.SECONDS);
+                    throw new IOException("OpenSSL fixture generation timed out: " + Files.readString(output));
+                }
+                if (process.exitValue() != 0) {
+                    throw new IOException("OpenSSL fixture generation failed: " + Files.readString(output));
+                }
+            } finally {
+                Files.deleteIfExists(output);
             }
         }
     }

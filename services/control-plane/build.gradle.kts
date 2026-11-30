@@ -85,6 +85,9 @@ tasks.named<Test>("test") {
 tasks.register<Test>("integrationTest") {
     description = "Runs tests against a live PostgreSQL database."
     group = "verification"
+    // The database, object store and optional real-agent processes are external inputs.
+    // A previous XML result cannot prove that a later live run exercised them.
+    outputs.upToDateWhen { false }
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform {
