@@ -170,6 +170,9 @@ func runPython(ctx context.Context, mode string, input []byte, timeout time.Dura
 	if runtime.GOOS != "windows" {
 		return nil, errors.New("DirectML local runner requires native Windows")
 	}
+	if err := armProcessLifetime(); err != nil {
+		return nil, fmt.Errorf("Windows DirectML process lifetime guard unavailable: %w", err)
+	}
 	python, err := SelectedPython()
 	if err != nil {
 		return nil, err
