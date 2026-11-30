@@ -17,6 +17,19 @@ cd services/control-plane
 
 Confirm PostgreSQL, S3-compatible storage, and the [local identity service](../../infrastructure/identity/README.md) are healthy. Create a temporary requester user in local Keycloak; self-registration is intentionally off. Do not share the identity admin password or any signing key with the provider laptop.
 
+Before involving the RX laptop, the operator can run `scripts/test-operator-lan-presence.ps1` with the current control-plane JAR, Windows agent, operator test-PKI helper, OpenSSL, and an RFC1918 IPv4 address assigned to this PC. It exercises the real Spring process and a local Windows agent through that private IP, while keeping GPU reporting, scheduling and execution off. It creates only a temporary lab node, revokes it, and removes the test keys; it does **not** replace the two-PC or DirectML test. Use binaries built from the same reviewed commit—an older PKI helper without `bootstrap` will fail before any invitation is issued.
+
+```powershell
+$operatorIp = '192.168.1.10' # replace with this PC's private LAN IPv4
+.\scripts\test-operator-lan-presence.ps1 `
+  -ControlPlaneJar (Resolve-Path 'services/control-plane/build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar').Path `
+  -Agent (Resolve-Path 'agents/provider/dist/hyperlooms-agent-windows-amd64.exe').Path `
+  -PkiHelper (Resolve-Path 'agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe').Path `
+  -OpenSsl 'C:\Program Files\Git\usr\bin\openssl.exe' -PrivateIp $operatorIp
+```
+
+The expected marker is `LAN_PRESENCE_SMOKE_PASS`. PostgreSQL must already be running under the repository's Docker Compose project, ports 8080/9090/19091 must be free, and Java 17 must be available. A pass is a prerequisite check, not evidence of remote Windows GPU execution.
+
 ## 1. Local GPU prerequisite
 
 On the RX laptop, first clone/copy the same repository commit. If Go 1.27+ is installed, build the executable from `agents/provider` with `New-Item -ItemType Directory -Force .\dist | Out-Null` followed by `go build -trimpath -o .\dist\hyperlooms-agent-windows-amd64.exe .\cmd\hyperlooms-agent`; otherwise copy the unsigned development `.exe` into that checkout's `agents/provider/dist` directory. Do not use a binary from a different source revision without checking its embedded digest. Run these local checks in PowerShell from the checkout root before any enrollment:
