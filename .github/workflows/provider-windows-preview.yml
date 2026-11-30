@@ -83,6 +83,18 @@ jobs:
               }
             }
             if (-not $online) { throw 'Installed provider console did not respond' }
+            $env:HYPERLOOMS_INSTALLED_AGENT = $agent
+            try {
+              Push-Location agents/provider
+              try {
+                go test ./tests/installed -run '^TestInstalledAgentMtlsHelloAndHeartbeat$' -count=1 -v
+                if ($LASTEXITCODE -ne 0) { throw 'Installed Windows agent mTLS smoke failed' }
+              } finally {
+                Pop-Location
+              }
+            } finally {
+              Remove-Item Env:HYPERLOOMS_INSTALLED_AGENT -ErrorAction SilentlyContinue
+            }
           } finally {
             Get-CimInstance Win32_Process -Filter "Name='hyperlooms-agent.exe'" |
               Where-Object { $_.ExecutablePath -and [IO.Path]::GetFullPath($_.ExecutablePath).Equals($agent, [StringComparison]::OrdinalIgnoreCase) } |
