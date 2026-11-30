@@ -106,7 +106,10 @@ jobs:
               Remove-Item Env:HYPERLOOMS_INSTALLED_AGENT -ErrorAction SilentlyContinue
             }
             $postgres = Get-Service -Name 'postgresql-x64-*' -ErrorAction Stop | Select-Object -First 1
-            if ($postgres.Status -ne 'Running') { Start-Service -Name $postgres.Name }
+            if ($postgres.Status -ne 'Running') {
+              Set-Service -Name $postgres.Name -StartupType Manual
+              Start-Service -Name $postgres.Name
+            }
             $env:PGPASSWORD = 'root'
             $psql = Join-Path $env:PGBIN 'psql.exe'
             if (-not (Test-Path -LiteralPath $psql)) { throw 'PostgreSQL client is unavailable on this runner' }
@@ -128,6 +131,11 @@ jobs:
             try {
               .\gradlew.bat --no-daemon integrationTest --tests 'dev.hyperlooms.controlplane.provider.ProviderMtlsIntegrationTest.realGoAgentAuthenticatesAndAppearsOnlineWithoutGpuOrJobs'
               if ($LASTEXITCODE -ne 0) { throw 'Installed Windows agent did not appear Online through Java and PostgreSQL' }
+              [xml]$result = Get-Content -LiteralPath 'build/test-results/integrationTest/TEST-dev.hyperlooms.controlplane.provider.ProviderMtlsIntegrationTest.xml' -Raw
+              $suite = $result.testsuite
+              if ($suite.tests -ne '1' -or $suite.skipped -ne '0' -or $suite.failures -ne '0' -or $suite.errors -ne '0') {
+                throw "Installed provider presence test did not execute cleanly: tests=$($suite.tests) skipped=$($suite.skipped) failures=$($suite.failures) errors=$($suite.errors)"
+              }
             } finally {
               Pop-Location
               Remove-Item Env:HYPERLOOMS_TEST_PROVIDER_AGENT,Env:HYPERLOOMS_TEST_LAN_PKI,Env:HYPERLOOMS_TEST_OPENSSL -ErrorAction SilentlyContinue
