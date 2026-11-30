@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -47,23 +48,32 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.google.protobuf.ByteString;
+
 import dev.hyperlooms.controlplane.job.InputObjectMissingException;
 import dev.hyperlooms.controlplane.job.InputObjectStore;
 import dev.hyperlooms.controlplane.job.LeaseAssignment;
 import dev.hyperlooms.controlplane.job.LeaseExecutionPlanService;
+import dev.hyperlooms.controlplane.job.LeaseRuntimeService;
 import dev.hyperlooms.controlplane.job.ScopedInputReadService;
 import dev.hyperlooms.controlplane.job.SchedulerClaimService;
+import dev.hyperlooms.controlplane.job.VerifiedResultService;
 import dev.hyperlooms.controlplane.shared.security.RequesterIdentity;
+import dev.hyperlooms.protocol.agent.v1.AdvanceRequest;
 import dev.hyperlooms.protocol.agent.v1.AgentArtifactServiceGrpc;
 import dev.hyperlooms.protocol.agent.v1.AgentCommandStaged;
+import dev.hyperlooms.protocol.agent.v1.AgentExecutionServiceGrpc;
 import dev.hyperlooms.protocol.agent.v1.AgentHeartbeat;
 import dev.hyperlooms.protocol.agent.v1.AgentHello;
 import dev.hyperlooms.protocol.agent.v1.AgentLeaseReceipt;
 import dev.hyperlooms.protocol.agent.v1.AgentSessionServiceGrpc;
 import dev.hyperlooms.protocol.agent.v1.ConnectRequest;
 import dev.hyperlooms.protocol.agent.v1.ConnectResponse;
+import dev.hyperlooms.protocol.agent.v1.ExecutionAdvanceAction;
 import dev.hyperlooms.protocol.agent.v1.GpuCapability;
 import dev.hyperlooms.protocol.agent.v1.ReadInputRequest;
+import dev.hyperlooms.protocol.agent.v1.UploadResultRequest;
+import dev.hyperlooms.protocol.agent.v1.UploadResultResponse;
 import io.grpc.Grpc;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
@@ -73,6 +83,8 @@ import io.grpc.Status;
 import io.grpc.TlsChannelCredentials;
 import io.grpc.TlsServerCredentials;
 import io.grpc.stub.StreamObserver;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 
 /** Real TLS + PostgreSQL boundary; GPU discovery is deliberately not simulated here. */
 @Tag("integration")
@@ -118,6 +130,21 @@ class ProviderMtlsIntegrationTest {
 
     @Autowired
     private LeaseExecutionPlanService executionPlans;
+
+    @Autowired
+    private LeaseRuntimeService runtime;
+
+    @Autowired
+    private VerifiedResultService results;
+
+    @Autowired
+    private ScopedInputReadService scopedInputs;
+
+    @Autowired
+    private InputObjectStore store;
+
+    @Autowired
+    private S3Client s3;
 
     private final List<UUID> inviteIds = new ArrayList<>();
     private final List<UUID> jobIds = new ArrayList<>();
@@ -529,6 +556,177 @@ class ProviderMtlsIntegrationTest {
     }
 
     @Test
+    void approvedLeaseTransfersInputAndResultAcrossRealMtlsAndS3() throws Exception {
+        UUID nodeId = pendingNode();
+        TestCa ca = new TestCa(temporary);
+        SignedCertificate serverCertificate = ca.issue("server", "DNS:localhost", "serverAuth", 61);
+        SignedCertificate clientCertificate = ca.issue("client", providerSan(nodeId), "clientAuth", 62);
+        identities.bindExpectedCertificate(nodeId,
+                new OperatorCertificateVerifier(ca.certificate().toString())
+                        .verifyClientCertificate(clientCertificate.certificate()));
+
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ScopedInputReadService> readers = mock(ObjectProvider.class);
+        when(readers.getIfAvailable()).thenReturn(scopedInputs);
+        AgentArtifactGrpcService artifacts = new AgentArtifactGrpcService(readers, true);
+        AgentExecutionGrpcService execution = new AgentExecutionGrpcService(
+                runtime, results, true, true, true, true, true);
+        UUID recipeId = UUID.randomUUID();
+        recipeIds.add(recipeId);
+        String imageDigest = "b".repeat(64);
+        jdbc.update("""
+                INSERT INTO workload_recipes
+                    (id, name, image_repository, image_digest, max_runtime_seconds,
+                     min_vram_bytes, state, approved_at)
+                VALUES (?, ?, 'registry.example.invalid/hyperlooms/test', ?, 60,
+                    1073741824, 'APPROVED', CURRENT_TIMESTAMP)
+                """, recipeId, "mtls-result-test-" + recipeId, "sha256:" + imageDigest);
+        UUID jobId = UUID.randomUUID();
+        jobIds.add(jobId);
+        Jwt ownerJwt = Jwt.withTokenValue("test").header("alg", "none")
+                .issuer("https://issuer.example.invalid")
+                .subject("mtls-result-test-" + jobId)
+                .claim("aud", List.of("hyperlooms-api")).build();
+        String owner = RequesterIdentity.fromVerifiedJwt(ownerJwt);
+        byte[] input = "{\"epochs\":20,\"features\":[[1]],\"targets\":[2]}"
+                .getBytes(StandardCharsets.US_ASCII);
+        byte[] manifest = ("{\"files\":[{\"path\":\"request.json\",\"sha256\":\""
+                + sha256(input) + "\",\"sizeBytes\":" + input.length
+                + "}],\"schemaVersion\":1}").getBytes(StandardCharsets.US_ASCII);
+        String prefix = "jobs/" + jobId + "/verified/snapshot/";
+        List<String> objectKeys = new ArrayList<>(List.of(
+                prefix + "manifest.json", prefix + "files/request.json"));
+        try {
+            store.put(objectKeys.get(0), manifest);
+            store.put(objectKeys.get(1), input);
+            jdbc.update("""
+                    INSERT INTO jobs
+                        (id, requester_subject, recipe_id, state, idempotency_key,
+                         request_sha256, request_version, input_manifest_sha256,
+                         verified_input_manifest_sha256, input_artifact_prefix,
+                         input_verified_at, input_file_count, input_total_bytes)
+                    VALUES (?, ?, ?, 'QUEUED', ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP, 1, ?)
+                    """, jobId, owner, recipeId, jobId.toString(), imageDigest,
+                    sha256(manifest), sha256(manifest), prefix, input.length);
+
+            try (TestServer server = new TestServer(serverCertificate, ca.certificate(),
+                    sessions, artifacts, execution);
+                    TestSession client = server.connect(clientCertificate, ca.certificate())) {
+                client.send(hello(nodeId, true));
+                assertTrue(assertInstanceOf(ConnectResponse.class, client.receive())
+                        .getHelloAcknowledgement().getAccepted());
+                jdbc.update("UPDATE provider_gpus SET verification_state = 'VERIFIED', "
+                        + "verified_at = CURRENT_TIMESTAMP WHERE node_id = ? AND gpu_uuid = 'GPU-test'", nodeId);
+                jdbc.update("UPDATE provider_nodes SET availability_state = 'AVAILABLE', "
+                        + "last_seen_at = CURRENT_TIMESTAMP WHERE id = ?", nodeId);
+                LeaseAssignment assignment = claims.claimNext().orElseThrow();
+                assertEquals(jobId, assignment.jobId());
+                objectKeys.add("jobs/" + jobId + "/results/" + assignment.attemptId() + "/result.json");
+
+                client.send(ConnectRequest.newBuilder().setMessageId("offer-result")
+                        .setHeartbeat(AgentHeartbeat.newBuilder().setNodeId(nodeId.toString())
+                                .setSequence(1)).build());
+                assertEquals(assignment.leaseId().toString(),
+                        assertInstanceOf(ConnectResponse.class, client.receive())
+                                .getLeaseOffer().getLeaseId());
+                assertTrue(assertInstanceOf(ConnectResponse.class, client.receive())
+                        .hasHeartbeatAcknowledgement());
+                client.send(ConnectRequest.newBuilder().setMessageId("receipt-result")
+                        .setLeaseReceipt(AgentLeaseReceipt.newBuilder().setNodeId(nodeId.toString())
+                                .setLeaseId(assignment.leaseId().toString())
+                                .setFencingToken(assignment.fencingToken())).build());
+                assertTrue(assertInstanceOf(ConnectResponse.class, client.receive())
+                        .hasLeaseReceiptAcknowledgement());
+                client.send(ConnectRequest.newBuilder().setMessageId("command-result")
+                        .setHeartbeat(AgentHeartbeat.newBuilder().setNodeId(nodeId.toString())
+                                .setSequence(2)).build());
+                var command = assertInstanceOf(ConnectResponse.class, client.receive())
+                        .getExecutionCommand();
+                assertEquals(assignment.leaseId().toString(), command.getLeaseId());
+                assertTrue(assertInstanceOf(ConnectResponse.class, client.receive())
+                        .hasHeartbeatAcknowledgement());
+                client.send(ConnectRequest.newBuilder().setMessageId("staged-result")
+                        .setCommandStaged(AgentCommandStaged.newBuilder().setNodeId(nodeId.toString())
+                                .setLeaseId(assignment.leaseId().toString())
+                                .setCommandId(command.getCommandId())
+                                .setFencingToken(assignment.fencingToken())).build());
+                assertTrue(assertInstanceOf(ConnectResponse.class, client.receive())
+                        .hasCommandStagedAcknowledgement());
+
+                ReadInputRequest read = ReadInputRequest.newBuilder()
+                        .setLeaseId(assignment.leaseId().toString())
+                        .setCommandId(command.getCommandId())
+                        .setFencingToken(assignment.fencingToken()).build();
+                var chunks = AgentArtifactServiceGrpc.newBlockingStub(client.channel).readInput(read);
+                assertEquals(ByteString.copyFrom(input), chunks.next().getData());
+                assertTrue(!chunks.hasNext());
+                var runner = AgentExecutionServiceGrpc.newBlockingStub(client.channel);
+                AdvanceRequest advance = AdvanceRequest.newBuilder()
+                        .setLeaseId(assignment.leaseId().toString())
+                        .setCommandId(command.getCommandId())
+                        .setFencingToken(assignment.fencingToken()).build();
+                assertEquals(Status.Code.PERMISSION_DENIED, Status.fromThrowable(assertThrows(
+                        io.grpc.StatusRuntimeException.class, () -> runner.advance(advance.toBuilder()
+                                .setFencingToken(assignment.fencingToken() + 1)
+                                .setAction(ExecutionAdvanceAction.EXECUTION_ADVANCE_ACTION_STARTING)
+                                .build()))).getCode());
+                assertTrue(runner.advance(advance.toBuilder()
+                        .setAction(ExecutionAdvanceAction.EXECUTION_ADVANCE_ACTION_STARTING)
+                        .build()).getExpiresAt().getSeconds() > 0);
+                runner.advance(advance.toBuilder()
+                        .setAction(ExecutionAdvanceAction.EXECUTION_ADVANCE_ACTION_RUNNING).build());
+                runner.advance(advance.toBuilder()
+                        .setAction(ExecutionAdvanceAction.EXECUTION_ADVANCE_ACTION_RENEW).build());
+
+                byte[] output = ("{\"schemaVersion\":1,\"device\":\"cuda\",\"epochs\":20,"
+                        + "\"weights\":[1.5],\"bias\":0.5,\"meanSquaredError\":0.01}")
+                        .getBytes(StandardCharsets.US_ASCII);
+                BlockingQueue<Object> uploads = new LinkedBlockingQueue<>();
+                StreamObserver<UploadResultRequest> sender = AgentExecutionServiceGrpc.newStub(client.channel)
+                        .uploadResult(new StreamObserver<>() {
+                            @Override public void onNext(UploadResultResponse value) { uploads.add(value); }
+                            @Override public void onError(Throwable failure) { uploads.add(failure); }
+                            @Override public void onCompleted() { }
+                        });
+                sender.onNext(UploadResultRequest.newBuilder()
+                        .setLeaseId(assignment.leaseId().toString())
+                        .setCommandId(command.getCommandId())
+                        .setFencingToken(assignment.fencingToken())
+                        .setOffset(0).setData(ByteString.copyFrom(output))
+                        .setTotalBytes(output.length).setSha256(sha256(output)).build());
+                sender.onCompleted();
+                Object receipt = uploads.poll(10, TimeUnit.SECONDS);
+                assertEquals(sha256(output), assertInstanceOf(UploadResultResponse.class, receipt).getSha256());
+                assertEquals("SUCCEEDED", jdbc.queryForObject(
+                        "SELECT state FROM jobs WHERE id = ?", String.class, jobId));
+                assertEquals("OFFLINE", jdbc.queryForObject(
+                        "SELECT availability_state FROM provider_nodes WHERE id = ?", String.class, nodeId));
+                assertEquals(ByteString.copyFrom(output), ByteString.copyFrom(results.readOwned(jobId, owner)));
+                assertThrows(VerifiedResultService.ResultUnavailableException.class,
+                        () -> results.readOwned(jobId, "another-owner"));
+                mvc.perform(get("/api/v1/jobs/{jobId}/result", jobId)
+                                .with(jwt().jwt(ownerJwt).authorities(
+                                        new SimpleGrantedAuthority("SCOPE_jobs:read"))))
+                        .andExpect(status().isOk())
+                        .andExpect(content().bytes(output));
+                Jwt otherOwner = Jwt.withTokenValue("test").header("alg", "none")
+                        .issuer("https://issuer.example.invalid")
+                        .subject("mtls-result-other-" + UUID.randomUUID())
+                        .claim("aud", List.of("hyperlooms-api")).build();
+                mvc.perform(get("/api/v1/jobs/{jobId}/result", jobId)
+                                .with(jwt().jwt(otherOwner).authorities(
+                                        new SimpleGrantedAuthority("SCOPE_jobs:read"))))
+                        .andExpect(status().isNotFound());
+            }
+        } finally {
+            for (String key : objectKeys) {
+                s3.deleteObject(DeleteObjectRequest.builder()
+                        .bucket("hyperlooms-artifacts").key(key).build());
+            }
+        }
+    }
+
+    @Test
     void issuedLeaseOfferAndReceiptCrossRealMtlsAndReachDatabase() throws Exception {
         UUID nodeId = pendingNode();
         TestCa ca = new TestCa(temporary);
@@ -813,6 +1011,11 @@ class ProviderMtlsIntegrationTest {
 
         private TestServer(SignedCertificate identity, Path ca, AgentSessionGrpcService service,
                 AgentArtifactGrpcService artifacts) throws IOException {
+            this(identity, ca, service, artifacts, null);
+        }
+
+        private TestServer(SignedCertificate identity, Path ca, AgentSessionGrpcService service,
+                AgentArtifactGrpcService artifacts, AgentExecutionGrpcService execution) throws IOException {
             ServerCredentials credentials = TlsServerCredentials.newBuilder()
                     .keyManager(identity.certificate().toFile(), identity.key().toFile())
                     .trustManager(ca.toFile())
@@ -822,6 +1025,9 @@ class ProviderMtlsIntegrationTest {
                     .addService(ServerInterceptors.intercept(service, new AgentPeerInterceptor()));
             if (artifacts != null) {
                 builder.addService(ServerInterceptors.intercept(artifacts, new AgentPeerInterceptor()));
+            }
+            if (execution != null) {
+                builder.addService(ServerInterceptors.intercept(execution, new AgentPeerInterceptor()));
             }
             server = builder.build().start();
         }
