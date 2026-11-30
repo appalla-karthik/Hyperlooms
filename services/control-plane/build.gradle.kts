@@ -93,6 +93,10 @@ tasks.register<Test>("integrationTest") {
     useJUnitPlatform {
         includeTags("integration")
     }
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
     shouldRunAfter(tasks.test)
     System.getenv("HYPERLOOMS_INTEGRATION_TEST_HEAP")?.let { maxHeapSize = it }
 }

@@ -266,6 +266,16 @@ jobs:
           HYPERLOOMS_TEST_LAN_PKI: ${{ runner.temp }}/hyperlooms-lan-test-pki
           HYPERLOOMS_TEST_PROVIDER_AGENT_CONTAINER_IMAGE: hyperlooms-agent-presence-test:local
         timeout-minutes: 5
+      - name: Preserve integration failure report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: control-plane-integration-failure
+          path: |
+            services/control-plane/build/test-results/integrationTest/*.xml
+            services/control-plane/build/reports/tests/integrationTest/
+          if-no-files-found: ignore
+          retention-days: 7
 
   secret-scan:
     name: Secret scan
