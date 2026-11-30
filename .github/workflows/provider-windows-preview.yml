@@ -184,6 +184,16 @@ jobs:
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -WindowStyle Hidden -Wait -PassThru
           if ($uninstall.ExitCode -ne 0) { throw "Uninstall failed: $($uninstall.ExitCode)" }
           if (Test-Path -LiteralPath $agent) { throw 'Agent binary remains after uninstall' }
+      - name: Preserve Windows integration failure report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-provider-integration-failure
+          path: |
+            services/control-plane/build/test-results/integrationTest/*.xml
+            services/control-plane/build/reports/tests/integrationTest/
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: hyperlooms-provider-windows-x64-private-preview-unsigned

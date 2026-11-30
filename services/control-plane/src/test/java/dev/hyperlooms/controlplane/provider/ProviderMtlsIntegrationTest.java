@@ -17,6 +17,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.URI;
+import java.net.ServerSocket;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -194,6 +199,10 @@ class ProviderMtlsIntegrationTest {
 
         try (TestServer server = new TestServer(serverCertificate, ca, sessions)) {
             Path log = temporary.resolve("real-go-agent.log");
+            int healthPort;
+            try (ServerSocket reservation = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+                healthPort = reservation.getLocalPort();
+            }
             ProcessBuilder builder = new ProcessBuilder(binary);
             builder.redirectErrorStream(true).redirectOutput(log.toFile());
             Map<String, String> environment = builder.environment();
@@ -203,7 +212,7 @@ class ProviderMtlsIntegrationTest {
             environment.put("HYPERLOOMS_AGENT_CLIENT_CERT", clientCertificate.certificate().toString());
             environment.put("HYPERLOOMS_AGENT_CLIENT_KEY", clientCertificate.key().toString());
             environment.put("HYPERLOOMS_AGENT_STATE_DIR", temporary.resolve("agent-state").toString());
-            environment.put("HYPERLOOMS_AGENT_HEALTH_ADDRESS", "127.0.0.1:0");
+            environment.put("HYPERLOOMS_AGENT_HEALTH_ADDRESS", "127.0.0.1:" + healthPort);
             environment.put("HYPERLOOMS_AGENT_EXECUTION_ENABLED", "false");
             environment.put("HYPERLOOMS_AGENT_WINDOWS_DIRECTML_EXECUTION_ENABLED", "false");
             Process process = builder.start();
@@ -243,12 +252,59 @@ class ProviderMtlsIntegrationTest {
                         .andExpect(status().isOk())
                         .andExpect(jsonPath("$.length()").value(0));
             } finally {
-                process.destroy();
-                if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                // A hard kill can leave the Windows lock/log handles open when JUnit
+                // immediately removes its private temp directory. Exercise the same
+                // graceful local stop used by the installed preview, then wait.
+                boolean stopRequested = false;
+                IOException stopFailure = null;
+                if (process.isAlive()) {
+                    try {
+                        requestLocalAgentStop(healthPort);
+                        stopRequested = true;
+                    } catch (IOException failure) {
+                        stopFailure = failure;
+                        process.destroy();
+                    }
+                }
+                if (!process.waitFor(10, TimeUnit.SECONDS)) {
                     process.destroyForcibly();
                     process.waitFor(5, TimeUnit.SECONDS);
                 }
+                assertTrue(!process.isAlive(), "Go agent did not release its test identity: "
+                        + Files.readString(log));
+                process.getInputStream().close();
+                process.getErrorStream().close();
+                process.getOutputStream().close();
+                if (stopFailure != null) {
+                    throw new AssertionError("Go agent did not accept local stop: " + Files.readString(log),
+                            stopFailure);
+                }
+                if (stopRequested) {
+                    assertEquals(0, process.exitValue(), "Go agent exited unsuccessfully after local stop: "
+                            + Files.readString(log));
+                }
             }
+        }
+    }
+
+    private static void requestLocalAgentStop(int port) throws IOException {
+        String origin = "http://127.0.0.1:" + port;
+        HttpRequest request = HttpRequest.newBuilder(URI.create(origin + "/api/agent/stop"))
+                .header("Origin", origin)
+                .header("X-Hyperlooms-Action", "stop-agent")
+                .timeout(Duration.ofSeconds(2))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        try {
+            HttpResponse<String> response = HttpClient.newHttpClient().send(request,
+                    HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 202) {
+                throw new IOException("local agent stop returned HTTP " + response.statusCode()
+                        + ": " + response.body());
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted while stopping local Go agent", interrupted);
         }
     }
 
