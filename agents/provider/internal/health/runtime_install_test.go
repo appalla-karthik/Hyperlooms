@@ -125,6 +125,34 @@ func TestManagedRuntimeSetupFailureRemainsUnqualified(t *testing.T) {
 	}
 }
 
+func TestManagedRuntimeSetupExplainsExplicitPythonOverride(t *testing.T) {
+	t.Setenv("HYPERLOOMS_DIRECTML_PYTHON", `C:\private\python.exe`)
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	server.runtimeSupported = true
+	server.provisionRuntime = func(context.Context, func(string)) (string, error) {
+		t.Fatal("managed installer started despite explicit override")
+		return "", nil
+	}
+	get := httptest.NewRequest(http.MethodGet, "http://localhost:9091/api/setup/runtime/install", nil)
+	get.RemoteAddr = "127.0.0.1:50000"
+	response := httptest.NewRecorder()
+	server.handler().ServeHTTP(response, get)
+	var state runtimeInstallState
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &state) != nil ||
+		state.State != "unavailable" || !strings.Contains(state.Detail, "HYPERLOOMS_DIRECTML_PYTHON") {
+		t.Fatalf("override not explained: %d %+v", response.Code, state)
+	}
+	post := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/setup/runtime/install", nil)
+	post.RemoteAddr = "127.0.0.1:50000"
+	post.Header.Set("Origin", "http://localhost:9091")
+	post.Header.Set("X-Hyperlooms-Setup", "runtime-install")
+	response = httptest.NewRecorder()
+	server.handler().ServeHTTP(response, post)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("installer accepted explicit override: %d", response.Code)
+	}
+}
+
 func TestManagedRuntimeWorkerStopsWithAgentContext(t *testing.T) {
 	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	server.runtimeSupported = true

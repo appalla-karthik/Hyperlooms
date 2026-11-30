@@ -263,6 +263,11 @@ let runtimeInstallState = "not_started";
 async function loadRuntimeInstallStatus() {
   try {
     const response = await fetch("/api/setup/runtime/install", { cache: "no-store" });
+    if (response.status === 404) {
+      byId("managed-runtime").hidden = true;
+      byId("runtime-install-status").hidden = true;
+      return;
+    }
     if (!response.ok) throw new Error("Managed runtime status unavailable");
     const result = await response.json();
     const previous = runtimeInstallState;
@@ -270,7 +275,10 @@ async function loadRuntimeInstallStatus() {
     const status = byId("runtime-install-status");
     status.className = `setup-check-status ${result.state === "complete" ? "passed" : result.state === "failed" ? "failed" : ""}`;
     status.textContent = result.detail;
-    byId("runtime-install-button").disabled = result.state === "running";
+    const button = byId("runtime-install-button");
+    button.disabled = result.state === "running" || result.state === "unavailable";
+    button.firstChild.textContent = result.state === "selected" || result.state === "complete"
+      ? "Verify runtime " : "Install runtime ";
     if (result.state === "complete" && previous === "running") {
       await loadPythonSelection();
       void runSetupCheck();
@@ -280,7 +288,11 @@ async function loadRuntimeInstallStatus() {
   }
 }
 byId("runtime-install-button").addEventListener("click", async () => {
-  if (!window.confirm("Install the private-preview DirectML runtime? This downloads about 230 MiB of pinned packages into your user profile and requires Python 3.11 x64. It does not enroll this PC or enable jobs.")) return;
+  const alreadySelected = runtimeInstallState === "selected" || runtimeInstallState === "complete";
+  const confirmation = alreadySelected
+    ? "Verify the selected managed DirectML runtime? This does not enroll this PC or enable jobs."
+    : "Install the private-preview DirectML runtime? This downloads about 230 MiB of pinned packages into your user profile and requires Python 3.11 x64. It does not enroll this PC or enable jobs.";
+  if (!window.confirm(confirmation)) return;
   const button = byId("runtime-install-button");
   button.disabled = true;
   set("runtime-install-status", "Starting managed runtime setup.");

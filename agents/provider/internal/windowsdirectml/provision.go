@@ -148,6 +148,30 @@ func managedRuntimeDirectory() string {
 	return "directml-py311-" + hex.EncodeToString(digest[:6])
 }
 
+// SelectedManagedRuntime reports only the app-owned, pinned runtime currently
+// selected on this PC. It does not establish that a GPU smoke test passed.
+func SelectedManagedRuntime() (string, error) {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		return "", nil
+	}
+	if _, overridden := os.LookupEnv("HYPERLOOMS_DIRECTML_PYTHON"); overridden {
+		return "", nil
+	}
+	preference, err := preferenceFile()
+	if err != nil {
+		return "", err
+	}
+	selected, err := readPythonSelection(preference)
+	if err != nil || selected == "" {
+		return "", err
+	}
+	expected := filepath.Join(filepath.Dir(preference), "runtimes", managedRuntimeDirectory(), "Scripts", "python.exe")
+	if !strings.EqualFold(filepath.Clean(selected), expected) {
+		return "", nil
+	}
+	return selected, nil
+}
+
 func verifyRuntime(ctx context.Context, python string) error {
 	if err := validatePythonPath(python); err != nil {
 		return err

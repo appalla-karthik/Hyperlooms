@@ -52,11 +52,17 @@ func NewServer(address string, logger *slog.Logger, shared ...*status.Store) *Se
 	if len(shared) != 0 && shared[0] != nil {
 		state = shared[0]
 	}
+	installState := runtimeInstallState{State: "not_started", Detail: "Managed runtime setup has not started."}
+	if path, err := windowsdirectml.SelectedManagedRuntime(); err == nil && path != "" {
+		installState = runtimeInstallState{State: "selected",
+			Detail:     "Managed runtime is selected on this PC. Run the local GPU check to verify compute.",
+			PythonPath: path}
+	}
 	return &Server{address: address, logger: logger, state: state,
 		checkSetup:       windowsdirectml.CheckSetup,
 		provisionRuntime: windowsdirectml.ProvisionRuntime,
-		provisionState:   runtimeInstallState{State: "not_started", Detail: "Managed runtime setup has not started."},
-		runtimeSupported: runtime.GOOS == "windows",
+		provisionState:   installState,
+		runtimeSupported: runtime.GOOS == "windows" && runtime.GOARCH == "amd64",
 		runContext:       context.Background(),
 		createIdentity: func(nodeID string) (enrollment.Request, error) {
 			root, err := enrollment.DefaultRoot()

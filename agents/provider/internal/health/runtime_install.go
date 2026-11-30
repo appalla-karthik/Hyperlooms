@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
@@ -16,7 +17,13 @@ type runtimeInstallState struct {
 
 func (s *Server) runtimeInstallStatus(writer http.ResponseWriter, _ *http.Request) {
 	if !s.runtimeSupported {
-		http.Error(writer, "managed runtime setup requires Windows", http.StatusNotFound)
+		http.Error(writer, "managed runtime setup requires Windows x64", http.StatusNotFound)
+		return
+	}
+	if _, overridden := os.LookupEnv("HYPERLOOMS_DIRECTML_PYTHON"); overridden {
+		writer.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(writer).Encode(runtimeInstallState{State: "unavailable",
+			Detail: "Managed install is unavailable while HYPERLOOMS_DIRECTML_PYTHON overrides the runtime."})
 		return
 	}
 	s.provisionMu.RLock()
@@ -32,7 +39,11 @@ func (s *Server) startRuntimeInstall(writer http.ResponseWriter, request *http.R
 		return
 	}
 	if !s.runtimeSupported {
-		http.Error(writer, "managed runtime setup requires Windows", http.StatusNotFound)
+		http.Error(writer, "managed runtime setup requires Windows x64", http.StatusNotFound)
+		return
+	}
+	if _, overridden := os.LookupEnv("HYPERLOOMS_DIRECTML_PYTHON"); overridden {
+		http.Error(writer, "remove HYPERLOOMS_DIRECTML_PYTHON before managed install", http.StatusConflict)
 		return
 	}
 	s.setupOpMu.Lock()

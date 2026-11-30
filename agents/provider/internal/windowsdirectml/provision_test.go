@@ -72,6 +72,34 @@ func TestManagedRuntimeRejectsHostWithoutAMDCandidateBeforeDownload(t *testing.T
 	}
 }
 
+func TestSelectedManagedRuntimeSurvivesAgentRestartWithoutClaimingGPU(t *testing.T) {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		t.Skip("Windows-only managed runtime selection")
+	}
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	preference, err := preferenceFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	python := filepath.Join(filepath.Dir(preference), "runtimes", managedRuntimeDirectory(), "Scripts", "python.exe")
+	if err := os.MkdirAll(filepath.Dir(python), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(python, []byte("test executable placeholder"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SavePythonSelection(python); err != nil {
+		t.Fatal(err)
+	}
+	if selected, err := SelectedManagedRuntime(); err != nil || selected != python {
+		t.Fatalf("managed runtime selection lost: %q %v", selected, err)
+	}
+	t.Setenv("HYPERLOOMS_DIRECTML_PYTHON", python)
+	if selected, err := SelectedManagedRuntime(); err != nil || selected != "" {
+		t.Fatalf("explicit override was reported as managed: %q %v", selected, err)
+	}
+}
+
 // Explicit CI-only download test. It skips physical GPU detection, but exercises
 // the real Windows Python, hash-locked pip install, import, and idempotent reuse.
 func TestManagedRuntimeProvisioningIntegration(t *testing.T) {

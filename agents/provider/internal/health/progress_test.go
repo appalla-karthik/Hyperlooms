@@ -22,13 +22,13 @@ func TestSetupProgressKeepsInstallationConnectionAndGPUChecksSeparate(t *testing
 		stepStates [4]string
 	}{
 		{name: "installed only", snapshot: status.Snapshot{Connection: "not_configured"}, stage: "pairing_required", stepStates: [4]string{"complete", "pending", "pending", "pending"}},
-		{name: "hardware observed is not qualified", snapshot: status.Snapshot{Connection: "not_configured", GPUs: []status.GPU{{Model: "GPU"}}}, stage: "pairing_required", stepStates: [4]string{"complete", "pending", "pending", "observed"}},
-		{name: "credentials imported not authenticated", snapshot: status.Snapshot{NodeID: "node", ControlPlane: "server:9090", Connection: "connecting"}, stage: "connecting", stepStates: [4]string{"complete", "complete", "running", "pending"}},
-		{name: "connected with zero GPUs", snapshot: status.Snapshot{NodeID: "node", ControlPlane: "server:9090", Connection: "connected"}, stage: "connected", stepStates: [4]string{"complete", "complete", "complete", "pending"}},
-		{name: "local smoke without enrollment", snapshot: status.Snapshot{Connection: "not_configured"}, report: &windowsdirectml.SetupReport{LocalGpuSmokePass: true}, stage: "pairing_required", stepStates: [4]string{"complete", "pending", "pending", "complete"}},
-		{name: "local smoke failure", snapshot: status.Snapshot{Connection: "not_configured"}, report: &windowsdirectml.SetupReport{}, stage: "pairing_required", stepStates: [4]string{"complete", "pending", "pending", "attention"}},
-		{name: "check in progress", snapshot: status.Snapshot{Connection: "not_configured"}, report: &windowsdirectml.SetupReport{LocalGpuSmokePass: true}, checking: true, stage: "pairing_required", stepStates: [4]string{"complete", "pending", "pending", "running"}},
-		{name: "connection failed", snapshot: status.Snapshot{NodeID: "node", ControlPlane: "server:9090", Connection: "disconnected"}, stage: "connection_attention", stepStates: [4]string{"complete", "complete", "attention", "pending"}},
+		{name: "hardware observed is not qualified", snapshot: status.Snapshot{Connection: "not_configured", GPUs: []status.GPU{{Model: "GPU"}}}, stage: "pairing_required", stepStates: [4]string{"complete", "observed", "pending", "pending"}},
+		{name: "credentials imported not authenticated", snapshot: status.Snapshot{NodeID: "node", ControlPlane: "server:9090", Connection: "connecting"}, stage: "connecting", stepStates: [4]string{"complete", "pending", "complete", "running"}},
+		{name: "connected with zero GPUs", snapshot: status.Snapshot{NodeID: "node", ControlPlane: "server:9090", Connection: "connected"}, stage: "connected", stepStates: [4]string{"complete", "pending", "complete", "complete"}},
+		{name: "local smoke without enrollment", snapshot: status.Snapshot{Connection: "not_configured"}, report: &windowsdirectml.SetupReport{LocalGpuSmokePass: true}, stage: "pairing_required", stepStates: [4]string{"complete", "complete", "pending", "pending"}},
+		{name: "local smoke failure", snapshot: status.Snapshot{Connection: "not_configured"}, report: &windowsdirectml.SetupReport{}, stage: "pairing_required", stepStates: [4]string{"complete", "attention", "pending", "pending"}},
+		{name: "check in progress", snapshot: status.Snapshot{Connection: "not_configured"}, report: &windowsdirectml.SetupReport{LocalGpuSmokePass: true}, checking: true, stage: "pairing_required", stepStates: [4]string{"complete", "running", "pending", "pending"}},
+		{name: "connection failed", snapshot: status.Snapshot{NodeID: "node", ControlPlane: "server:9090", Connection: "disconnected"}, stage: "connection_attention", stepStates: [4]string{"complete", "pending", "complete", "attention"}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -37,6 +37,9 @@ func TestSetupProgressKeepsInstallationConnectionAndGPUChecksSeparate(t *testing
 				t.Fatalf("unexpected progress: %+v", got)
 			}
 			for i, step := range got.Steps {
+				if step.ID != [...]string{"software", "compute", "identity", "network"}[i] {
+					t.Errorf("step %d has unexpected identity %s", i, step.ID)
+				}
 				if step.State != test.stepStates[i] {
 					t.Errorf("step %s: got %s, want %s", step.ID, step.State, test.stepStates[i])
 				}
@@ -60,7 +63,7 @@ func TestSetupProgressAPIIsLocalOnlyAndDoesNotExposeApproval(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &progress); err != nil {
 		t.Fatal(err)
 	}
-	if progress.Steps[2].State != "complete" || progress.Steps[3].State != "pending" {
+	if progress.Steps[3].State != "complete" || progress.Steps[1].State != "pending" {
 		t.Fatalf("connected node was presented as GPU checked: %+v", progress)
 	}
 	request.RemoteAddr = "192.0.2.1:50000"
