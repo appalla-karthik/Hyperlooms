@@ -297,10 +297,17 @@ class ProviderMtlsIntegrationTest {
         try (TestServer server = new TestServer(serverCertificate, ca, sessions)) {
             String containerName = "hyperlooms-presence-" + nodeId.toString().substring(0, 8);
             Path log = temporary.resolve("bridge-agent.log");
+            // JUnit's temporary directory and the client key are private to the runner user.
+            // Docker root may be user-namespace remapped, so run the isolated agent as that
+            // same numeric identity instead of weakening the certificate permissions.
+            String hostUid = boundedCommand("id", "-u").trim();
+            String hostGid = boundedCommand("id", "-g").trim();
             List<String> command = new ArrayList<>(List.of("docker", "run", "--rm", "--name", containerName,
-                    "--network", "bridge", "--read-only", "--cap-drop=ALL",
+                    "--network", "bridge", "--user", hostUid + ":" + hostGid,
+                    "--read-only", "--cap-drop=ALL",
                     "--security-opt=no-new-privileges", "--pids-limit=64", "--memory=256m",
-                    "--memory-swap=256m", "--tmpfs", "/state:rw,noexec,nosuid,size=8m,mode=0700",
+                    "--memory-swap=256m", "--tmpfs", "/state:rw,noexec,nosuid,size=8m,mode=0700,uid="
+                            + hostUid + ",gid=" + hostGid,
                     "--mount", "type=bind,src=" + temporary.toAbsolutePath() + ",dst=/secrets,readonly",
                     "--env", "HYPERLOOMS_AGENT_GRPC_ADDRESS=" + gateway + ":" + server.port(),
                     "--env", "HYPERLOOMS_AGENT_NODE_ID=" + nodeId,
