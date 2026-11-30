@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,18 +20,26 @@ import (
 const shutdownTimeout = 5 * time.Second
 
 type Server struct {
-	address         string
-	logger          *slog.Logger
-	ready           atomic.Bool
-	state           *status.Store
-	setupBusy       atomic.Bool
-	setupMu         sync.RWMutex
-	setupResult     *windowsdirectml.SetupReport
-	setupGeneration uint64
-	checkSetup      func(context.Context) windowsdirectml.SetupReport
-	createIdentity  func(string) (enrollment.Request, error)
-	importSigned    func(enrollment.Activation) (config.ConnectionFile, error)
-	onActivated     func()
+	address          string
+	logger           *slog.Logger
+	ready            atomic.Bool
+	state            *status.Store
+	setupBusy        atomic.Bool
+	setupOpMu        sync.Mutex
+	setupMu          sync.RWMutex
+	setupResult      *windowsdirectml.SetupReport
+	setupGeneration  uint64
+	checkSetup       func(context.Context) windowsdirectml.SetupReport
+	provisionBusy    atomic.Bool
+	provisionMu      sync.RWMutex
+	provisionWorkers sync.WaitGroup
+	provisionState   runtimeInstallState
+	provisionRuntime func(context.Context, func(string)) (string, error)
+	runtimeSupported bool
+	runContext       context.Context
+	createIdentity   func(string) (enrollment.Request, error)
+	importSigned     func(enrollment.Activation) (config.ConnectionFile, error)
+	onActivated      func()
 }
 
 type response struct {
@@ -44,7 +53,11 @@ func NewServer(address string, logger *slog.Logger, shared ...*status.Store) *Se
 		state = shared[0]
 	}
 	return &Server{address: address, logger: logger, state: state,
-		checkSetup: windowsdirectml.CheckSetup,
+		checkSetup:       windowsdirectml.CheckSetup,
+		provisionRuntime: windowsdirectml.ProvisionRuntime,
+		provisionState:   runtimeInstallState{State: "not_started", Detail: "Managed runtime setup has not started."},
+		runtimeSupported: runtime.GOOS == "windows",
+		runContext:       context.Background(),
 		createIdentity: func(nodeID string) (enrollment.Request, error) {
 			root, err := enrollment.DefaultRoot()
 			if err != nil {
@@ -71,6 +84,14 @@ func (s *Server) SetReady(ready bool) {
 }
 
 func (s *Server) Run(ctx context.Context) error {
+	runCtx, cancelRuntime := context.WithCancel(ctx)
+	defer func() {
+		cancelRuntime()
+		s.provisionWorkers.Wait()
+	}()
+	s.provisionMu.Lock()
+	s.runContext = runCtx
+	s.provisionMu.Unlock()
 	httpServer := &http.Server{
 		Addr:              s.address,
 		Handler:           s.handler(),

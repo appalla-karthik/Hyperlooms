@@ -38,7 +38,7 @@ $env:HYPERLOOMS_DIRECTML_PYTHON = (Resolve-Path .\.venv-directml\Scripts\python.
 
 `preflight` exits 1 by design: its AMD adapter inventory is diagnostic, not approval. The smoke must report `backend: directml`, `verifiedValues: 256`, and the **RX 6500M** adapter rather than integrated Radeon. The recipe result must say `device: directml` and contain finite weights, bias, and loss. Keep the sanitized output and exact `sha256:` digest; do not share private keys, certificates' private-key material, invite tokens, or OIDC access tokens. If either GPU command fails, **stop here** and investigate it before enabling any remote gate. A tiny workload does not mean a tiny PyTorch/DirectML package download; check laptop disk space first.
 
-For the installed Windows preview, the local provider console also accepts the absolute `.venv-directml\Scripts\python.exe` path under **Compatibility**. It stores that choice per-user and uses it for local GPU checks and the fixed test runner without requiring a permanent PowerShell environment variable. The installer still does not download PyTorch/DirectML, qualify the GPU for other users, or opt into remote jobs.
+For the installed Windows preview, the local provider console can opt into a hash-locked DirectML dependency download **after** a Python 3.11 x64 installation and a discrete AMD candidate are found. It can also accept the absolute `.venv-directml\Scripts\python.exe` path under **Compatibility**. The choice stays per-user and is used for local GPU checks and the fixed test runner without requiring a permanent PowerShell environment variable. Neither path qualifies the GPU for other users or opts into remote jobs; the real RX 6500M smoke remains mandatory.
 
 ## 2. Control plane and identity
 

@@ -67,14 +67,19 @@
           <div class="setup-content">
             <div>
               <h2 id="setup-title">Windows AMD compatibility<span class="heading-period">.</span></h2>
-              <p>When the Windows agent starts, this console attempts a small PyTorch/DirectML calculation once and keeps the result visible on reload. Rerun it here after changing drivers or installing the separate Python runtime. A pass confirms local GPU compute; it does not enroll the machine or enable jobs.</p>
+              <p>On first launch, this console checks the Windows GPU and attempts a small PyTorch/DirectML calculation. If the runtime is missing, install it below, then rerun the GPU check. A pass confirms local GPU compute; it does not enroll the machine or enable jobs.</p>
             </div>
             <button id="setup-check-button" class="setup-check-button" type="button">Run GPU check <span aria-hidden="true">&#8599;</span></button>
           </div>
+          <div id="managed-runtime" class="managed-runtime">
+            <div><strong>Install the DirectML runtime on this PC</strong><p>Optional private-preview setup. Uses an existing Python 3.11 x64 installation to create an isolated Hyperlooms environment. Downloads about 230 MiB of pinned, SHA-256-checked PyTorch wheels and requires at least 2 GiB free. No GPU is shared or enrolled.</p></div>
+            <button id="runtime-install-button" class="setup-check-button" type="button">Install runtime <span aria-hidden="true">&#8599;</span></button>
+          </div>
+          <div id="runtime-install-status" class="setup-check-status" role="status">Managed runtime setup has not started.</div>
           <form id="python-form" class="identity-form">
             <label for="python-path">PyTorch/DirectML Python executable</label>
             <div class="identity-row"><input id="python-path" name="pythonPath" type="text" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="C:\Users\you\...\.venv-directml\Scripts\python.exe"><button id="python-save-button" class="setup-check-button" type="submit">Use this Python <span aria-hidden="true">&#8599;</span></button></div>
-            <p class="panel-note">Select the existing python.exe where torch and torch-directml are installed. Hyperlooms does not download or install them in this preview. The path stays on this PC; saving it does not enable jobs.</p>
+            <p class="panel-note">Advanced option: select an existing python.exe with torch and torch-directml instead of using the managed installer. The path stays on this PC; saving it does not enable jobs.</p>
           </form>
           <div id="python-status" class="setup-check-status" role="status">Checking selected runtime.</div>
           <div id="setup-check-status" class="setup-check-status" role="status">Not run on this session.</div>

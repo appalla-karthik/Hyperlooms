@@ -243,6 +243,8 @@ async function loadPythonSelection() {
     if (response.status === 404) {
       byId("python-form").hidden = true;
       byId("python-status").hidden = true;
+      byId("managed-runtime").hidden = true;
+      byId("runtime-install-status").hidden = true;
       return false;
     }
     if (!response.ok) throw new Error("Runtime selection unavailable");
@@ -257,6 +259,46 @@ async function loadPythonSelection() {
     return false;
   }
 }
+let runtimeInstallState = "not_started";
+async function loadRuntimeInstallStatus() {
+  try {
+    const response = await fetch("/api/setup/runtime/install", { cache: "no-store" });
+    if (!response.ok) throw new Error("Managed runtime status unavailable");
+    const result = await response.json();
+    const previous = runtimeInstallState;
+    runtimeInstallState = result.state;
+    const status = byId("runtime-install-status");
+    status.className = `setup-check-status ${result.state === "complete" ? "passed" : result.state === "failed" ? "failed" : ""}`;
+    status.textContent = result.detail;
+    byId("runtime-install-button").disabled = result.state === "running";
+    if (result.state === "complete" && previous === "running") {
+      await loadPythonSelection();
+      void runSetupCheck();
+    }
+  } catch {
+    set("runtime-install-status", "Could not read managed runtime status. Check the local agent log.");
+  }
+}
+byId("runtime-install-button").addEventListener("click", async () => {
+  if (!window.confirm("Install the private-preview DirectML runtime? This downloads about 230 MiB of pinned packages into your user profile and requires Python 3.11 x64. It does not enroll this PC or enable jobs.")) return;
+  const button = byId("runtime-install-button");
+  button.disabled = true;
+  set("runtime-install-status", "Starting managed runtime setup.");
+  try {
+    const response = await fetch("/api/setup/runtime/install", {
+      method: "POST",
+      headers: { "X-Hyperlooms-Setup": "runtime-install" },
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Runtime setup could not start (${response.status}). Check whether another setup action is running.`);
+    runtimeInstallState = "running";
+    await loadRuntimeInstallStatus();
+  } catch (error) {
+    byId("runtime-install-status").className = "setup-check-status failed";
+    set("runtime-install-status", error instanceof Error ? error.message : "Runtime setup could not start.");
+    button.disabled = false;
+  }
+});
 byId("python-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = byId("python-save-button");
@@ -405,8 +447,10 @@ updateActiveLink();
 refresh();
 void (async () => {
   const windowsSetup = await loadPythonSelection();
+  if (windowsSetup) await loadRuntimeInstallStatus();
   const state = await loadSetupCheck();
   if (windowsSetup && state === "not_run") void runSetupCheck();
 })();
 setInterval(refresh, 3000);
 setInterval(() => { if (setupState === "running") void loadSetupCheck(); }, 3000);
+setInterval(() => { if (runtimeInstallState === "running") void loadRuntimeInstallStatus(); }, 3000);

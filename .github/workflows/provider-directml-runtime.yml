@@ -1,0 +1,45 @@
+name: Windows DirectML runtime preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/provider-directml-runtime.yml
+      - agents/provider/internal/windowsdirectml/provision*.go
+      - agents/provider/internal/windowsdirectml/requirements-windows-py311.lock
+      - agents/provider/internal/health/runtime_install*.go
+      - agents/provider/cmd/hyperlooms-agent/main.go
+
+permissions:
+  contents: read
+
+jobs:
+  managed-runtime:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agents/provider/go.mod
+          cache-dependency-path: agents/provider/go.sum
+      - name: Compile and test private runtime installer
+        shell: pwsh
+        working-directory: agents/provider
+        run: |
+          go test ./internal/windowsdirectml ./internal/health
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -trimpath -o "$env:RUNNER_TEMP\hyperlooms-agent.exe" ./cmd/hyperlooms-agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Provision pinned runtime without a GPU
+        shell: pwsh
+        working-directory: agents/provider
+        env:
+          HYPERLOOMS_TEST_DIRECTML_RUNTIME: '1'
+        run: |
+          go test ./internal/windowsdirectml -run '^TestManagedRuntimeProvisioningIntegration$' -count=1 -v -timeout 25m
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Windows runtime provisioning failed' }

@@ -1,0 +1,81 @@
+package health
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
+)
+
+type runtimeInstallState struct {
+	State      string `json:"state"`
+	Detail     string `json:"detail"`
+	PythonPath string `json:"pythonPath,omitempty"`
+}
+
+func (s *Server) runtimeInstallStatus(writer http.ResponseWriter, _ *http.Request) {
+	if !s.runtimeSupported {
+		http.Error(writer, "managed runtime setup requires Windows", http.StatusNotFound)
+		return
+	}
+	s.provisionMu.RLock()
+	state := s.provisionState
+	s.provisionMu.RUnlock()
+	writer.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(writer).Encode(state)
+}
+
+func (s *Server) startRuntimeInstall(writer http.ResponseWriter, request *http.Request) {
+	if !sameOrigin(request) || request.Header.Get("X-Hyperlooms-Setup") != "runtime-install" {
+		http.Error(writer, "same-origin setup action required", http.StatusForbidden)
+		return
+	}
+	if !s.runtimeSupported {
+		http.Error(writer, "managed runtime setup requires Windows", http.StatusNotFound)
+		return
+	}
+	s.setupOpMu.Lock()
+	if s.setupBusy.Load() || !s.provisionBusy.CompareAndSwap(false, true) {
+		s.setupOpMu.Unlock()
+		http.Error(writer, "another setup action is running", http.StatusConflict)
+		return
+	}
+	s.provisionMu.Lock()
+	s.provisionState = runtimeInstallState{State: "running", Detail: "Preparing managed DirectML runtime."}
+	runContext := s.runContext
+	s.provisionMu.Unlock()
+	s.setupMu.Lock()
+	s.setupResult = nil
+	s.setupGeneration++ // A check started before provisioning cannot publish a stale result.
+	s.setupMu.Unlock()
+	s.setupOpMu.Unlock()
+	s.provisionWorkers.Add(1)
+	go func() {
+		defer s.provisionWorkers.Done()
+		s.installRuntime(runContext)
+	}()
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(writer).Encode(runtimeInstallState{State: "running",
+		Detail: "Preparing managed DirectML runtime."})
+}
+
+func (s *Server) installRuntime(parent context.Context) {
+	ctx, cancel := context.WithTimeout(parent, windowsdirectml.ProvisionTimeout)
+	defer cancel()
+	path, err := s.provisionRuntime(ctx, func(detail string) {
+		s.provisionMu.Lock()
+		s.provisionState.Detail = detail
+		s.provisionMu.Unlock()
+	})
+	s.provisionMu.Lock()
+	if err != nil {
+		s.provisionState = runtimeInstallState{State: "failed", Detail: err.Error()}
+	} else {
+		s.provisionState = runtimeInstallState{State: "complete",
+			Detail: "Managed runtime installed. Run the local GPU check.", PythonPath: path}
+	}
+	s.provisionMu.Unlock()
+	s.provisionBusy.Store(false)
+}

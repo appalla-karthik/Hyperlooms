@@ -29,6 +29,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/setup/check", s.localOnly(s.setupCheck))
 	mux.HandleFunc("GET /api/setup/runtime", s.localOnly(s.runtimeSelection))
 	mux.HandleFunc("POST /api/setup/runtime", s.localOnly(s.saveRuntimeSelection))
+	mux.HandleFunc("GET /api/setup/runtime/install", s.localOnly(s.runtimeInstallStatus))
+	mux.HandleFunc("POST /api/setup/runtime/install", s.localOnly(s.startRuntimeInstall))
 	mux.HandleFunc("POST /api/setup/identity", s.localOnly(s.identityRequest))
 	mux.HandleFunc("POST /api/setup/activate", s.localOnly(s.activateConnection))
 	return mux
@@ -57,6 +59,12 @@ func (s *Server) saveRuntimeSelection(writer http.ResponseWriter, request *http.
 	}
 	if runtime.GOOS != "windows" {
 		http.Error(writer, "DirectML setup requires Windows", http.StatusNotFound)
+		return
+	}
+	s.setupOpMu.Lock()
+	defer s.setupOpMu.Unlock()
+	if s.provisionBusy.Load() {
+		http.Error(writer, "managed runtime setup is running", http.StatusConflict)
 		return
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, 2048)
@@ -140,10 +148,13 @@ func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, "same-origin setup request required", http.StatusForbidden)
 		return
 	}
-	if !s.setupBusy.CompareAndSwap(false, true) {
+	s.setupOpMu.Lock()
+	if s.provisionBusy.Load() || !s.setupBusy.CompareAndSwap(false, true) {
+		s.setupOpMu.Unlock()
 		http.Error(writer, "compatibility check already running", http.StatusConflict)
 		return
 	}
+	s.setupOpMu.Unlock()
 	defer s.setupBusy.Store(false)
 	s.setupMu.RLock()
 	generation := s.setupGeneration

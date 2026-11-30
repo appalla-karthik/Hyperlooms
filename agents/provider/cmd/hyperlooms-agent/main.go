@@ -90,6 +90,19 @@ func run() int {
 		}
 		return 0
 	}
+	if len(os.Args) == 2 && os.Args[1] == "directml-provision" {
+		ctx, cancel := context.WithTimeout(context.Background(), windowsdirectml.ProvisionTimeout)
+		defer cancel()
+		path, err := windowsdirectml.ProvisionRuntime(ctx, func(stage string) {
+			fmt.Fprintln(os.Stderr, stage)
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "DirectML runtime setup failed: %v\n", err)
+			return 1
+		}
+		fmt.Printf("Managed DirectML Python: %s\n", path)
+		return 0
+	}
 	if len(os.Args) == 2 && os.Args[1] == "directml-recipe" {
 		fmt.Printf("repository=%s\ndigest=%s\n", windowsdirectml.BuiltinRepository,
 			windowsdirectml.BuiltinDigest())
@@ -119,7 +132,7 @@ func run() int {
 		return 0
 	}
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "directml-") {
-		fmt.Fprintln(os.Stderr, "usage: hyperlooms-agent directml-setup-check | directml-smoke | directml-recipe | directml-run <local-request.json>")
+		fmt.Fprintln(os.Stderr, "usage: hyperlooms-agent directml-provision | directml-setup-check | directml-smoke | directml-recipe | directml-run <local-request.json>")
 		return 2
 	}
 
