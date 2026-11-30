@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
@@ -85,6 +86,88 @@ func TestConsoleAssetsAreEmbedded(t *testing.T) {
 		if response.Code != http.StatusOK || response.Body.Len() == 0 {
 			t.Fatalf("asset %s was unavailable: %d", path, response.Code)
 		}
+	}
+}
+
+func TestLocalAgentStopRequiresOriginAndExplicitAction(t *testing.T) {
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	stopped := make(chan struct{}, 2)
+	server.OnShutdown(func() { stopped <- struct{}{} })
+	request := func(peer, origin, action, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/agent/stop", strings.NewReader(body))
+		req.RemoteAddr = peer
+		req.Header.Set("Origin", origin)
+		req.Header.Set("X-Hyperlooms-Action", action)
+		response := httptest.NewRecorder()
+		server.handler().ServeHTTP(response, req)
+		return response
+	}
+	for _, response := range []*httptest.ResponseRecorder{
+		request("192.0.2.1:55000", "http://localhost:9091", "stop-agent", ""),
+		request("127.0.0.1:55000", "http://other.example", "stop-agent", ""),
+		request("127.0.0.1:55000", "http://localhost:9091", "", ""),
+	} {
+		if response.Code != http.StatusForbidden {
+			t.Fatalf("unsafe stop request returned %d", response.Code)
+		}
+	}
+	if response := request("127.0.0.1:55000", "http://localhost:9091", "stop-agent", "payload"); response.Code != http.StatusBadRequest {
+		t.Fatalf("stop request body returned %d", response.Code)
+	}
+	if len(stopped) != 0 {
+		t.Fatal("unauthorized stop request invoked shutdown")
+	}
+	for range 2 {
+		response := request("127.0.0.1:55000", "http://localhost:9091", "stop-agent", "")
+		if response.Code != http.StatusAccepted || !strings.Contains(response.Body.String(), `"stopping"`) {
+			t.Fatalf("local stop request returned %d %s", response.Code, response.Body.String())
+		}
+	}
+	select {
+	case <-stopped:
+	case <-time.After(time.Second):
+		t.Fatal("authorized stop did not invoke shutdown")
+	}
+	if len(stopped) != 0 {
+		t.Fatal("duplicate stop invoked shutdown twice")
+	}
+}
+
+func TestAgentShutdownCancelsInFlightCompatibilityCheck(t *testing.T) {
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	runContext, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server.runContext = runContext
+	started := make(chan struct{})
+	server.checkSetup = func(ctx context.Context) windowsdirectml.SetupReport {
+		close(started)
+		<-ctx.Done()
+		return windowsdirectml.SetupReport{LocalGpuSmokePass: true}
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:9091/api/setup/check", nil)
+	req.RemoteAddr = "127.0.0.1:55000"
+	req.Header.Set("Origin", "http://localhost:9091")
+	finished := make(chan struct{})
+	go func() {
+		server.handler().ServeHTTP(httptest.NewRecorder(), req)
+		close(finished)
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("compatibility check did not start")
+	}
+	cancel()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Fatal("compatibility check did not stop with agent context")
+	}
+	server.setupMu.RLock()
+	result := server.setupResult
+	server.setupMu.RUnlock()
+	if result != nil || server.setupBusy.Load() {
+		t.Fatal("canceled compatibility check published a result or stayed busy")
 	}
 }
 

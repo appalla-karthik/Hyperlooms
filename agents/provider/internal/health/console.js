@@ -118,6 +118,7 @@ function experimentalText(data) {
 }
 
 let refreshing = false;
+let stopping = false;
 async function loadSetupProgress() {
   try {
     const response = await fetch("/api/setup/progress", { cache: "no-store" });
@@ -136,7 +137,7 @@ async function loadSetupProgress() {
   }
 }
 async function refresh() {
-  if (refreshing) return;
+  if (refreshing || stopping) return;
   refreshing = true;
   byId("refresh-button").disabled = true;
   try {
@@ -156,6 +157,27 @@ async function refresh() {
 }
 
 byId("refresh-button").addEventListener("click", refresh);
+byId("stop-button").addEventListener("click", async () => {
+  if (stopping || !window.confirm("Stop the provider agent on this PC? Any running job will be canceled. Restart it from the Hyperlooms Provider shortcut.")) return;
+  const button = byId("stop-button");
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/agent/stop", {
+      method: "POST",
+      headers: { "X-Hyperlooms-Action": "stop-agent" },
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`Agent stop was rejected (${response.status}). Check the local log.`);
+    stopping = true;
+    byId("refresh-button").disabled = true;
+    set("connection-label", "Stopping on this PC");
+    set("last-updated", "Restart from the Hyperlooms Provider shortcut");
+    set("next-message", "The local agent is stopping. Any running lease must expire or reconcile on the control plane. Open Hyperlooms Provider again to restart it.");
+  } catch (error) {
+    button.disabled = false;
+    set("last-updated", error instanceof Error ? error.message : "Could not stop the agent.");
+  }
+});
 function renderSetupReport(report) {
   const status = byId("setup-check-status");
   const details = byId("setup-check-details");

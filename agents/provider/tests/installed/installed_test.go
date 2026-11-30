@@ -104,9 +104,12 @@ func TestInstalledAgentMtlsHelloAndHeartbeat(t *testing.T) {
 	if err := command.Start(); err != nil {
 		t.Fatalf("start installed agent: %v", err)
 	}
+	waited := false
 	defer func() {
-		cancel()
-		_ = command.Wait()
+		if !waited {
+			cancel()
+			_ = command.Wait()
+		}
 	}()
 	select {
 	case err := <-verified:
@@ -117,6 +120,7 @@ func TestInstalledAgentMtlsHelloAndHeartbeat(t *testing.T) {
 		t.Fatalf("installed agent did not complete mTLS exchange: %v; agent output: %s", ctx.Err(), output.String())
 	}
 	client := &http.Client{Timeout: time.Second}
+	connected := false
 	for ctx.Err() == nil {
 		response, err := client.Get("http://" + healthAddress + "/api/status")
 		if err == nil {
@@ -127,12 +131,34 @@ func TestInstalledAgentMtlsHelloAndHeartbeat(t *testing.T) {
 				snapshot.Connection == "connected" && snapshot.Ready &&
 				snapshot.LastHeartbeat != nil && snapshot.NodeID == smokeNodeID &&
 				len(snapshot.GPUs) == 0 {
-				return
+				connected = true
+				break
 			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("installed agent did not report authenticated heartbeat locally: %v; agent output: %s", ctx.Err(), output.String())
+	if !connected {
+		t.Fatalf("installed agent did not report authenticated heartbeat locally: %v; agent output: %s", ctx.Err(), output.String())
+	}
+	stopRequest, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		"http://"+healthAddress+"/api/agent/stop", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopRequest.Header.Set("Origin", "http://"+healthAddress)
+	stopRequest.Header.Set("X-Hyperlooms-Action", "stop-agent")
+	stopResponse, err := client.Do(stopRequest)
+	if err != nil {
+		t.Fatalf("stop installed agent: %v; agent output: %s", err, output.String())
+	}
+	stopResponse.Body.Close()
+	if stopResponse.StatusCode != http.StatusAccepted {
+		t.Fatalf("installed agent rejected stop: %d; agent output: %s", stopResponse.StatusCode, output.String())
+	}
+	waited = true
+	if err := command.Wait(); err != nil {
+		t.Fatalf("installed agent did not exit cleanly after stop: %v; agent output: %s", err, output.String())
+	}
 }
 
 type lockedBuffer struct {

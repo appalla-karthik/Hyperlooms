@@ -1,6 +1,7 @@
 package health
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"io"
@@ -24,6 +25,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /console.css", s.localOnly(s.consoleCSS))
 	mux.HandleFunc("GET /console.js", s.localOnly(s.consoleJS))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
+	mux.HandleFunc("POST /api/agent/stop", s.localOnly(s.stopAgent))
 	mux.HandleFunc("GET /api/setup/progress", s.localOnly(s.setupProgress))
 	mux.HandleFunc("GET /api/setup/check", s.localOnly(s.setupCheckState))
 	mux.HandleFunc("POST /api/setup/check", s.localOnly(s.setupCheck))
@@ -135,6 +137,27 @@ func (s *Server) status(writer http.ResponseWriter, _ *http.Request) {
 	_ = json.NewEncoder(writer).Encode(s.state.Get())
 }
 
+func (s *Server) stopAgent(writer http.ResponseWriter, request *http.Request) {
+	if !sameOrigin(request) || request.Header.Get("X-Hyperlooms-Action") != "stop-agent" {
+		http.Error(writer, "same-origin agent action required", http.StatusForbidden)
+		return
+	}
+	if request.ContentLength != 0 {
+		http.Error(writer, "stop request must not contain a body", http.StatusBadRequest)
+		return
+	}
+	if s.onShutdown == nil {
+		http.Error(writer, "agent shutdown is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if s.shutdownRequested.CompareAndSwap(false, true) {
+		go s.onShutdown()
+	}
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(http.StatusAccepted)
+	_, _ = writer.Write([]byte(`{"state":"stopping"}`))
+}
+
 func (s *Server) setupProgress(writer http.ResponseWriter, _ *http.Request) {
 	s.setupMu.RLock()
 	report := s.setupResult
@@ -159,8 +182,14 @@ func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
 	s.setupMu.RLock()
 	generation := s.setupGeneration
 	s.setupMu.RUnlock()
-	report := s.checkSetup(request.Context())
-	if request.Context().Err() == nil {
+	s.provisionMu.RLock()
+	runContext := s.runContext
+	s.provisionMu.RUnlock()
+	checkContext, cancel := context.WithCancel(request.Context())
+	stopForward := context.AfterFunc(runContext, cancel)
+	defer func() { stopForward(); cancel() }()
+	report := s.checkSetup(checkContext)
+	if checkContext.Err() == nil {
 		s.setupMu.Lock()
 		if s.setupGeneration == generation {
 			s.setupResult = &report

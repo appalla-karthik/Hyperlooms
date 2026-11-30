@@ -20,26 +20,28 @@ import (
 const shutdownTimeout = 5 * time.Second
 
 type Server struct {
-	address          string
-	logger           *slog.Logger
-	ready            atomic.Bool
-	state            *status.Store
-	setupBusy        atomic.Bool
-	setupOpMu        sync.Mutex
-	setupMu          sync.RWMutex
-	setupResult      *windowsdirectml.SetupReport
-	setupGeneration  uint64
-	checkSetup       func(context.Context) windowsdirectml.SetupReport
-	provisionBusy    atomic.Bool
-	provisionMu      sync.RWMutex
-	provisionWorkers sync.WaitGroup
-	provisionState   runtimeInstallState
-	provisionRuntime func(context.Context, func(string)) (string, error)
-	runtimeSupported bool
-	runContext       context.Context
-	createIdentity   func(string) (enrollment.Request, error)
-	importSigned     func(enrollment.Activation) (config.ConnectionFile, error)
-	onActivated      func()
+	address           string
+	logger            *slog.Logger
+	ready             atomic.Bool
+	state             *status.Store
+	setupBusy         atomic.Bool
+	setupOpMu         sync.Mutex
+	setupMu           sync.RWMutex
+	setupResult       *windowsdirectml.SetupReport
+	setupGeneration   uint64
+	checkSetup        func(context.Context) windowsdirectml.SetupReport
+	provisionBusy     atomic.Bool
+	provisionMu       sync.RWMutex
+	provisionWorkers  sync.WaitGroup
+	provisionState    runtimeInstallState
+	provisionRuntime  func(context.Context, func(string)) (string, error)
+	runtimeSupported  bool
+	runContext        context.Context
+	createIdentity    func(string) (enrollment.Request, error)
+	importSigned      func(enrollment.Activation) (config.ConnectionFile, error)
+	onActivated       func()
+	onShutdown        func()
+	shutdownRequested atomic.Bool
 }
 
 type response struct {
@@ -84,6 +86,10 @@ func (s *Server) OnConnectionActivated(callback func()) {
 	s.onActivated = callback
 }
 
+func (s *Server) OnShutdown(callback func()) {
+	s.onShutdown = callback
+}
+
 func (s *Server) SetReady(ready bool) {
 	s.ready.Store(ready)
 	s.state.SetReady(ready)
@@ -115,6 +121,7 @@ func (s *Server) Run(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
+		cancelRuntime()
 		shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()
 		if err := httpServer.Shutdown(shutdownContext); err != nil {

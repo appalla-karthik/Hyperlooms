@@ -190,12 +190,16 @@ func runProvisionCommand(ctx context.Context, label, binary string, args ...stri
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	command := exec.CommandContext(ctx, binary, args...)
+	if err := armProcessLifetime(); err != nil {
+		return fmt.Errorf("Windows process lifetime guard unavailable: %w", err)
+	}
+	command := exec.Command(binary, args...)
+	command.WaitDelay = 3 * time.Second
 	hideProvisionWindow(command)
 	command.Env = sanitizedRuntimeEnv(os.Environ())
 	command.Stdout = nil
 	command.Stderr = nil
-	if err := command.Run(); err != nil {
+	if err := runGuardedCommand(ctx, command); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

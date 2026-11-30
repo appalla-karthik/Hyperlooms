@@ -166,6 +166,7 @@ func run() int {
 
 	state := status.New(cfg.AgentID, version, cfg.NodeID, cfg.GrpcAddress)
 	server := health.NewServer(cfg.HealthAddress, logger, state)
+	server.OnShutdown(stop)
 	server.SetReady(cfg.GrpcAddress == "")
 	var workers sync.WaitGroup
 	workers.Add(1)
