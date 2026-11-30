@@ -77,6 +77,16 @@ docs/                        Product, architecture, security, and ADRs
 
 ## Phase 0 quick start
 
+For the current Windows operator/requester preview, the [local workspace launcher](docs/development/local-workspace.md) supervises the identity provider, control plane, and browser console from one PowerShell command:
+
+```powershell
+.\scripts\start-local-workspace.ps1
+```
+
+It keeps the database, object storage, identity, REST API, and web UI on loopback. Optional certificate paths enable a trusted-LAN mTLS **presence** listener, not GPU execution. An actual provider laptop and approved job still require the separate controlled rehearsal.
+
+The component-level Phase 0 commands below remain useful for development and debugging.
+
 Prerequisites:
 
 - Java 17+

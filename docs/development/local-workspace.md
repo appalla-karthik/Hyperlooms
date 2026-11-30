@@ -1,0 +1,43 @@
+# Local operator workspace (Windows private preview)
+
+This is the operator/requester PC's supervised **local preview**, not a public deployment or a production installer. It starts the browser console, the Spring control plane, and local PostgreSQL, S3-compatible storage, and OIDC identity. Database, object-storage, identity, REST, and web ports bind to loopback. A provider PC on the trusted LAN uses the separate mTLS gRPC listener only when the operator supplies certificates. The provider's own installed console remains on that PC's loopback address.
+
+## Start
+
+Install Java 17+, Node.js 22+, Docker Desktop/Compose, and the repository's web dependencies (`pnpm install --frozen-lockfile` from the repository root). The launcher uses existing JAR and Next.js production builds; if either is missing it builds that component. Pass `-Build` after changing application source. Set local infrastructure credentials in a private `.env` only if you need to override the development defaults. Never commit `.env` or use this Keycloak `start-dev` realm on a public network.
+
+From the repository root in PowerShell:
+
+```powershell
+.\scripts\start-local-workspace.ps1
+```
+
+The script validates Compose settings, keeps infrastructure ports on `127.0.0.1`, starts services, waits for the identity issuer and application health endpoints, and opens `http://localhost:3000/console`. It prints the log directory if a service fails. Leave its PowerShell window open; **Ctrl+C** stops the Java and web processes it launched. Docker infrastructure remains running for reuse. The web session key is random per launch, so previous local browser sessions must sign in again after a restart. Create a temporary requester account in the local Keycloak admin console as described in the [identity guide](../../infrastructure/identity/README.md); self-registration is off.
+
+For a source rebuild without opening a browser:
+
+```powershell
+.\scripts\start-local-workspace.ps1 -Build -NoBrowser
+```
+
+This default workspace enables authenticated requester and owner-scoped provider-status APIs, but **does not enable GPU scheduling, command staging, input transfer, or execution**. A submitted job cannot run until a recipe, qualified provider, certificate identity, and every test gate are deliberately configured. It never changes the Windows firewall.
+
+## Optional LAN presence
+
+For a trusted two-PC presence rehearsal, use the operator-only [LAN test-PKI handoff](lan-test-pki.md) to create a server certificate whose SAN matches the operator PC's private IP or LAN name, its private key, and a client CA. Keep those files on the operator PC. Then start:
+
+```powershell
+.\scripts\start-local-workspace.ps1 `
+  -GrpcServerCertificate 'C:\private\hyperlooms\server.pem' `
+  -GrpcServerPrivateKey 'C:\private\hyperlooms\server.key' `
+  -GrpcClientCa 'C:\private\hyperlooms\ca.pem'
+```
+
+All three paths must be absolute existing files. The launcher then enables **only** the mTLS gRPC listener on port 9090; it does not open a firewall rule or enable compute sharing. Restrict any manually configured firewall rule to the trusted LAN and verify the provider uses the exact address named by the server certificate. The laptop must have its own bound device certificate; the owner dashboard shows Online only after authenticated hello/heartbeat, never merely because this listener started. For a controlled Windows AMD job, follow the [separate remote-job rehearsal](windows-directml-remote-test.md), which requires operator review and explicit execution gates. No RX 6500M remote GPU result has been witnessed yet.
+
+## Boundaries and recovery
+
+- `http://localhost:3000/console` is the requester/owner browser UI. `http://127.0.0.1:8080/actuator/health` is the control-plane health probe. `http://localhost:8180` is development identity only.
+- If a startup step fails, inspect `tmp/local-workspace/control-plane.err.log` or `web.err.log` without sharing credentials or private-key material. The script stops only the Java and web processes it owns; it does not stop a pre-existing service on an occupied port.
+- Docker Compose volumes persist across restarts. Changing the PostgreSQL or S3 password in `.env` does not rewrite credentials already initialized inside an existing volume; diagnose that mismatch deliberately rather than deleting volumes.
+- This launcher is a developer/operator convenience, not a signed service manager, automatic certificate issuer, installer, or proof of a remote GPU workload. Never enable its development credentials or insecure-local HTTP flags on a public interface.

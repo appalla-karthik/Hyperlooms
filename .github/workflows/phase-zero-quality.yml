@@ -146,6 +146,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose -f infrastructure/compose/compose.yaml config --quiet
+      - name: Keep local infrastructure ports on loopback
+        run: |
+          docker compose -f infrastructure/compose/compose.yaml --profile identity config --format json |
+            python3 -c '
+          import json
+          import sys
+          services = json.load(sys.stdin)["services"]
+          for name, target in (("postgres", 5432), ("object-storage", 9000),
+                               ("object-storage", 9001), ("identity-provider", 8080)):
+              ports = [port for port in services[name]["ports"] if port["target"] == target]
+              if len(ports) != 1 or ports[0]["host_ip"] != "127.0.0.1":
+                  raise SystemExit(f"{name}:{target} must bind 127.0.0.1")
+          '
       - run: python -m unittest discover -s infrastructure/identity -p 'test_*.py' -v
 
   identity-provider:

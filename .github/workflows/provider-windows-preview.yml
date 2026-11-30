@@ -12,6 +12,7 @@ on:
       - scripts/operator-pair-lan.ps1
       - scripts/test-operator-pair-lan.ps1
       - scripts/test-operator-lan-presence.ps1
+      - scripts/start-local-workspace.ps1
 
 permissions:
   contents: read
@@ -31,6 +32,13 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - uses: gradle/actions/wrapper-validation@v4
+      - name: Validate local workspace launcher syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'scripts/start-local-workspace.ps1').Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -ne 0) { throw ($errors | Out-String) }
       - name: Test agent and build private preview binaries
         shell: pwsh
         working-directory: agents/provider

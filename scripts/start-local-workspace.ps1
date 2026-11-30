@@ -1,0 +1,240 @@
+# Operator-PC private preview. Keeps REST, OIDC, PostgreSQL, and S3 on loopback.
+# The optional mTLS listener is the only LAN-facing service; execution stays off.
+[CmdletBinding()]
+param(
+    [switch] $Build,
+    [switch] $NoBrowser,
+    [string] $GrpcServerCertificate,
+    [string] $GrpcServerPrivateKey,
+    [string] $GrpcClientCa
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$workspace = Split-Path -Parent $PSScriptRoot
+$composeFile = Join-Path $workspace 'infrastructure/compose/compose.yaml'
+$javaProject = Join-Path $workspace 'services/control-plane'
+$webProject = Join-Path $workspace 'apps/web'
+$jar = Join-Path $javaProject 'build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar'
+$next = Join-Path $webProject 'node_modules/next/dist/bin/next'
+$buildId = Join-Path $webProject '.next/BUILD_ID'
+$logs = Join-Path $workspace 'tmp/local-workspace'
+$composeArgs = @('compose', '-f', $composeFile, '--profile', 'identity')
+$controlProcess = $null
+$webProcess = $null
+$previousEnvironment = @{}
+
+function Assert-Command([string] $name) {
+    $found = Get-Command $name -ErrorAction SilentlyContinue
+    if (-not $found) { throw "$name is required on the operator PC." }
+    return $found.Source
+}
+
+function Assert-PortFree([int] $port) {
+    if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
+        throw "Port $port is already in use. Stop the existing service before starting another workspace."
+    }
+}
+
+function Get-PublishedPort($service, [int] $target) {
+    $mapping = @($service.ports | Where-Object { $_.target -eq $target })
+    if ($mapping.Count -ne 1) { throw "Expected one Compose port mapping for $target." }
+    return $mapping[0]
+}
+
+function Wait-Http([string] $url, [int] $attempts, $process) {
+    for ($attempt = 0; $attempt -lt $attempts; $attempt++) {
+        if ($process -and $process.HasExited) {
+            throw "Service exited before becoming ready: $url (exit $($process.ExitCode)). Check $logs."
+        }
+        try {
+            $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 4
+            if ($response.StatusCode -eq 200) { return }
+        } catch {
+            # A service may refuse connections while it starts. The bounded loop reports failure.
+        }
+        Start-Sleep -Seconds 2
+    }
+    throw "Service did not become ready: $url. Check $logs."
+}
+
+function Set-ChildEnvironment([hashtable] $values) {
+    foreach ($name in $values.Keys) {
+        if (-not $previousEnvironment.ContainsKey($name)) {
+            $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        }
+        [Environment]::SetEnvironmentVariable($name, [string] $values[$name], 'Process')
+    }
+}
+
+function Stop-OwnedProcess($process) {
+    if (-not $process) { return }
+    $process.Refresh()
+    if (-not $process.HasExited) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        $null = $process.WaitForExit(5000)
+    }
+}
+
+try {
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        throw 'This local workspace launcher currently supports the Windows operator PC only.'
+    }
+    $docker = Assert-Command 'docker'
+    $java = Assert-Command 'java'
+    $node = Assert-Command 'node'
+    $nodeVersion = (& $node --version).TrimStart('v')
+    if ([version] $nodeVersion -lt [version] '22.0') {
+        throw "Node.js 22 or newer is required; found $nodeVersion."
+    }
+    $certificateArgs = @(@($GrpcServerCertificate, $GrpcServerPrivateKey, $GrpcClientCa) |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($certificateArgs.Count -ne 0 -and $certificateArgs.Count -ne 3) {
+        throw 'Provide all three gRPC certificate paths together, or none.'
+    }
+    $lanPresence = $certificateArgs.Count -eq 3
+    if ($lanPresence) {
+        foreach ($path in $certificateArgs) {
+            if (-not [IO.Path]::IsPathRooted($path) -or -not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                throw "gRPC certificate paths must be absolute existing files: $path"
+            }
+        }
+        Assert-PortFree 9090
+    }
+    Assert-PortFree 8080
+    Assert-PortFree 3000
+
+    $composeJson = & $docker @composeArgs config --format json
+    if ($LASTEXITCODE -ne 0) { throw 'Docker Compose configuration is invalid.' }
+    $compose = $composeJson | ConvertFrom-Json
+    $dbPort = Get-PublishedPort $compose.services.postgres 5432
+    $s3Port = Get-PublishedPort $compose.services.'object-storage' 9000
+    $identityPort = Get-PublishedPort $compose.services.'identity-provider' 8080
+    foreach ($mapping in @($dbPort, $s3Port, $identityPort)) {
+        if ($mapping.host_ip -notin @('127.0.0.1', '::1')) {
+            throw 'PostgreSQL, S3, and local identity must bind loopback for this private workspace.'
+        }
+    }
+    $dbUser = [string] $compose.services.postgres.environment.POSTGRES_USER
+    $dbPassword = [string] $compose.services.postgres.environment.POSTGRES_PASSWORD
+    $dbName = [string] $compose.services.postgres.environment.POSTGRES_DB
+    $s3User = [string] $compose.services.'object-storage'.environment.MINIO_ROOT_USER
+    $s3Password = [string] $compose.services.'object-storage'.environment.MINIO_ROOT_PASSWORD
+    $bucket = [string] $compose.services.'artifact-bootstrap'.environment.HYPERLOOMS_ARTIFACT_BUCKET
+    if (@($dbUser, $dbPassword, $dbName, $s3User, $s3Password, $bucket) |
+        Where-Object { [string]::IsNullOrWhiteSpace($_) }) {
+        throw 'Compose database, S3, and bucket settings must not be empty.'
+    }
+
+    $keyBytes = New-Object byte[] 32
+    $random = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $random.GetBytes($keyBytes) } finally { $random.Dispose() }
+    $sessionKey = [Convert]::ToBase64String($keyBytes)
+    $issuer = "http://localhost:$($identityPort.published)/realms/hyperlooms-dev"
+    Set-ChildEnvironment @{
+        COMPOSE_PROGRESS = 'quiet'
+        HYPERLOOMS_DATABASE_URL = "jdbc:postgresql://127.0.0.1:$($dbPort.published)/$dbName"
+        HYPERLOOMS_DATABASE_USER = $dbUser
+        HYPERLOOMS_DATABASE_PASSWORD = $dbPassword
+        HYPERLOOMS_S3_ENDPOINT = "http://127.0.0.1:$($s3Port.published)"
+        HYPERLOOMS_S3_ACCESS_KEY = $s3User
+        HYPERLOOMS_S3_SECRET_KEY = $s3Password
+        HYPERLOOMS_S3_PATH_STYLE = 'true'
+        HYPERLOOMS_S3_ALLOW_INSECURE_LOCAL = 'true'
+        HYPERLOOMS_ARTIFACT_BUCKET = $bucket
+        HYPERLOOMS_CONTROL_PLANE_PORT = '8080'
+        HYPERLOOMS_CONTROL_PLANE_BIND_ADDRESS = '127.0.0.1'
+        HYPERLOOMS_REQUESTER_API_ENABLED = 'true'
+        HYPERLOOMS_REQUESTER_ISSUER_URI = $issuer
+        HYPERLOOMS_REQUESTER_JWK_SET_URI = "$issuer/protocol/openid-connect/certs"
+        HYPERLOOMS_REQUESTER_AUDIENCE = 'hyperlooms-api'
+        HYPERLOOMS_REQUESTER_ALLOW_INSECURE_LOCAL_ISSUER = 'true'
+        HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED = 'true'
+        HYPERLOOMS_AGENT_GRPC_ENABLED = $(if ($lanPresence) { 'true' } else { 'false' })
+        HYPERLOOMS_AGENT_GRPC_PORT = '9090'
+        HYPERLOOMS_AGENT_GRPC_CERTIFICATE = $(if ($lanPresence) { $GrpcServerCertificate } else { '' })
+        HYPERLOOMS_AGENT_GRPC_PRIVATE_KEY = $(if ($lanPresence) { $GrpcServerPrivateKey } else { '' })
+        HYPERLOOMS_AGENT_GRPC_CLIENT_CA = $(if ($lanPresence) { $GrpcClientCa } else { '' })
+        HYPERLOOMS_AGENT_COMMAND_STAGING_ENABLED = 'false'
+        HYPERLOOMS_AGENT_INPUT_READ_ENABLED = 'false'
+        HYPERLOOMS_AGENT_EXECUTION_ENABLED = 'false'
+        HYPERLOOMS_LEASE_EXPIRY_ENABLED = 'false'
+        HYPERLOOMS_SCHEDULER_ENABLED = 'false'
+        HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED = 'false'
+        HYPERLOOMS_WEB_ORIGIN = 'http://localhost:3000'
+        HYPERLOOMS_WEB_API_ORIGIN = 'http://127.0.0.1:8080'
+        HYPERLOOMS_WEB_OIDC_ISSUER = $issuer
+        HYPERLOOMS_WEB_OIDC_CLIENT_ID = 'hyperlooms-local-client'
+        HYPERLOOMS_WEB_SESSION_KEY = $sessionKey
+        HYPERLOOMS_WEB_ALLOW_INSECURE_LOCAL = 'true'
+    }
+
+    New-Item -ItemType Directory -Force -Path $logs | Out-Null
+    Write-Host 'Starting local PostgreSQL, S3, and identity services...'
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        & $docker @composeArgs up -d --wait --wait-timeout 180 postgres object-storage identity-provider
+        if ($LASTEXITCODE -eq 0) { break }
+        if ($attempt -eq 2) { throw 'Local infrastructure did not become ready.' }
+        Write-Host 'Docker port rebind was not ready; retrying once...'
+        Start-Sleep -Seconds 3
+    }
+    & $docker @composeArgs run --rm artifact-bootstrap
+    if ($LASTEXITCODE -ne 0) { throw 'Artifact bucket bootstrap failed.' }
+    Wait-Http "$issuer/.well-known/openid-configuration" 60 $null
+
+    if ($Build -or -not (Test-Path -LiteralPath $jar -PathType Leaf)) {
+        Write-Host 'Building the control plane...'
+        & (Join-Path $javaProject 'gradlew.bat') --no-daemon bootJar --console=plain
+        if ($LASTEXITCODE -ne 0) { throw 'Control-plane build failed.' }
+    }
+    if (-not (Test-Path -LiteralPath $next -PathType Leaf)) {
+        throw 'Web dependencies are missing. Run pnpm install --frozen-lockfile at the repository root.'
+    }
+    if ($Build -or -not (Test-Path -LiteralPath $buildId -PathType Leaf)) {
+        Write-Host 'Building the browser console...'
+        $pnpm = Assert-Command 'pnpm'
+        & $pnpm --dir $webProject build
+        if ($LASTEXITCODE -ne 0) { throw 'Web build failed.' }
+    }
+
+    $controlProcess = Start-Process -FilePath $java -ArgumentList @('-jar', ('"' + $jar + '"')) `
+        -WorkingDirectory $javaProject -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $logs 'control-plane.out.log') `
+        -RedirectStandardError (Join-Path $logs 'control-plane.err.log')
+    Wait-Http 'http://127.0.0.1:8080/actuator/health' 60 $controlProcess
+    $webProcess = Start-Process -FilePath $node -ArgumentList @(('"' + $next + '"'), 'start', '-p', '3000', '-H', '127.0.0.1') `
+        -WorkingDirectory $webProject -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $logs 'web.out.log') `
+        -RedirectStandardError (Join-Path $logs 'web.err.log')
+    Wait-Http 'http://127.0.0.1:3000/' 60 $webProcess
+
+    Write-Host 'Hyperlooms local workspace is ready: http://localhost:3000/console'
+    Write-Host 'Requester API: http://127.0.0.1:8080 (loopback only)'
+    if ($lanPresence) {
+        Write-Host 'Provider mTLS listener: port 9090. Permit only the trusted LAN in your firewall.'
+    } else {
+        Write-Host 'Provider mTLS listener is off. Pass the three certificate paths to enable LAN presence.'
+    }
+    Write-Host 'Scheduling and remote execution remain OFF. Press Ctrl+C to stop the Java and web processes.'
+    if (-not $Build) { Write-Host 'Using existing application builds. Pass -Build after source changes.' }
+    Write-Host "Service logs: $logs"
+    if (-not $NoBrowser) { Start-Process 'http://localhost:3000/console' | Out-Null }
+    while ($true) {
+        Start-Sleep -Seconds 2
+        $controlProcess.Refresh()
+        $webProcess.Refresh()
+        if ($controlProcess.HasExited -or $webProcess.HasExited) {
+            throw 'A workspace process exited. Check the local service logs.'
+        }
+    }
+} finally {
+    Stop-OwnedProcess $webProcess
+    Stop-OwnedProcess $controlProcess
+    foreach ($name in $previousEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
+    }
+    if ($webProcess -or $controlProcess) {
+        Write-Host 'Workspace processes stopped. Docker infrastructure was left running for reuse.'
+    }
+}

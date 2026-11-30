@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: ${HYPERLOOMS_POSTGRES_USER:-hyperlooms}
       POSTGRES_PASSWORD: ${HYPERLOOMS_POSTGRES_PASSWORD:-local-development-only}
     ports:
-      - "${HYPERLOOMS_POSTGRES_PORT:-5432}:5432"
+      - "${HYPERLOOMS_LOCAL_BIND_ADDRESS:-127.0.0.1}:${HYPERLOOMS_POSTGRES_PORT:-5432}:5432"
     volumes:
       - hyperlooms-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -50,8 +50,8 @@ services:
       MINIO_ROOT_USER: ${HYPERLOOMS_S3_ACCESS_KEY:-hyperlooms-local}
       MINIO_ROOT_PASSWORD: ${HYPERLOOMS_S3_SECRET_KEY:-local-development-only-change-me}
     ports:
-      - "${HYPERLOOMS_S3_API_PORT:-9000}:9000"
-      - "${HYPERLOOMS_S3_ADMIN_PORT:-9001}:9001"
+      - "${HYPERLOOMS_LOCAL_BIND_ADDRESS:-127.0.0.1}:${HYPERLOOMS_S3_API_PORT:-9000}:9000"
+      - "${HYPERLOOMS_LOCAL_BIND_ADDRESS:-127.0.0.1}:${HYPERLOOMS_S3_ADMIN_PORT:-9001}:9001"
     volumes:
       - hyperlooms-seaweedfs:/data
     healthcheck:
