@@ -122,6 +122,31 @@ class ProviderEnrollmentServiceIntegrationTest {
         }
     }
 
+    @Test
+    void ownerHistoryDistinguishesRedeemedExpiredAndRevokedWithoutTokens() {
+        String owner = "oidc:" + "a".repeat(64);
+        ProviderEnrollmentInvite redeemed = enrollment.issueInvite(owner, Duration.ofMinutes(15));
+        ProviderEnrollmentInvite expired = enrollment.issueInvite(owner, Duration.ofMinutes(15));
+        ProviderEnrollmentInvite revoked = enrollment.issueInvite(owner, Duration.ofMinutes(15));
+        inviteIds.addAll(List.of(redeemed.inviteId(), expired.inviteId(), revoked.inviteId()));
+        UUID nodeId = enrollment.redeemInvite(redeemed.token()).nodeId();
+        jdbc.update("UPDATE provider_enrollment_invites SET created_at = CURRENT_TIMESTAMP - INTERVAL '2 days', "
+                + "expires_at = CURRENT_TIMESTAMP - INTERVAL '1 day' WHERE id = ?", expired.inviteId());
+        assertTrue(enrollment.revokeOwnerInvite(owner, revoked.inviteId()));
+        assertFalse(enrollment.revokeOwnerInvite(owner, redeemed.inviteId()));
+
+        List<ProviderInviteView> history = enrollment.recentOwnerInvites(owner);
+        assertEquals("OPERATOR_REDEEMED", history.stream().filter(view -> view.inviteId().equals(redeemed.inviteId()))
+                .findFirst().orElseThrow().state());
+        assertEquals(nodeId, history.stream().filter(view -> view.inviteId().equals(redeemed.inviteId()))
+                .findFirst().orElseThrow().nodeId());
+        assertEquals("EXPIRED", history.stream().filter(view -> view.inviteId().equals(expired.inviteId()))
+                .findFirst().orElseThrow().state());
+        assertEquals("REVOKED", history.stream().filter(view -> view.inviteId().equals(revoked.inviteId()))
+                .findFirst().orElseThrow().state());
+        assertTrue(enrollment.recentOwnerInvites("oidc:" + "b".repeat(64)).isEmpty());
+    }
+
     private ProviderEnrollmentInvite invite() {
         ProviderEnrollmentInvite invite = enrollment.issueInvite(
                 "integration:" + UUID.randomUUID(), Duration.ofMinutes(30));

@@ -15,6 +15,13 @@ type Provider = {
 };
 
 type Invite = { inviteId: string; token: string; expiresAt: string };
+type InviteStatus = {
+  inviteId: string;
+  createdAt: string;
+  expiresAt: string;
+  state: "AWAITING_OPERATOR" | "OPERATOR_REDEEMED" | "EXPIRED" | "REVOKED";
+  nodeId: string | null;
+};
 
 export function ProviderConsole() {
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -22,11 +29,56 @@ export function ProviderConsole() {
   const [error, setError] = useState("");
   const [invite, setInvite] = useState<Invite | null>(null);
   const [inviteError, setInviteError] = useState("");
+  const [inviteHistory, setInviteHistory] = useState<InviteStatus[]>([]);
+  const [inviteHistoryError, setInviteHistoryError] = useState("");
+  const [revokingId, setRevokingId] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
   const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState("");
+
+  const loadInvitations = useCallback(async () => {
+    try {
+      const response = await fetch("/api/console/providers/invites", {
+        cache: "no-store",
+      });
+      if (response.status === 404) {
+        setInviteHistory([]);
+        setInviteHistoryError("");
+        return;
+      }
+      if (!response.ok) throw new Error("Invitation status unavailable");
+      setInviteHistory((await response.json()) as InviteStatus[]);
+      setInviteHistoryError("");
+    } catch {
+      setInviteHistoryError("Could not refresh pairing requests.");
+    }
+  }, []);
+
+  async function revokeInvitation(inviteId: string) {
+    setRevokingId(inviteId);
+    setInviteHistoryError("");
+    try {
+      const response = await fetch(
+        `/api/console/providers/invites/${inviteId}`,
+        {
+          method: "DELETE",
+          cache: "no-store",
+        },
+      );
+      if (!response.ok) throw new Error("Revocation failed");
+      if (invite?.inviteId === inviteId) setInvite(null);
+      await loadInvitations();
+    } catch {
+      await loadInvitations();
+      setInviteHistoryError(
+        "Could not revoke this request. It may have expired or been redeemed.",
+      );
+    } finally {
+      setRevokingId(null);
+    }
+  }
 
   async function renameMachine(nodeId: string) {
     const displayName = draftName.trim();
@@ -84,6 +136,7 @@ export function ProviderConsole() {
       }
       if (!response.ok) throw new Error("Invite unavailable");
       setInvite((await response.json()) as Invite);
+      await loadInvitations();
     } catch {
       setInviteError("Could not create an invitation. Try again later.");
     } finally {
@@ -107,13 +160,17 @@ export function ProviderConsole() {
   }, []);
 
   useEffect(() => {
-    const initial = window.setTimeout(() => void refresh(), 0);
-    const timer = window.setInterval(() => void refresh(), 10000);
+    const update = () => {
+      void refresh();
+      void loadInvitations();
+    };
+    const initial = window.setTimeout(update, 0);
+    const timer = window.setInterval(update, 10000);
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(timer);
     };
-  }, [refresh]);
+  }, [refresh, loadInvitations]);
 
   return (
     <section className={styles.providerPanel} aria-labelledby="my-providers">
@@ -176,6 +233,55 @@ export function ProviderConsole() {
           >
             Dismiss token
           </button>
+        </div>
+      )}
+      {inviteHistoryError && (
+        <p className={styles.message} role="status">
+          {inviteHistoryError}
+        </p>
+      )}
+      {inviteHistory.length > 0 && (
+        <div
+          className={styles.inviteHistory}
+          aria-label="Recent pairing requests"
+        >
+          <div className={styles.inviteHistoryHead}>
+            <strong>Recent pairing requests</strong>
+            <span>
+              Requests are not provider PCs until redeemed and enrolled.
+            </span>
+          </div>
+          <ul>
+            {inviteHistory.map((entry) => (
+              <li key={entry.inviteId}>
+                <div>
+                  <strong>
+                    {entry.state === "AWAITING_OPERATOR"
+                      ? "Awaiting operator"
+                      : entry.state === "OPERATOR_REDEEMED"
+                        ? "Operator redeemed"
+                        : entry.state === "EXPIRED"
+                          ? "Expired"
+                          : "Revoked"}
+                  </strong>
+                  <small>
+                    {entry.nodeId
+                      ? `Node ${entry.nodeId}`
+                      : `Expires ${new Date(entry.expiresAt).toLocaleString()}`}
+                  </small>
+                </div>
+                {entry.state === "AWAITING_OPERATOR" && (
+                  <button
+                    type="button"
+                    disabled={revokingId === entry.inviteId}
+                    onClick={() => void revokeInvitation(entry.inviteId)}
+                  >
+                    {revokingId === entry.inviteId ? "Revoking..." : "Revoke"}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {error && (

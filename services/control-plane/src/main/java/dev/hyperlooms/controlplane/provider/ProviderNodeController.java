@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -88,5 +89,26 @@ public class ProviderNodeController {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                     "Too many active invitations");
         }
+    }
+
+    @GetMapping("/invites")
+    public ResponseEntity<List<ProviderInviteView>> invitations(@AuthenticationPrincipal Jwt jwt) {
+        if (!onboardingEnabled) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return ResponseEntity.ok().header("Cache-Control", "no-store")
+                .body(enrollment.recentOwnerInvites(RequesterIdentity.fromVerifiedJwt(jwt)));
+    }
+
+    @DeleteMapping("/invites/{inviteId}")
+    public ResponseEntity<Void> revokeInvitation(@AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID inviteId) {
+        if (!onboardingEnabled) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (!enrollment.revokeOwnerInvite(RequesterIdentity.fromVerifiedJwt(jwt), inviteId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        return ResponseEntity.noContent().header("Cache-Control", "no-store").build();
     }
 }

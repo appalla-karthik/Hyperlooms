@@ -56,9 +56,7 @@ public class ProviderEnrollmentService {
 
     /** Private owner self-service gate; serializes quota checks per issuer-scoped owner. */
     public ProviderEnrollmentInvite issueOwnerInvite(String ownerSubject) {
-        if (ownerSubject == null || !ownerSubject.matches("oidc:[0-9a-f]{64}")) {
-            throw new IllegalArgumentException("verified owner identity is required");
-        }
+        requireVerifiedOwner(ownerSubject);
         return transactions.execute(status -> {
             jdbc.queryForObject("""
                     SELECT 1 FROM (SELECT pg_advisory_xact_lock(22015, hashtext(?))) AS owner_lock
@@ -73,6 +71,40 @@ public class ProviderEnrollmentService {
             }
             return issueInvite(ownerSubject, Duration.ofMinutes(15));
         });
+    }
+
+    /** Bounded owner-scoped history for the pairing workspace; never selects token material. */
+    public List<ProviderInviteView> recentOwnerInvites(String ownerSubject) {
+        requireVerifiedOwner(ownerSubject);
+        return jdbc.query("""
+                SELECT id, created_at, expires_at, node_id,
+                       CASE WHEN revoked_at IS NOT NULL THEN 'REVOKED'
+                            WHEN consumed_at IS NOT NULL THEN 'OPERATOR_REDEEMED'
+                            WHEN expires_at <= clock_timestamp() THEN 'EXPIRED'
+                            ELSE 'AWAITING_OPERATOR' END AS state
+                FROM provider_enrollment_invites
+                WHERE owner_subject = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT 10
+                """, (rs, row) -> new ProviderInviteView(
+                rs.getObject("id", UUID.class),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("expires_at").toInstant(),
+                rs.getString("state"),
+                rs.getObject("node_id", UUID.class)), ownerSubject);
+    }
+
+    /** A provider owner can revoke only their own still-unused invitation. */
+    public boolean revokeOwnerInvite(String ownerSubject, UUID inviteId) {
+        requireVerifiedOwner(ownerSubject);
+        if (inviteId == null) {
+            throw new IllegalArgumentException("inviteId is required");
+        }
+        return jdbc.update("""
+                UPDATE provider_enrollment_invites SET revoked_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND owner_subject = ? AND consumed_at IS NULL
+                  AND revoked_at IS NULL AND expires_at > clock_timestamp()
+                """, inviteId, ownerSubject) == 1;
     }
 
     /** Redemption creates only a PENDING/OFFLINE node; it does not authenticate an agent session. */
@@ -144,6 +176,12 @@ public class ProviderEnrollmentService {
             return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.US_ASCII)));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    private static void requireVerifiedOwner(String ownerSubject) {
+        if (ownerSubject == null || !ownerSubject.matches("oidc:[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("verified owner identity is required");
         }
     }
 

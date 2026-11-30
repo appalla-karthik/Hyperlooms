@@ -6,7 +6,7 @@ vi.mock("@/lib/console-auth", () => ({
 }));
 
 import { apiFetch, requireSameOrigin } from "@/lib/console-auth";
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const mockedFetch = vi.mocked(apiFetch);
 const mockedOrigin = vi.mocked(requireSameOrigin);
@@ -52,5 +52,20 @@ describe("provider invitation BFF", () => {
       mockedFetch.mockResolvedValue(Response.json({}, { status }));
       expect((await POST(request)).status).toBe(status);
     }
+  });
+
+  it("reads owner invitation status without caching", async () => {
+    const history = [{ inviteId: "id", state: "AWAITING_OPERATOR" }];
+    mockedFetch.mockResolvedValue(Response.json(history));
+    const response = await GET();
+    expect(mockedFetch).toHaveBeenCalledWith("/api/v1/providers/invites");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual(history);
+  });
+
+  it("does not disclose owner invitation status without a session", async () => {
+    mockedFetch.mockResolvedValue(null);
+    expect((await GET()).status).toBe(401);
   });
 });

@@ -2,8 +2,10 @@ package dev.hyperlooms.controlplane.provider;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -91,6 +93,51 @@ class ProviderNodeControllerIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         invites.add(UUID.fromString(json.readTree(bobBody).get("inviteId").asText()));
+    }
+
+    @Test
+    void invitationWorkspaceIsOwnerScopedSecretFreeAndRevocable() throws Exception {
+        String issuedBody = mvc.perform(post("/api/v1/providers/invites")
+                        .with(requester("alice", "jobs:write")))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        var issued = json.readTree(issuedBody);
+        UUID inviteId = UUID.fromString(issued.get("inviteId").asText());
+        invites.add(inviteId);
+        String token = issued.get("token").asText();
+        String hash = jdbc.queryForObject(
+                "SELECT token_sha256 FROM provider_enrollment_invites WHERE id = ?",
+                String.class, inviteId);
+
+        mvc.perform(get("/api/v1/providers/invites"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/providers/invites").with(requester("alice", "jobs:write")))
+                .andExpect(status().isForbidden());
+        String aliceList = mvc.perform(get("/api/v1/providers/invites")
+                        .with(requester("alice", "jobs:read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.inviteId == '" + inviteId + "')].state")
+                        .value(hasItem("AWAITING_OPERATOR")))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(aliceList.contains(token));
+        assertFalse(aliceList.contains(hash));
+        mvc.perform(get("/api/v1/providers/invites").with(requester("bob", "jobs:read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        String path = "/api/v1/providers/invites/" + inviteId;
+        mvc.perform(delete(path).with(requester("bob", "jobs:write")))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete(path).with(requester("alice", "jobs:read")))
+                .andExpect(status().isForbidden());
+        mvc.perform(delete(path).with(requester("alice", "jobs:write")))
+                .andExpect(status().isNoContent());
+        mvc.perform(delete(path).with(requester("alice", "jobs:write")))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/providers/invites").with(requester("alice", "jobs:read")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.inviteId == '" + inviteId + "')].state")
+                        .value(hasItem("REVOKED")));
     }
 
     @Test
