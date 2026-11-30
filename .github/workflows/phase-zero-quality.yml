@@ -247,15 +247,24 @@ jobs:
         timeout-minutes: 10
       - run: bash scripts/verify-phase-one-schema.sh
         timeout-minutes: 2
-      - run: go build -trimpath -o "$RUNNER_TEMP/hyperlooms-agent" ./cmd/hyperlooms-agent
+      - run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/hyperlooms-agent" ./cmd/hyperlooms-agent
         working-directory: agents/provider
       - run: go build -trimpath -o "$RUNNER_TEMP/hyperlooms-lan-test-pki" ./cmd/hyperlooms-lan-test-pki
         working-directory: agents/provider
+      - name: Package isolated agent transport test container
+        run: |
+          mkdir -p "$RUNNER_TEMP/hyperlooms-presence-image"
+          cp "$RUNNER_TEMP/hyperlooms-agent" "$RUNNER_TEMP/hyperlooms-presence-image/hyperlooms-agent"
+          docker build --network=none \
+            -f agents/provider/packaging/linux/presence-test.Dockerfile \
+            -t hyperlooms-agent-presence-test:local \
+            "$RUNNER_TEMP/hyperlooms-presence-image"
       - run: bash ./gradlew --no-daemon integrationTest
         working-directory: services/control-plane
         env:
           HYPERLOOMS_TEST_PROVIDER_AGENT: ${{ runner.temp }}/hyperlooms-agent
           HYPERLOOMS_TEST_LAN_PKI: ${{ runner.temp }}/hyperlooms-lan-test-pki
+          HYPERLOOMS_TEST_PROVIDER_AGENT_CONTAINER_IMAGE: hyperlooms-agent-presence-test:local
         timeout-minutes: 5
 
   secret-scan:

@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -221,6 +223,124 @@ class ProviderMtlsIntegrationTest {
                 }
             }
         }
+    }
+
+    @Test
+    void isolatedProviderContainerReachesPrivateIpAndAppearsOnline() throws Exception {
+        String image = System.getenv("HYPERLOOMS_TEST_PROVIDER_AGENT_CONTAINER_IMAGE");
+        String pkiBinary = System.getenv("HYPERLOOMS_TEST_LAN_PKI");
+        Assumptions.assumeTrue(image != null && !image.isBlank() &&
+                pkiBinary != null && Files.isExecutable(Path.of(pkiBinary)),
+                "Set the container image and operator test-PKI helper for the bridge-network check");
+        String gateway = System.getenv("HYPERLOOMS_TEST_CONTAINER_HOST_IP");
+        if (gateway == null || gateway.isBlank()) {
+            gateway = boundedCommand("docker", "network", "inspect", "bridge", "--format",
+                    "{{(index .IPAM.Config 0).Gateway}}").trim();
+        }
+        InetAddress address = InetAddress.getByName(gateway);
+        assertTrue(address instanceof Inet4Address && address.isSiteLocalAddress()
+                && !address.isLoopbackAddress(), "Docker gateway is not a private non-loopback IPv4 address");
+
+        Jwt ownerJwt = Jwt.withTokenValue("test").header("alg", "none")
+                .issuer("https://issuer.example.invalid")
+                .subject("mtls-bridge-agent-" + UUID.randomUUID())
+                .claim("aud", List.of("hyperlooms-api")).build();
+        String owner = RequesterIdentity.fromVerifiedJwt(ownerJwt);
+        ProviderEnrollmentInvite invite = enrollment.issueInvite(owner, Duration.ofMinutes(30));
+        inviteIds.add(invite.inviteId());
+        UUID nodeId = enrollment.redeemInvite(invite.token()).nodeId();
+        Path clientKey = temporary.resolve("bridge-device.key");
+        Path csr = temporary.resolve("bridge-device.csr");
+        TestCa.openssl(temporary, "ecparam", "-name", "prime256v1", "-genkey",
+                "-noout", "-out", clientKey.toString());
+        TestCa.openssl(temporary, "req", "-new", "-key", clientKey.toString(),
+                "-out", csr.toString(), "-subj", "/CN=provider",
+                "-addext", "subjectAltName=" + providerSan(nodeId));
+        Path issuer = temporary.resolve("bridge-issuer");
+        boundedCommand(pkiBinary, "bootstrap", "-dir", issuer.toString(), "-server-ip", gateway);
+        boundedCommand(pkiBinary, "sign-client", "-dir", issuer.toString(),
+                "-node-id", nodeId.toString(), "-csr", csr.toString());
+        Path ca = issuer.resolve("ca.pem");
+        Path clientCert = issuer.resolve("providers").resolve(nodeId.toString()).resolve("client.pem");
+        identities.bindExpectedCertificate(nodeId,
+                new OperatorCertificateVerifier(ca.toString()).verifyClientCertificate(clientCert));
+
+        SignedCertificate serverCertificate = new SignedCertificate(
+                issuer.resolve("server.pem"), issuer.resolve("server.key"));
+        try (TestServer server = new TestServer(serverCertificate, ca, sessions)) {
+            String containerName = "hyperlooms-presence-" + nodeId.toString().substring(0, 8);
+            Path log = temporary.resolve("bridge-agent.log");
+            List<String> command = new ArrayList<>(List.of("docker", "run", "--rm", "--name", containerName,
+                    "--network", "bridge", "--read-only", "--cap-drop=ALL",
+                    "--security-opt=no-new-privileges", "--pids-limit=64", "--memory=256m",
+                    "--memory-swap=256m", "--tmpfs", "/state:rw,noexec,nosuid,size=8m,mode=0700",
+                    "--mount", "type=bind,src=" + temporary.toAbsolutePath() + ",dst=/secrets,readonly",
+                    "--env", "HYPERLOOMS_AGENT_GRPC_ADDRESS=" + gateway + ":" + server.port(),
+                    "--env", "HYPERLOOMS_AGENT_NODE_ID=" + nodeId,
+                    "--env", "HYPERLOOMS_AGENT_SERVER_CA=/secrets/bridge-issuer/ca.pem",
+                    "--env", "HYPERLOOMS_AGENT_CLIENT_CERT=/secrets/bridge-issuer/providers/"
+                            + nodeId + "/client.pem",
+                    "--env", "HYPERLOOMS_AGENT_CLIENT_KEY=/secrets/bridge-device.key",
+                    "--env", "HYPERLOOMS_AGENT_STATE_DIR=/state",
+                    "--env", "HYPERLOOMS_AGENT_HEALTH_ADDRESS=127.0.0.1:0",
+                    "--env", "HYPERLOOMS_AGENT_EXECUTION_ENABLED=false",
+                    "--env", "HYPERLOOMS_AGENT_WINDOWS_DIRECTML_EXECUTION_ENABLED=false", image));
+            Process process = new ProcessBuilder(command).redirectErrorStream(true)
+                    .redirectOutput(log.toFile()).start();
+            try {
+                boolean online = false;
+                for (int attempt = 0; attempt < 100; attempt++) {
+                    if (!process.isAlive()) {
+                        throw new AssertionError("isolated Go agent exited: " + Files.readString(log));
+                    }
+                    if ("ONLINE".equals(reads.recentOwned(owner).get(0).connectionState())) {
+                        online = true;
+                        break;
+                    }
+                    Thread.sleep(250);
+                }
+                assertTrue(online, "bridge-network agent did not appear Online: " + Files.readString(log));
+                mvc.perform(get("/api/v1/providers")
+                                .with(jwt().jwt(ownerJwt).authorities(
+                                        new SimpleGrantedAuthority("SCOPE_jobs:read"))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$[0].nodeId").value(nodeId.toString()))
+                        .andExpect(jsonPath("$[0].connectionState").value("ONLINE"))
+                        .andExpect(jsonPath("$[0].availabilityState").value("OFFLINE"));
+                Jwt otherOwner = Jwt.withTokenValue("test").header("alg", "none")
+                        .issuer("https://issuer.example.invalid")
+                        .subject("mtls-bridge-other-" + UUID.randomUUID())
+                        .claim("aud", List.of("hyperlooms-api")).build();
+                mvc.perform(get("/api/v1/providers")
+                                .with(jwt().jwt(otherOwner).authorities(
+                                        new SimpleGrantedAuthority("SCOPE_jobs:read"))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.length()").value(0));
+                assertEquals(0L, jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM provider_gpus WHERE node_id = ?", Long.class, nodeId));
+            } finally {
+                Process stop = new ProcessBuilder("docker", "stop", "-t", "2", containerName)
+                        .redirectErrorStream(true).start();
+                if (!stop.waitFor(10, TimeUnit.SECONDS)) {
+                    stop.destroyForcibly();
+                }
+                if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+                    process.waitFor(5, TimeUnit.SECONDS);
+                }
+            }
+        }
+    }
+
+    private static String boundedCommand(String... command) throws Exception {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        if (!process.waitFor(20, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new AssertionError("test command timed out: " + command[0]);
+        }
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, process.exitValue(), "test command failed: " + output);
+        return output;
     }
 
     @BeforeEach
