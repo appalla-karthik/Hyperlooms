@@ -125,7 +125,7 @@ jobs:
         working-directory: apps/web
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.13.0
       - uses: actions/setup-node@v4
@@ -174,7 +174,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.13.0
       - uses: actions/setup-node@v4
