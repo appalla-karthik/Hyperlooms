@@ -36,6 +36,40 @@ function Assert-Command([string] $name) {
     return $found.Source
 }
 
+function Assert-DockerEngine([string] $docker) {
+    New-Item -ItemType Directory -Force -Path $logs | Out-Null
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $docker
+    $start.Arguments = 'info --format {{.ServerVersion}}'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $probe = New-Object System.Diagnostics.Process
+    $probe.StartInfo = $start
+    $started = $false
+    try {
+        $started = $probe.Start()
+        if (-not $started) { throw 'Could not start the Docker engine preflight.' }
+        if (-not $probe.WaitForExit(15000)) {
+            [IO.File]::WriteAllText((Join-Path $logs 'docker-preflight.err.log'),
+                'Docker CLI timed out while contacting the local engine.')
+            throw "Docker Desktop did not answer within 15 seconds. Check that its Linux engine is running, then retry. Diagnostic: $logs"
+        }
+        [IO.File]::WriteAllText((Join-Path $logs 'docker-preflight.out.log'), $probe.StandardOutput.ReadToEnd())
+        [IO.File]::WriteAllText((Join-Path $logs 'docker-preflight.err.log'), $probe.StandardError.ReadToEnd())
+        if ($probe.ExitCode -ne 0) {
+            throw "Docker Desktop Linux engine is unavailable (exit $($probe.ExitCode)). Check Docker Desktop, then retry. Diagnostic: $logs"
+        }
+    } finally {
+        if ($started -and -not $probe.HasExited) {
+            $probe.Kill()
+            $null = $probe.WaitForExit(5000)
+        }
+        $probe.Dispose()
+    }
+}
+
 function Assert-PortFree([int] $port) {
     if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
         throw "Port $port is already in use. Stop the existing service before starting another workspace."
@@ -145,6 +179,7 @@ try {
         $certificateArgs = @($GrpcServerCertificate, $GrpcServerPrivateKey, $GrpcClientCa)
     }
     $docker = Assert-Command 'docker'
+    Assert-DockerEngine $docker
     $java = Assert-Command 'java'
     $node = Assert-Command 'node'
     $nodeVersion = (& $node --version).TrimStart('v')
