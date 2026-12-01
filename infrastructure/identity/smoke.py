@@ -6,6 +6,7 @@ import argparse
 import base64
 import json
 import os
+import subprocess
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -58,9 +59,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--identity-base", default="http://localhost:8180")
     parser.add_argument("--api-base", help="also test real Spring JWT verification")
+    parser.add_argument("--browser-base", help="also test the real browser login and console")
     args = parser.parse_args()
     base = loopback_origin(args.identity_base)
     api_base = loopback_origin(args.api_base) if args.api_base else None
+    browser_base = loopback_origin(args.browser_base) if args.browser_base else None
+    if browser_base and not api_base:
+        raise ValueError("browser smoke requires --api-base")
     password = os.environ.get("HYPERLOOMS_IDENTITY_ADMIN_PASSWORD")
     if not password:
         raise SystemExit("set HYPERLOOMS_IDENTITY_ADMIN_PASSWORD locally")
@@ -112,6 +117,16 @@ def main() -> None:
                 else:
                     raise ValueError(f"expected HTTP {expected}")
             print("PASS: Spring rejects missing token and accepts Keycloak JWT")
+        if browser_base:
+            browser_env = os.environ.copy()
+            browser_env["HYPERLOOMS_SMOKE_BROWSER_BASE"] = browser_base
+            browser_env["HYPERLOOMS_SMOKE_USERNAME"] = username
+            browser_env["HYPERLOOMS_SMOKE_PASSWORD"] = user_password
+            subprocess.run(
+                ["node", "scripts/identity-browser-smoke.mjs"],
+                cwd=os.path.join(os.path.dirname(__file__), "..", "..", "apps", "web"),
+                env=browser_env, check=True, timeout=120,
+            )
     finally:
         matches = call("GET", users_url + "?" + urlencode({"username": username,
                                                             "exact": "true"}), token=admin)
