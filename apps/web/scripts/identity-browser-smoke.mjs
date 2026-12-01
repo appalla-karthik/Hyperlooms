@@ -47,6 +47,55 @@ try {
   )
     throw new Error("Console data shape is invalid");
 
+  if (process.env.HYPERLOOMS_SMOKE_EXPECT_JOB === "true") {
+    const recipe = data.recipes.find(
+      (candidate) =>
+        candidate.name === "windows-directml-linear-regression-v1-test",
+    );
+    if (!recipe || machines.length !== 0)
+      throw new Error(
+        "Private intake fixture or provider isolation is invalid",
+      );
+    await page.locator("#recipe").selectOption(recipe.recipeId);
+    const submitted = page.waitForResponse(
+      (response) =>
+        response.url() === `${origin}/api/console` &&
+        response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Queue workload" }).click();
+    const submission = await submitted;
+    if (submission.status() !== 201)
+      throw new Error(
+        `Browser job submission failed: HTTP ${submission.status()}`,
+      );
+    const createdJob = await submission.json();
+    if (
+      !/^[0-9a-f-]{36}$/.test(createdJob.jobId) ||
+      createdJob.state !== "QUEUED"
+    )
+      throw new Error(
+        "Browser job was not queued after verified input staging",
+      );
+    const queued = await page.request.get(`${origin}/api/console`);
+    const queuedData = await queued.json();
+    if (
+      queued.status() !== 200 ||
+      !queuedData.jobs.some(
+        (job) => job.jobId === createdJob.jobId && job.state === "QUEUED",
+      )
+    )
+      throw new Error("Queued job is missing from owner-scoped activity");
+    const canceled = await page.request.post(
+      `${origin}/api/console/jobs/${createdJob.jobId}/cancel`,
+      { headers: { origin } },
+    );
+    if (!canceled.ok() || (await canceled.json()).state !== "CANCELED")
+      throw new Error("Queued browser job could not be canceled");
+    console.log(
+      "PASS: browser job input staged to S3, queued in PostgreSQL and canceled",
+    );
+  }
+
   const invitation = await page.request.post(
     `${origin}/api/console/providers/invites`,
     {

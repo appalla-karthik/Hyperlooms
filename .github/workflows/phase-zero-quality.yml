@@ -184,7 +184,8 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - uses: gradle/actions/setup-gradle@v4
       - uses: gradle/actions/wrapper-validation@v4
-      - run: docker compose -f infrastructure/compose/compose.yaml up -d --wait postgres
+      - run: docker compose -f infrastructure/compose/compose.yaml up -d --wait postgres object-storage
+      - run: docker compose -f infrastructure/compose/compose.yaml run --rm artifact-bootstrap
       - run: docker compose -f infrastructure/compose/compose.yaml --profile identity up -d identity-provider
       - name: Wait for imported realm
         run: |
@@ -198,6 +199,13 @@ jobs:
           exit 1
       - run: bash ./gradlew --no-daemon bootJar
         working-directory: services/control-plane
+      - name: Register fixed private test recipe
+        run: |
+          digest="$(sha256sum agents/provider/internal/windowsdirectml/recipe.py | cut -d ' ' -f 1)"
+          java -jar services/control-plane/build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar \
+            operator register-directml-test-recipe "sha256:$digest" | grep -E '^RECIPE_ID=[0-9a-f-]{36}$'
+        env:
+          HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED: "true"
       - name: Start authenticated control plane
         run: |
           java -jar services/control-plane/build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar >"$RUNNER_TEMP/identity-api.log" 2>&1 &
@@ -218,6 +226,9 @@ jobs:
           HYPERLOOMS_REQUESTER_ALLOW_INSECURE_LOCAL_ISSUER: "true"
           HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED: "true"
           HYPERLOOMS_ARTIFACT_BUCKET: hyperlooms-artifacts
+          HYPERLOOMS_S3_ENDPOINT: http://localhost:9000
+          HYPERLOOMS_S3_PATH_STYLE: "true"
+          HYPERLOOMS_S3_ALLOW_INSECURE_LOCAL: "true"
           HYPERLOOMS_S3_ACCESS_KEY: hyperlooms-local
           HYPERLOOMS_S3_SECRET_KEY: local-development-only-change-me
       - run: pnpm install --frozen-lockfile
@@ -244,6 +255,7 @@ jobs:
       - run: python infrastructure/identity/smoke.py --api-base http://localhost:8080 --browser-base http://localhost:3000
         env:
           HYPERLOOMS_IDENTITY_ADMIN_PASSWORD: local-development-only-change-me
+          HYPERLOOMS_SMOKE_EXPECT_JOB: "true"
       - name: Stop browser console and control plane
         if: always()
         run: |
