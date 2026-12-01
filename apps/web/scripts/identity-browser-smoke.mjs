@@ -18,13 +18,19 @@ if (
   throw new Error("Browser smoke requires a loopback HTTP origin");
 }
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, timeout: 20000 });
 try {
   const context = await browser.newContext();
   const page = await context.newPage();
-  const unauthenticated = await page.request.get(`${origin}/api/console`);
+  page.setDefaultTimeout(15000);
+  page.setDefaultNavigationTimeout(25000);
+  console.log("Browser launched; checking anonymous console boundary");
+  const unauthenticated = await page.request.get(`${origin}/api/console`, {
+    timeout: 15000,
+  });
   if (unauthenticated.status() !== 401)
     throw new Error("Console API did not reject an unauthenticated request");
+  console.log("Anonymous boundary checked; starting OIDC login");
 
   await page.goto(`${origin}/console`);
   await page.getByRole("link", { name: "Sign in to console" }).click();
@@ -32,10 +38,25 @@ try {
   await page.locator("#password").fill(password);
   await page.locator("#kc-login").click();
   await page.waitForURL(`${origin}/console`, { timeout: 30000 });
-  await page.getByRole("heading", { name: "Workspace" }).waitFor();
+  try {
+    await page.getByRole("heading", { name: "Workspace" }).waitFor();
+  } catch (error) {
+    const headings = (await page.locator("h1").allTextContents())
+      .map((heading) => heading.trim().slice(0, 100))
+      .slice(0, 3);
+    throw new Error(
+      `OIDC returned to console without signed-in workspace; headings=${JSON.stringify(headings)}`,
+      { cause: error },
+    );
+  }
+  console.log("OIDC login completed; reading owner-scoped API");
 
-  const snapshot = await page.request.get(`${origin}/api/console`);
-  const providers = await page.request.get(`${origin}/api/console/providers`);
+  const snapshot = await page.request.get(`${origin}/api/console`, {
+    timeout: 15000,
+  });
+  const providers = await page.request.get(`${origin}/api/console/providers`, {
+    timeout: 15000,
+  });
   if (snapshot.status() !== 200 || providers.status() !== 200)
     throw new Error("Signed-in console could not read real control-plane data");
   const data = await snapshot.json();

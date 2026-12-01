@@ -4,7 +4,7 @@ This is the operator/requester PC's supervised **local preview**, not a public d
 
 ## Start
 
-Install Java 17+, Node.js 22+, Docker Desktop/Compose, and the repository's web dependencies (`pnpm install --frozen-lockfile` from the repository root). The launcher uses existing JAR and Next.js production builds; if either is missing it builds that component. Pass `-Build` after changing application source. Set local infrastructure credentials in a private `.env` only if you need to override the development defaults. Never commit `.env` or use this Keycloak `start-dev` realm on a public network.
+Install Java 17+, Node.js 22+, Docker Desktop/Compose, and the repository's web dependencies (`pnpm install --frozen-lockfile` from the repository root). The launcher fingerprints the Java and web source/configuration inputs and rebuilds each component if its current build is absent or stale. It reuses unchanged builds; `-Build` forces both rebuilds. This prevents the localhost console from serving an older UI after a source update. Set local infrastructure credentials in a private `.env` only if you need to override the development defaults. Never commit `.env` or use this Keycloak `start-dev` realm on a public network.
 
 From the repository root in PowerShell:
 
@@ -16,7 +16,7 @@ The script checks that Docker Desktop's Linux engine answers within 15 seconds, 
 
 After sign-in, the workspace shows your jobs, approved recipes, and linked machines from owner-scoped control-plane APIs. An Online machine has authenticated recent presence; Available is a separate, stronger scheduling state. API errors show unavailable counts and hide stale machine/job records rather than presenting old status as current. The browser test uses mock responses for this UI; a real two-PC Online report still requires certificate onboarding and an authenticated heartbeat.
 
-For a source rebuild without opening a browser:
+To force a source rebuild without opening a browser:
 
 ```powershell
 .\scripts\start-local-workspace.ps1 -Build -NoBrowser

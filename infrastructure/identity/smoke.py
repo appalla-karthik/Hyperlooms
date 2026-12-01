@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -55,6 +56,13 @@ def claims(access_token: str) -> dict:
     return json.loads(base64.urlsafe_b64decode(payload))
 
 
+def admin_token(base: str, password: str) -> str:
+    return call("POST", base + "/realms/master/protocol/openid-connect/token",
+                form={"grant_type": "password", "client_id": "admin-cli",
+                      "username": os.environ.get("HYPERLOOMS_IDENTITY_ADMIN_USER", "admin"),
+                      "password": password})["access_token"]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--identity-base", default="http://localhost:8180")
@@ -76,10 +84,7 @@ def main() -> None:
     keys = call("GET", discovery["jwks_uri"])
     if not keys.get("keys"):
         raise ValueError("empty JWKS")
-    admin = call("POST", base + "/realms/master/protocol/openid-connect/token",
-                 form={"grant_type": "password", "client_id": "admin-cli",
-                       "username": os.environ.get("HYPERLOOMS_IDENTITY_ADMIN_USER", "admin"),
-                       "password": password})["access_token"]
+    admin = admin_token(base, password)
     username = "hyperlooms-smoke-" + uuid4().hex[:12]
     user_password = uuid4().hex
     user = {"username": username, "firstName": "Smoke", "lastName": "Tester",
@@ -128,10 +133,17 @@ def main() -> None:
                 env=browser_env, check=True, timeout=120,
             )
     finally:
-        matches = call("GET", users_url + "?" + urlencode({"username": username,
-                                                            "exact": "true"}), token=admin)
-        for match in matches:
-            call("DELETE", users_url + "/" + match["id"], token=admin)
+        try:
+            # Browser startup can outlive the short admin token on a slow host.
+            # Refresh before cleanup, even if the browser subprocess timed out.
+            cleanup_token = admin_token(base, password)
+            matches = call("GET", users_url + "?" + urlencode({"username": username,
+                                                                "exact": "true"}), token=cleanup_token)
+            for match in matches:
+                call("DELETE", users_url + "/" + match["id"], token=cleanup_token)
+        except Exception:
+            print(f"Temporary smoke account may need cleanup: {username}", file=sys.stderr)
+            raise
 
 
 if __name__ == "__main__":

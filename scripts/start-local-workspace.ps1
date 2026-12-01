@@ -25,6 +25,8 @@ $jar = Join-Path $javaProject 'build/libs/hyperlooms-control-plane-0.1.0-SNAPSHO
 $next = Join-Path $webProject 'node_modules/next/dist/bin/next'
 $buildId = Join-Path $webProject '.next/BUILD_ID'
 $logs = Join-Path $workspace 'tmp/local-workspace'
+$controlStamp = Join-Path $logs 'control-plane-source.sha256'
+$webStamp = Join-Path $logs 'web-source.sha256'
 $composeArgs = @('compose', '-f', $composeFile, '--profile', 'identity')
 $controlProcess = $null
 $webProcess = $null
@@ -68,6 +70,39 @@ function Assert-DockerEngine([string] $docker) {
         }
         $probe.Dispose()
     }
+}
+
+function Get-SourceFingerprint([string[]] $files, [string[]] $directories) {
+    $paths = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($file in $files) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+            throw "Build input is missing: $file"
+        }
+        $paths.Add([IO.Path]::GetFullPath($file))
+    }
+    foreach ($directory in $directories) {
+        if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+            throw "Build input directory is missing: $directory"
+        }
+        foreach ($file in Get-ChildItem -LiteralPath $directory -Recurse -File) {
+            $paths.Add($file.FullName)
+        }
+    }
+    $entries = foreach ($path in ($paths | Sort-Object -Unique)) {
+        $relative = $path.Substring($workspace.Length).TrimStart('\', '/')
+        $relative + ':' + (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($entries -join "`n")))
+        return [BitConverter]::ToString($digest).Replace('-', '').ToLowerInvariant()
+    } finally { $sha.Dispose() }
+}
+
+function Test-BuildCurrent([string] $artifact, [string] $stamp, [string] $fingerprint) {
+    return (Test-Path -LiteralPath $artifact -PathType Leaf) -and
+        (Test-Path -LiteralPath $stamp -PathType Leaf) -and
+        ((Get-Content -LiteralPath $stamp -Raw).Trim() -eq $fingerprint)
 }
 
 function Assert-PortFree([int] $port) {
@@ -279,19 +314,40 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Artifact bucket bootstrap failed.' }
     Wait-Http "$issuer/.well-known/openid-configuration" 60 $null
 
-    if ($Build -or -not (Test-Path -LiteralPath $jar -PathType Leaf)) {
+    $controlSource = Get-SourceFingerprint `
+        @((Join-Path $javaProject 'build.gradle.kts'),
+          (Join-Path $javaProject 'settings.gradle.kts'),
+          (Join-Path $javaProject 'gradle.lockfile')) `
+        @((Join-Path $javaProject 'src'))
+    if ($Build -or -not (Test-BuildCurrent $jar $controlStamp $controlSource)) {
         Write-Host 'Building the control plane...'
-        & (Join-Path $javaProject 'gradlew.bat') --no-daemon bootJar --console=plain
+        if (Test-Path -LiteralPath $controlStamp) { Remove-Item -LiteralPath $controlStamp }
+        Push-Location $javaProject
+        try {
+            & (Join-Path $javaProject 'gradlew.bat') --no-daemon bootJar --console=plain
+        } finally { Pop-Location }
         if ($LASTEXITCODE -ne 0) { throw 'Control-plane build failed.' }
+        if (-not (Test-Path -LiteralPath $jar -PathType Leaf)) { throw 'Control-plane JAR is missing after build.' }
+        [IO.File]::WriteAllText($controlStamp, $controlSource)
     }
     if (-not (Test-Path -LiteralPath $next -PathType Leaf)) {
         throw 'Web dependencies are missing. Run pnpm install --frozen-lockfile at the repository root.'
     }
-    if ($Build -or -not (Test-Path -LiteralPath $buildId -PathType Leaf)) {
+    $webSource = Get-SourceFingerprint `
+        @((Join-Path $webProject 'package.json'),
+          (Join-Path $webProject 'next.config.ts'),
+          (Join-Path $webProject 'tsconfig.json'),
+          (Join-Path $webProject 'postcss.config.mjs'),
+          (Join-Path $workspace 'pnpm-lock.yaml')) `
+        @((Join-Path $webProject 'src'), (Join-Path $webProject 'public'))
+    if ($Build -or -not (Test-BuildCurrent $buildId $webStamp $webSource)) {
         Write-Host 'Building the browser console...'
+        if (Test-Path -LiteralPath $webStamp) { Remove-Item -LiteralPath $webStamp }
         $pnpm = Assert-Command 'pnpm'
         & $pnpm --dir $webProject build
         if ($LASTEXITCODE -ne 0) { throw 'Web build failed.' }
+        if (-not (Test-Path -LiteralPath $buildId -PathType Leaf)) { throw 'Browser build ID is missing after build.' }
+        [IO.File]::WriteAllText($webStamp, $webSource)
     }
 
     $controlProcess = Start-Process -FilePath $java -ArgumentList @('-jar', ('"' + $jar + '"')) `
@@ -327,7 +383,7 @@ try {
         Write-Host 'Scheduling and remote execution remain OFF.'
     }
     Write-Host 'Press Ctrl+C to stop the Java and web processes.'
-    if (-not $Build) { Write-Host 'Using existing application builds. Pass -Build after source changes.' }
+    Write-Host 'Application builds match current source fingerprints. Pass -Build to force a rebuild.'
     Write-Host "Service logs: $logs"
     if (-not $NoBrowser) { Start-Process 'http://localhost:3000/console' | Out-Null }
     while ($true) {
