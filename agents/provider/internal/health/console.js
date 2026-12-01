@@ -55,6 +55,16 @@ function render(data) {
   set("last-connected", date(data.lastConnected));
   set("heartbeat-detail", date(data.lastHeartbeat));
   set("last-heartbeat", data.lastHeartbeat ? `Heartbeat ${date(data.lastHeartbeat)}` : "No heartbeat yet");
+  set("certificate-expiry", data.certificateExpiresAt ? date(data.certificateExpiresAt) : "Not installed");
+  const certificateWarning = byId("certificate-warning");
+  const expiry = data.certificateExpiresAt ? new Date(data.certificateExpiresAt).getTime() : NaN;
+  const hoursRemaining = (expiry - Date.now()) / 3_600_000;
+  certificateWarning.hidden = !Number.isFinite(hoursRemaining) || hoursRemaining > 24;
+  if (!certificateWarning.hidden) {
+    set("certificate-warning-message", hoursRemaining <= 0
+      ? "This device certificate has expired. The operator must stage a replacement before this PC can authenticate again. Do not delete the device identity."
+      : "This device certificate expires within 24 hours. Arrange a trusted operator rotation before it expires; connection alone will not renew it.");
+  }
 
   const list = byId("gpu-list");
   list.replaceChildren();

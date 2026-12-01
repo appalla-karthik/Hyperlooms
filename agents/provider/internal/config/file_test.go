@@ -98,6 +98,14 @@ func TestSaveConnectionValidatesIdentityAndNeverOverwrites(t *testing.T) {
 	if err := os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateDER}), 0600); err != nil {
 		t.Fatal(err)
 	}
+	expiresAt, err := ClientCertificateExpiry(certPath)
+	if err != nil || expiresAt.Sub(time.Now().Add(time.Hour)) > time.Second ||
+		expiresAt.Sub(time.Now().Add(time.Hour)) < -time.Second {
+		t.Fatalf("public certificate expiry was not read: %v %v", expiresAt, err)
+	}
+	if _, err := ClientCertificateExpiry(filepath.Join(dir, "missing.pem")); err == nil {
+		t.Fatal("missing certificate yielded an expiry")
+	}
 	if err := os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0600); err != nil {
 		t.Fatal(err)
 	}

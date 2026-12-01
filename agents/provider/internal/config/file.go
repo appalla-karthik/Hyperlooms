@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -62,6 +63,32 @@ func readConnectionFile() (ConnectionFile, error) {
 		return ConnectionFile{}, fmt.Errorf("agent config file is unreadable or too large")
 	}
 	return decodeConnectionFile(data)
+}
+
+// ClientCertificateExpiry reads only the public leaf for local status display.
+// It does not trust or activate the certificate; the mTLS session does that.
+func ClientCertificateExpiry(path string) (time.Time, error) {
+	if path == "" || !filepath.IsAbs(path) {
+		return time.Time{}, fmt.Errorf("client certificate path must be absolute")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("open client certificate: %w", err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxConfigBytes+1))
+	if err != nil || len(data) > maxConfigBytes {
+		return time.Time{}, fmt.Errorf("client certificate is unreadable or too large")
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return time.Time{}, fmt.Errorf("client certificate has no PEM leaf")
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse client certificate leaf: %w", err)
+	}
+	return leaf.NotAfter.UTC(), nil
 }
 
 func decodeConnectionFile(data []byte) (ConnectionFile, error) {

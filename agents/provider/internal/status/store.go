@@ -28,19 +28,20 @@ type GPU struct {
 }
 
 type Snapshot struct {
-	AgentID          string                    `json:"agentId"`
-	Version          string                    `json:"version"`
-	NodeID           string                    `json:"nodeId,omitempty"`
-	ControlPlane     string                    `json:"controlPlane,omitempty"`
-	Connection       string                    `json:"connection"`
-	Ready            bool                      `json:"ready"`
-	GPUs             []GPU                     `json:"gpus"`
-	ExperimentalGPUs []windowsdirectml.Adapter `json:"experimentalGpus,omitempty"`
-	LastConnected    *time.Time                `json:"lastConnected,omitempty"`
-	LastHeartbeat    *time.Time                `json:"lastHeartbeat,omitempty"`
-	LastError        string                    `json:"lastError,omitempty"`
-	HardwareError    string                    `json:"hardwareError,omitempty"`
-	Events           []Event                   `json:"events"`
+	AgentID              string                    `json:"agentId"`
+	Version              string                    `json:"version"`
+	NodeID               string                    `json:"nodeId,omitempty"`
+	ControlPlane         string                    `json:"controlPlane,omitempty"`
+	Connection           string                    `json:"connection"`
+	Ready                bool                      `json:"ready"`
+	GPUs                 []GPU                     `json:"gpus"`
+	ExperimentalGPUs     []windowsdirectml.Adapter `json:"experimentalGpus,omitempty"`
+	LastConnected        *time.Time                `json:"lastConnected,omitempty"`
+	LastHeartbeat        *time.Time                `json:"lastHeartbeat,omitempty"`
+	CertificateExpiresAt *time.Time                `json:"certificateExpiresAt,omitempty"`
+	LastError            string                    `json:"lastError,omitempty"`
+	HardwareError        string                    `json:"hardwareError,omitempty"`
+	Events               []Event                   `json:"events"`
 }
 
 // Store is the in-memory, read-only view exposed by the loopback console.
@@ -65,6 +66,18 @@ func (s *Store) Get() Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	copy := s.snapshot
+	if s.snapshot.LastConnected != nil {
+		value := *s.snapshot.LastConnected
+		copy.LastConnected = &value
+	}
+	if s.snapshot.LastHeartbeat != nil {
+		value := *s.snapshot.LastHeartbeat
+		copy.LastHeartbeat = &value
+	}
+	if s.snapshot.CertificateExpiresAt != nil {
+		value := *s.snapshot.CertificateExpiresAt
+		copy.CertificateExpiresAt = &value
+	}
 	copy.GPUs = append([]GPU{}, s.snapshot.GPUs...)
 	copy.ExperimentalGPUs = append([]windowsdirectml.Adapter{}, s.snapshot.ExperimentalGPUs...)
 	copy.Events = append([]Event{}, s.snapshot.Events...)
@@ -97,6 +110,18 @@ func (s *Store) SetReady(ready bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.snapshot.Ready = ready
+}
+
+func (s *Store) SetCertificateExpiry(expiresAt time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	expires := expiresAt.UTC()
+	s.snapshot.CertificateExpiresAt = &expires
+	if !expires.After(time.Now()) {
+		s.appendEvent("identity", "Provider certificate has expired; authenticated connection requires rotation")
+	} else if time.Until(expires) <= 24*time.Hour {
+		s.appendEvent("identity", "Provider certificate expires within 24 hours; plan operator rotation")
+	}
 }
 
 // Configure records a newly imported connection without claiming that mTLS

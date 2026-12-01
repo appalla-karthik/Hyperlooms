@@ -3,6 +3,7 @@ package status
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
@@ -72,5 +73,20 @@ func TestConfiguredDeviceDoesNotClaimAuthenticatedConnection(t *testing.T) {
 	if got.Connection != "connecting" || got.Ready || got.LastConnected != nil ||
 		got.NodeID == "" || got.ControlPlane != "192.168.1.10:9090" {
 		t.Fatalf("configured device claimed online status: %+v", got)
+	}
+}
+
+func TestCertificateExpiryIsLocalEvidenceNotConnection(t *testing.T) {
+	store := New("provider-1", "test", "node-1", "192.168.1.10:9090")
+	expiresAt := time.Now().Add(12 * time.Hour).UTC()
+	store.SetCertificateExpiry(expiresAt)
+	got := store.Get()
+	if got.CertificateExpiresAt == nil || !got.CertificateExpiresAt.Equal(expiresAt) ||
+		got.Connection != "connecting" || got.Ready || len(got.Events) != 1 {
+		t.Fatalf("certificate expiry claimed connection or was not visible: %+v", got)
+	}
+	*got.CertificateExpiresAt = got.CertificateExpiresAt.Add(24 * time.Hour)
+	if !store.Get().CertificateExpiresAt.Equal(expiresAt) {
+		t.Fatal("snapshot exposed mutable certificate expiry")
 	}
 }

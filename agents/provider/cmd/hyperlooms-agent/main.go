@@ -165,6 +165,13 @@ func run() int {
 	}
 
 	state := status.New(cfg.AgentID, version, cfg.NodeID, cfg.GrpcAddress)
+	if cfg.ClientCert != "" {
+		if expiresAt, expiryErr := config.ClientCertificateExpiry(cfg.ClientCert); expiryErr == nil {
+			state.SetCertificateExpiry(expiresAt)
+		} else {
+			logger.Warn("client certificate expiry unavailable", "error", expiryErr)
+		}
+	}
 	server := health.NewServer(cfg.HealthAddress, logger, state)
 	server.OnShutdown(stop)
 	server.SetReady(cfg.GrpcAddress == "")
@@ -215,6 +222,11 @@ func run() int {
 					continue
 				}
 				state.Configure(enrolled.NodeID, enrolled.GrpcAddress)
+				if expiresAt, expiryErr := config.ClientCertificateExpiry(enrolled.ClientCert); expiryErr == nil {
+					state.SetCertificateExpiry(expiresAt)
+				} else {
+					logger.Warn("client certificate expiry unavailable", "error", expiryErr)
+				}
 				server.SetReady(false)
 				session.Run(ctx, enrolled, version, logger, server.SetReady, state)
 				if lock != nil {

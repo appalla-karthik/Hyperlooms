@@ -43,6 +43,8 @@ func TestConsoleIsLoopbackOnlyAndReportsLiveState(t *testing.T) {
 	state := status.New("provider-a", "test-version", "node-a", "control.example:9090")
 	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)), state)
 	state.ReportGPUs([]status.GPU{{UUID: "GPU-a", Model: "Test GPU", VRAMBytes: 8589934592}})
+	expiresAt := time.Now().Add(12 * time.Hour).UTC()
+	state.SetCertificateExpiry(expiresAt)
 	state.Connected()
 
 	request := httptest.NewRequest(http.MethodGet, "http://localhost:9091/api/status", nil)
@@ -56,7 +58,8 @@ func TestConsoleIsLoopbackOnlyAndReportsLiveState(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.AgentID != "provider-a" || got.Connection != "connected" || len(got.GPUs) != 1 {
+	if got.AgentID != "provider-a" || got.Connection != "connected" || len(got.GPUs) != 1 ||
+		got.CertificateExpiresAt == nil || !got.CertificateExpiresAt.Equal(expiresAt) {
 		t.Fatalf("unexpected status response: %+v", got)
 	}
 

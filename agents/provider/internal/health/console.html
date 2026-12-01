@@ -133,8 +133,10 @@
               <div><dt>Readiness</dt><dd id="readiness">Checking</dd></div>
               <div><dt>Last authenticated</dt><dd id="last-connected">Never</dd></div>
               <div><dt>Last heartbeat</dt><dd id="heartbeat-detail">Never</dd></div>
+              <div><dt>Device certificate</dt><dd id="certificate-expiry">Not installed</dd></div>
               <div><dt>Transport</dt><dd>Outbound gRPC / mTLS</dd></div>
             </dl>
+            <div id="certificate-warning" class="diagnostic" role="status" hidden><div class="diagnostic-label"><span class="diagnostic-icon" aria-hidden="true">!</span> CERTIFICATE RENEWAL</div><p id="certificate-warning-message"></p></div>
             <div id="diagnostic" class="diagnostic" hidden><div class="diagnostic-label"><span class="diagnostic-icon" aria-hidden="true">!</span> DIAGNOSTIC</div><p id="diagnostic-message"></p></div>
           </section>
         </div>
