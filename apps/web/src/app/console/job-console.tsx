@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { summarizeJobs, type JobOverview } from "./workspace-summary";
 import styles from "./console.module.css";
 
 type Recipe = {
@@ -31,11 +32,16 @@ const example = JSON.stringify(
   2,
 );
 
-export function JobConsole() {
+export function JobConsole({
+  onOverview,
+}: {
+  onOverview?: (overview: JobOverview | null) => void;
+}) {
   const [snapshot, setSnapshot] = useState<Snapshot>({ recipes: [], jobs: [] });
   const [recipeId, setRecipeId] = useState("");
   const [input, setInput] = useState(example);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -50,15 +56,21 @@ export function JobConsole() {
         );
       const next = (await response.json()) as Snapshot;
       setSnapshot(next);
+      setLoadError(false);
+      onOverview?.(summarizeJobs(next));
       setRecipeId((current) => current || next.recipes[0]?.recipeId || "");
     } catch (error) {
+      setSnapshot({ recipes: [], jobs: [] });
+      setRecipeId("");
+      setLoadError(true);
+      onOverview?.(null);
       setMessage(
         error instanceof Error ? error.message : "Could not load jobs",
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onOverview]);
 
   useEffect(() => {
     const initial = window.setTimeout(() => {
@@ -137,7 +149,7 @@ export function JobConsole() {
     <div className={styles.grid}>
       <section className={styles.panel} aria-labelledby="new-job">
         <div className={styles.panelHead}>
-          <span className={styles.technical}>01 / NEW WORKLOAD</span>
+          <span className={styles.technical}>NEW WORKLOAD</span>
           <span className={styles.rule} />
         </div>
         <h2 id="new-job">Prepare a job</h2>
@@ -177,13 +189,12 @@ export function JobConsole() {
           />
           <button
             className={styles.primary}
-            disabled={!recipeId || busy || loading}
+            disabled={!recipeId || busy || loading || loadError}
           >
             {busy ? "Submitting…" : "Queue workload"}
-            <span aria-hidden="true">↗</span>
           </button>
         </form>
-        {!snapshot.recipes.length && !loading && (
+        {!snapshot.recipes.length && !loading && !loadError && (
           <p className={styles.caveat}>
             No operator-approved image is currently enabled. Submission stays
             disabled until the recipe passes its qualification gate.
@@ -197,7 +208,7 @@ export function JobConsole() {
       </section>
       <section className={styles.panel} aria-labelledby="job-list">
         <div className={styles.panelHead}>
-          <span className={styles.technical}>02 / YOUR JOBS</span>
+          <span className={styles.technical}>YOUR JOBS</span>
           <span className={styles.rule} />
         </div>
         <div className={styles.listHeading}>
@@ -207,7 +218,7 @@ export function JobConsole() {
             className={styles.refresh}
             onClick={() => void refresh()}
           >
-            Refresh ↻
+            Refresh
           </button>
         </div>
         <p className={styles.hint}>
@@ -215,6 +226,10 @@ export function JobConsole() {
         </p>
         {loading ? (
           <p className={styles.empty}>Loading jobs…</p>
+        ) : loadError ? (
+          <p className={styles.empty}>
+            Job activity is unavailable. Refresh after the connection returns.
+          </p>
         ) : snapshot.jobs.length === 0 ? (
           <div className={styles.empty}>
             No jobs yet. An approved recipe will appear when the operator makes
@@ -242,7 +257,7 @@ export function JobConsole() {
                   {job.stopRequested && <span>Stop requested</span>}
                   {job.state === "SUCCEEDED" && (
                     <a href={`/api/console/jobs/${job.jobId}/result`}>
-                      Download verified artifact ↗
+                      Download verified artifact
                     </a>
                   )}
                   {!job.stopRequested &&

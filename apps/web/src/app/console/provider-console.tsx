@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { summarizeProviders, type ProviderOverview } from "./workspace-summary";
 import styles from "./console.module.css";
 
 type Provider = {
@@ -23,7 +24,11 @@ type InviteStatus = {
   nodeId: string | null;
 };
 
-export function ProviderConsole() {
+export function ProviderConsole({
+  onOverview,
+}: {
+  onOverview?: (overview: ProviderOverview | null) => void;
+}) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -150,14 +155,18 @@ export function ProviderConsole() {
         cache: "no-store",
       });
       if (!response.ok) throw new Error("Provider status unavailable");
-      setProviders((await response.json()) as Provider[]);
+      const next = (await response.json()) as Provider[];
+      setProviders(next);
+      onOverview?.(summarizeProviders(next));
       setError("");
     } catch {
+      setProviders([]);
+      onOverview?.(null);
       setError("Could not refresh provider status. Try again shortly.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [onOverview]);
 
   useEffect(() => {
     const update = () => {
@@ -175,7 +184,7 @@ export function ProviderConsole() {
   return (
     <section className={styles.providerPanel} aria-labelledby="my-providers">
       <div className={styles.panelHead}>
-        <span className={styles.technical}>03 / YOUR MACHINES</span>
+        <span className={styles.technical}>YOUR MACHINES</span>
         <span className={styles.rule} />
       </div>
       <div className={styles.listHeading}>
@@ -291,6 +300,10 @@ export function ProviderConsole() {
       )}
       {loading ? (
         <p className={styles.empty}>Loading provider status...</p>
+      ) : error ? (
+        <p className={styles.empty}>
+          Machine status is unavailable. Refresh after the connection returns.
+        </p>
       ) : providers.length === 0 ? (
         <p className={styles.empty}>
           No provider machine is linked to this account yet. Installation alone

@@ -29,7 +29,7 @@ The hero background at `public/hero-horizon.png` was generated specifically for 
 - `src/components/network-experience.tsx`: builder/provider tabs with arrow-key, Home, and End navigation; every workflow is labeled as planned.
 - `src/app/page.tsx`: server-rendered product narrative, actual Phase 0 milestones, native FAQ disclosures, and repository links.
 
-The requester console adds client-side job refresh and form state. There are no fabricated capacity counters, testimonials, or active-job records. Do not remove the development disclosures until live host evidence exists.
+The signed-in requester console is a local operator workspace with job submission/activity and owner-linked machines. Its counts come from the owner-scoped APIs: Online means certificate-authenticated recent presence; Available additionally requires verified enrollment, GPU review, and accepting-jobs state. A disconnected API shows unavailable counts instead of zero or stale Online records. It refreshes every 10 seconds. There are no fabricated capacity counters, testimonials, or active-job records. Do not remove the development disclosures until live host evidence exists.
 
 ## Browser checks
 
@@ -40,7 +40,7 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-The test runner starts a local dev server on port 3100 and stops it afterwards. It checks desktop/mobile rendering, horizontal overflow, local font availability, anchor targets, tab interactions, FAQ interactions, mobile-menu dismissal, and automated WCAG A/AA rules for both role views. Automated accessibility tests are a baseline, not a claim of complete accessibility certification. Screenshots and failure traces are written to the git-ignored `test-results/` directory.
+The test runner starts a local dev server on port 3100 and stops it afterwards. It checks desktop/mobile rendering, horizontal overflow, local font availability, anchor targets, tab interactions, FAQ interactions, mobile-menu dismissal, and automated WCAG A/AA rules for both role views. The signed-in workspace test uses a loopback-only test session and mocked owner API responses; it checks status counts, API-failure handling, and accessibility but does **not** prove live OIDC, a real connected provider, or remote execution. Automated accessibility tests are a baseline, not a claim of complete accessibility certification. Screenshots and failure traces are written to the git-ignored `test-results/` directory.
 
 To check an already-running app using an installed Chrome browser:
 

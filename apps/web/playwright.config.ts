@@ -1,6 +1,20 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const externalServer = process.env.PLAYWRIGHT_BASE_URL;
+const localPreviewEnvironment = externalServer
+  ? undefined
+  : {
+      HYPERLOOMS_WEB_ORIGIN: "http://127.0.0.1:3100",
+      HYPERLOOMS_WEB_OIDC_ISSUER: "http://127.0.0.1:8180/realms/hyperlooms-dev",
+      HYPERLOOMS_WEB_OIDC_CLIENT_ID: "hyperlooms-local-client",
+      HYPERLOOMS_WEB_API_ORIGIN: "http://127.0.0.1:19000",
+      // The runner and its test workers load this config independently. A
+      // fixed, test-only key lets both seal the same loopback session cookie.
+      HYPERLOOMS_WEB_SESSION_KEY: Buffer.alloc(32, 0x4c).toString("base64"),
+      HYPERLOOMS_WEB_ALLOW_INSECURE_LOCAL: "true",
+    };
+if (localPreviewEnvironment)
+  Object.assign(process.env, localPreviewEnvironment);
 
 export default defineConfig({
   testDir: "./tests",
@@ -34,6 +48,7 @@ export default defineConfig({
     : {
         command: "pnpm dev --hostname 127.0.0.1 --port 3100",
         url: "http://127.0.0.1:3100",
+        env: localPreviewEnvironment,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
       },

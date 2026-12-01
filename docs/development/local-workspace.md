@@ -14,6 +14,8 @@ From the repository root in PowerShell:
 
 The script validates Compose settings, keeps infrastructure ports on `127.0.0.1`, starts services, waits for the identity issuer and application health endpoints, and opens `http://localhost:3000/console`. It prints the log directory if a service fails. Leave its PowerShell window open; **Ctrl+C** stops the Java and web processes it launched. Docker infrastructure remains running for reuse. The web session key is random per launch, so previous local browser sessions must sign in again after a restart. Create a temporary requester account in the local Keycloak admin console as described in the [identity guide](../../infrastructure/identity/README.md); self-registration is off.
 
+After sign-in, the workspace shows your jobs, approved recipes, and linked machines from owner-scoped control-plane APIs. An Online machine has authenticated recent presence; Available is a separate, stronger scheduling state. API errors show unavailable counts and hide stale machine/job records rather than presenting old status as current. The browser test uses mock responses for this UI; a real two-PC Online report still requires certificate onboarding and an authenticated heartbeat.
+
 For a source rebuild without opening a browser:
 
 ```powershell
