@@ -4,7 +4,7 @@ This is the operator/requester PC's supervised **local preview**, not a public d
 
 ## Start
 
-Install Java 17+, Node.js 22+, Docker Desktop/Compose, and the repository's web dependencies (`pnpm install --frozen-lockfile` from the repository root). The launcher fingerprints the Java and web source/configuration inputs and rebuilds each component if its current build is absent or stale. It reuses unchanged builds; `-Build` forces both rebuilds. This prevents the localhost console from serving an older UI after a source update. Set local infrastructure credentials in a private `.env` only if you need to override the development defaults. Never commit `.env` or use this Keycloak `start-dev` realm on a public network.
+Install Java 17+, Node.js 22+, Docker Desktop/Compose, and the repository's web dependencies (`pnpm install --frozen-lockfile` from the repository root). The launcher fingerprints the Java and web source/configuration inputs and rebuilds each component if its current build is absent or stale. It reuses unchanged builds; `-Build` forces both rebuilds. This prevents the localhost console from serving an older UI after a source update. The browser is served by the generated standalone production server, with its static/public assets copied into that build and its listener bound to loopback. Set local infrastructure credentials in a private `.env` only if you need to override the development defaults. Never commit `.env` or use this Keycloak `start-dev` realm on a public network.
 
 From the repository root in PowerShell:
 

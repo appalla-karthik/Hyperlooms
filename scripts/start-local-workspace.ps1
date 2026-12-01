@@ -22,8 +22,9 @@ $composeFile = Join-Path $workspace 'infrastructure/compose/compose.yaml'
 $javaProject = Join-Path $workspace 'services/control-plane'
 $webProject = Join-Path $workspace 'apps/web'
 $jar = Join-Path $javaProject 'build/libs/hyperlooms-control-plane-0.1.0-SNAPSHOT.jar'
-$next = Join-Path $webProject 'node_modules/next/dist/bin/next'
 $buildId = Join-Path $webProject '.next/BUILD_ID'
+$standaloneApp = Join-Path $webProject '.next/standalone/apps/web'
+$standaloneServer = Join-Path $standaloneApp 'server.js'
 $logs = Join-Path $workspace 'tmp/local-workspace'
 $controlStamp = Join-Path $logs 'control-plane-source.sha256'
 $webStamp = Join-Path $logs 'web-source.sha256'
@@ -299,6 +300,8 @@ try {
         HYPERLOOMS_WEB_OIDC_CLIENT_ID = 'hyperlooms-local-client'
         HYPERLOOMS_WEB_SESSION_KEY = $sessionKey
         HYPERLOOMS_WEB_ALLOW_INSECURE_LOCAL = 'true'
+        PORT = '3000'
+        HOSTNAME = '127.0.0.1'
     }
 
     New-Item -ItemType Directory -Force -Path $logs | Out-Null
@@ -330,7 +333,7 @@ try {
         if (-not (Test-Path -LiteralPath $jar -PathType Leaf)) { throw 'Control-plane JAR is missing after build.' }
         [IO.File]::WriteAllText($controlStamp, $controlSource)
     }
-    if (-not (Test-Path -LiteralPath $next -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $webProject 'node_modules/next/dist/bin/next') -PathType Leaf)) {
         throw 'Web dependencies are missing. Run pnpm install --frozen-lockfile at the repository root.'
     }
     $webSource = Get-SourceFingerprint `
@@ -340,14 +343,29 @@ try {
           (Join-Path $webProject 'postcss.config.mjs'),
           (Join-Path $workspace 'pnpm-lock.yaml')) `
         @((Join-Path $webProject 'src'), (Join-Path $webProject 'public'))
-    if ($Build -or -not (Test-BuildCurrent $buildId $webStamp $webSource)) {
+    if ($Build -or -not (Test-BuildCurrent $buildId $webStamp $webSource) -or
+        -not (Test-Path -LiteralPath $standaloneServer -PathType Leaf)) {
         Write-Host 'Building the browser console...'
         if (Test-Path -LiteralPath $webStamp) { Remove-Item -LiteralPath $webStamp }
         $pnpm = Assert-Command 'pnpm'
         & $pnpm --dir $webProject build
         if ($LASTEXITCODE -ne 0) { throw 'Web build failed.' }
         if (-not (Test-Path -LiteralPath $buildId -PathType Leaf)) { throw 'Browser build ID is missing after build.' }
+        if (-not (Test-Path -LiteralPath $standaloneServer -PathType Leaf)) { throw 'Standalone browser server is missing after build.' }
         [IO.File]::WriteAllText($webStamp, $webSource)
+    }
+    $staticSource = Join-Path $webProject '.next/static'
+    $standaloneStatic = Join-Path $standaloneApp '.next/static'
+    if (-not (Test-Path -LiteralPath $standaloneStatic -PathType Container)) {
+        if (-not (Test-Path -LiteralPath $staticSource -PathType Container)) {
+            throw 'Browser static assets are missing after build.'
+        }
+        Copy-Item -LiteralPath $staticSource -Destination (Join-Path $standaloneApp '.next') -Recurse
+    }
+    $publicSource = Join-Path $webProject 'public'
+    $standalonePublic = Join-Path $standaloneApp 'public'
+    if (-not (Test-Path -LiteralPath $standalonePublic -PathType Container)) {
+        Copy-Item -LiteralPath $publicSource -Destination $standaloneApp -Recurse
     }
 
     $controlProcess = Start-Process -FilePath $java -ArgumentList @('-jar', ('"' + $jar + '"')) `
@@ -355,8 +373,8 @@ try {
         -RedirectStandardOutput (Join-Path $logs 'control-plane.out.log') `
         -RedirectStandardError (Join-Path $logs 'control-plane.err.log')
     Wait-Http 'http://127.0.0.1:8080/actuator/health' 60 $controlProcess
-    $webProcess = Start-Process -FilePath $node -ArgumentList @(('"' + $next + '"'), 'start', '-p', '3000', '-H', '127.0.0.1') `
-        -WorkingDirectory $webProject -WindowStyle Hidden -PassThru `
+    $webProcess = Start-Process -FilePath $node -ArgumentList @(('"' + $standaloneServer + '"')) `
+        -WorkingDirectory $standaloneApp -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $logs 'web.out.log') `
         -RedirectStandardError (Join-Path $logs 'web.err.log')
     Wait-Http 'http://127.0.0.1:3000/' 60 $webProcess

@@ -139,6 +139,32 @@ jobs:
       - run: pnpm test:e2e
         timeout-minutes: 10
       - run: pnpm build
+      - name: Smoke generated standalone browser server
+        run: |
+          set -euo pipefail
+          app=.next/standalone/apps/web
+          test -f "$app/server.js"
+          mkdir -p "$app/.next"
+          cp -R .next/static "$app/.next/static"
+          cp -R public "$app/public"
+          PORT=3101 HOSTNAME=127.0.0.1 node "$app/server.js" >"$RUNNER_TEMP/standalone-web.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          ready=false
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:3101/console >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != true ]; then
+            tail -n 80 "$RUNNER_TEMP/standalone-web.log"
+            exit 1
+          fi
+          asset="$(find .next/static -type f -print -quit)"
+          test -n "$asset"
+          curl --silent --show-error --fail "http://127.0.0.1:3101/_next/static/${asset#.next/static/}" >/dev/null
 
   infrastructure:
     name: Infrastructure definition
