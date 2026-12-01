@@ -15,29 +15,29 @@
     <aside class="sidebar" aria-label="Console navigation">
       <a class="wordmark" href="#overview" aria-label="Hyperlooms, overview">Hyperlooms<span class="wordmark-period">.</span></a>
       <div class="sidebar-rule"></div>
-      <div class="sidebar-label">PROVIDER / LOCAL</div>
+      <div class="sidebar-label">ON THIS PC</div>
       <nav aria-label="Sections">
-        <a class="nav-link active" href="#overview"><span class="nav-index">01</span> Overview <span aria-hidden="true">&#8599;</span></a>
-        <a class="nav-link" href="#setup"><span class="nav-index">02</span> Compatibility <span aria-hidden="true">&#8599;</span></a>
-        <a class="nav-link" href="#pairing"><span class="nav-index">03</span> Pairing <span aria-hidden="true">&#8599;</span></a>
-        <a class="nav-link" href="#hardware"><span class="nav-index">04</span> Hardware <span aria-hidden="true">&#8599;</span></a>
-        <a class="nav-link" href="#activity"><span class="nav-index">05</span> Activity <span aria-hidden="true">&#8599;</span></a>
+        <a class="nav-link active" href="#overview">Overview</a>
+        <a class="nav-link" href="#setup">Compatibility</a>
+        <a class="nav-link" href="#pairing">Pairing</a>
+        <a class="nav-link" href="#hardware">Hardware</a>
+        <a class="nav-link" href="#activity">Activity</a>
       </nav>
-      <div class="sidebar-bottom"><span class="sidebar-signal" aria-hidden="true"></span><span>ON THIS MACHINE<br><small>Not a public dashboard</small></span></div>
+      <div class="sidebar-bottom">Local provider console<br><small>Not a public dashboard</small></div>
     </aside>
 
     <div class="workspace">
       <header class="topbar">
-        <div class="topbar-title"><span class="topbar-slash" aria-hidden="true">/</span> PROVIDER CONSOLE <span class="topbar-separator">&middot;</span> PHASE 1</div>
-        <div class="topbar-right"><span class="topbar-local">LOCAL INTERFACE</span><button id="refresh-button" class="refresh-button" type="button" aria-label="Refresh status now"><span aria-hidden="true">&#8635;</span> Refresh</button><button id="stop-button" class="refresh-button stop-button" type="button">Stop agent</button></div>
+        <div class="topbar-title">Provider workspace <span class="topbar-separator">/</span> This machine</div>
+        <div class="topbar-right"><span class="topbar-local">Private preview</span><button id="refresh-button" class="refresh-button" type="button" aria-label="Refresh status now">Refresh</button><button id="stop-button" class="refresh-button stop-button" type="button">Stop agent</button></div>
       </header>
 
       <main id="overview">
         <section class="intro" aria-labelledby="page-title">
           <div class="intro-copy">
-            <div class="section-number">SYSTEM OVERVIEW <span> / 001</span></div>
-            <h1 id="page-title">Provider<br><em>overview.</em></h1>
-            <p>One clear view of this provider agent: its secure connection, reported hardware, and local activity.</p>
+            <div class="section-number">PROVIDER STATUS</div>
+            <h1 id="page-title">This machine</h1>
+            <p>Review this PC's connection, hardware check, and activity. A connection does not approve its GPU or enable jobs.</p>
           </div>
           <div class="connection-card">
             <div class="connection-card-label">NETWORK SESSION</div>
@@ -47,13 +47,13 @@
         </section>
 
         <section class="summary" aria-label="Agent identity and control plane">
-          <article class="summary-item"><div class="summary-index">01 / AGENT</div><div id="agent-id" class="summary-value">-</div><div id="agent-version" class="summary-detail">Version -</div></article>
-          <article class="summary-item"><div class="summary-index">02 / NODE IDENTITY</div><div id="node-id" class="summary-value mono">Not enrolled</div><div class="summary-detail">Certificate-bound identity</div></article>
-          <article class="summary-item"><div class="summary-index">03 / CONTROL PLANE</div><div id="control-plane" class="summary-value mono">Not configured</div><div id="last-heartbeat" class="summary-detail">No heartbeat yet</div></article>
+          <article class="summary-item"><div class="summary-index">AGENT</div><div id="agent-id" class="summary-value">-</div><div id="agent-version" class="summary-detail">Version -</div></article>
+          <article class="summary-item"><div class="summary-index">NODE IDENTITY</div><div id="node-id" class="summary-value mono">Not enrolled</div><div class="summary-detail">Certificate-bound identity</div></article>
+          <article class="summary-item"><div class="summary-index">CONTROL PLANE</div><div id="control-plane" class="summary-value mono">Not configured</div><div id="last-heartbeat" class="summary-detail">No heartbeat yet</div></article>
         </section>
 
         <section class="setup-progress" aria-labelledby="progress-title">
-          <div class="setup-progress-heading"><div><div class="section-number">FIRST-RUN SETUP <span> / THIS PC</span></div><h2 id="progress-title">From install to online.</h2></div><p>Each check is independent. A connected PC is not automatically approved to share its GPU.</p></div>
+          <div class="setup-progress-heading"><div><div class="section-number">FIRST-RUN SETUP</div><h2 id="progress-title">From install to online</h2></div><p>Each check is independent. A connected PC is not automatically approved to share its GPU.</p></div>
           <ol class="setup-progress-steps" aria-live="polite">
             <li id="progress-software" data-state="complete"><span class="progress-index">01</span><span class="progress-copy"><strong>Agent running</strong><small>The local provider agent and console are running on this PC.</small></span><span class="progress-state">COMPLETE</span></li>
             <li id="progress-compute" data-state="pending"><span class="progress-index">02</span><span class="progress-copy"><strong>Local GPU check</strong><small>Run a local hardware and workload check. This does not approve a GPU.</small></span><span class="progress-state">PENDING</span></li>
@@ -69,16 +69,16 @@
               <h2 id="setup-title">Windows AMD compatibility<span class="heading-period">.</span></h2>
               <p>On first launch, this console checks the Windows GPU and attempts a small PyTorch/DirectML calculation. If the runtime is missing, install it below, then rerun the GPU check. A pass confirms local GPU compute; it does not enroll the machine or enable jobs.</p>
             </div>
-            <button id="setup-check-button" class="setup-check-button" type="button">Run GPU check <span aria-hidden="true">&#8599;</span></button>
+            <button id="setup-check-button" class="setup-check-button" type="button">Run GPU check</button>
           </div>
           <div id="managed-runtime" class="managed-runtime">
             <div><strong>Install the DirectML runtime on this PC</strong><p>Optional private-preview setup. Uses an existing Python 3.11 x64 installation to create an isolated Hyperlooms environment. Downloads about 230 MiB of pinned, SHA-256-checked PyTorch wheels and requires at least 2 GiB free. No GPU is shared or enrolled.</p></div>
-            <button id="runtime-install-button" class="setup-check-button" type="button">Install runtime <span aria-hidden="true">&#8599;</span></button>
+            <button id="runtime-install-button" class="setup-check-button" type="button">Install runtime</button>
           </div>
           <div id="runtime-install-status" class="setup-check-status" role="status">Managed runtime setup has not started.</div>
           <form id="python-form" class="identity-form">
             <label for="python-path">PyTorch/DirectML Python executable</label>
-            <div class="identity-row"><input id="python-path" name="pythonPath" type="text" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="C:\Users\you\...\.venv-directml\Scripts\python.exe"><button id="python-save-button" class="setup-check-button" type="submit">Use this Python <span aria-hidden="true">&#8599;</span></button></div>
+            <div class="identity-row"><input id="python-path" name="pythonPath" type="text" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="C:\Users\you\...\.venv-directml\Scripts\python.exe"><button id="python-save-button" class="setup-check-button" type="submit">Use this Python</button></div>
             <p class="panel-note">Advanced option: select an existing python.exe with torch and torch-directml instead of using the managed installer. The path stays on this PC; saving it does not enable jobs.</p>
           </form>
           <div id="python-status" class="setup-check-status" role="status">Checking selected runtime.</div>
@@ -92,7 +92,7 @@
           <p class="pairing-intro">After a trusted operator redeems your invitation, enter the pending node ID here. This PC creates its own private key and a public certificate request. The key never leaves this machine. Certificate signing and automatic pairing are not available in this preview.</p>
           <form id="identity-form" class="identity-form">
             <label for="identity-node-id">Pending node ID</label>
-            <div class="identity-row"><input id="identity-node-id" name="nodeId" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000"><button id="identity-button" class="setup-check-button" type="submit">Create request <span aria-hidden="true">&#8599;</span></button></div>
+            <div class="identity-row"><input id="identity-node-id" name="nodeId" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000"><button id="identity-button" class="setup-check-button" type="submit">Create request</button></div>
           </form>
           <div id="identity-status" class="setup-check-status" role="status">No device identity created in this session.</div>
           <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><div class="identity-actions"><button id="download-csr-button" class="refresh-button" type="button">Download public request</button><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div></div>
@@ -107,7 +107,7 @@
               <label for="activation-address">Control plane address</label><input id="activation-address" type="text" required autocomplete="off" spellcheck="false" placeholder="192.168.1.10:9090">
               <label for="activation-cert">Signed provider certificate (PEM)</label><textarea id="activation-cert" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
               <label for="activation-ca">Server CA certificate (PEM)</label><textarea id="activation-ca" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-              <button id="activation-button" class="setup-check-button" type="submit">Activate connection <span aria-hidden="true">&#8599;</span></button>
+              <button id="activation-button" class="setup-check-button" type="submit">Activate connection</button>
             </form>
             <div id="activation-status" class="setup-check-status" role="status">Not activated in this session.</div>
           </details>
@@ -115,7 +115,7 @@
 
         <div class="content-grid">
           <section id="hardware" class="panel hardware-panel" aria-labelledby="gpu-title">
-            <div class="panel-topline"><span>HARDWARE INVENTORY</span><span>01 / 02</span></div>
+            <div class="panel-topline"><span>HARDWARE INVENTORY</span><span>LOCAL REPORT</span></div>
             <div class="panel-heading"><h2 id="gpu-title">Detected GPUs<span class="heading-period">.</span></h2><span id="gpu-count" class="counter">0 detected</span></div>
             <div id="gpu-list" class="gpu-list"><p class="empty">Waiting for hardware discovery.</p></div>
             <p class="panel-note">Discovery reads the local NVIDIA driver. A detected GPU is only a claim; it is not verified or available for jobs until the control plane approves it.</p>
@@ -127,7 +127,7 @@
           </section>
 
           <section class="panel session-panel" aria-labelledby="details-title">
-            <div class="panel-topline"><span>CONNECTION</span><span>02 / 02</span></div>
+            <div class="panel-topline"><span>CONNECTION</span><span>SESSION DETAILS</span></div>
             <h2 id="details-title">Session details<span class="heading-period">.</span></h2>
             <dl class="details">
               <div><dt>Readiness</dt><dd id="readiness">Checking</dd></div>
@@ -148,7 +148,7 @@
         </section>
 
         <section class="next-step" aria-labelledby="next-title">
-          <div class="next-step-mark" aria-hidden="true">&rarr;</div>
+          <div class="next-step-mark" aria-hidden="true">i</div>
           <div><div class="next-step-label">CURRENT STAGE / WHAT COMES NEXT</div><h2 id="next-title">Setup guidance</h2><p id="next-message">Checking this agent's configuration.</p></div>
         </section>
       </main>
