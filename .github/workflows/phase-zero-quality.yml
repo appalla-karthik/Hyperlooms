@@ -216,6 +216,7 @@ jobs:
           HYPERLOOMS_REQUESTER_JWK_SET_URI: http://localhost:8180/realms/hyperlooms-dev/protocol/openid-connect/certs
           HYPERLOOMS_REQUESTER_AUDIENCE: hyperlooms-api
           HYPERLOOMS_REQUESTER_ALLOW_INSECURE_LOCAL_ISSUER: "true"
+          HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED: "true"
           HYPERLOOMS_ARTIFACT_BUCKET: hyperlooms-artifacts
           HYPERLOOMS_S3_ACCESS_KEY: hyperlooms-local
           HYPERLOOMS_S3_SECRET_KEY: local-development-only-change-me
