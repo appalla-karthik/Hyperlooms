@@ -2,6 +2,12 @@
 
 This is an evidence ledger, not a completion certificate. Phase 1 remains in progress.
 
+## 2026-12-01 terminal staging lifecycle increment
+
+- Added opt-in, multi-instance-safe cleanup for staging objects of terminal jobs older than the configured retention. The worker locks one PostgreSQL job row with `SKIP LOCKED`, deletes at most 64 exact-prefix S3 objects per transaction, and records completion only after the prefix is empty. Verified inputs, results, active jobs, and recent terminal jobs are outside its scope.
+- Focused live PostgreSQL integration tests passed (4 tests, zero failures) for state/age scoping, retry after a partial object-store failure, bounded paging, and out-of-prefix rejection. Two live S3-compatible integration tests passed, including a scoped delete that retained the verified object. This is a local software check; the scheduled worker is disabled by default and has not run against production storage.
+- Abandoned `CREATED` jobs, verified-input/result retention, production bucket policy, and a complete remote GPU job remain open.
+
 ## 2026-11-29 private Windows AMD/DirectML software lane
 
 - Added an explicit execution-backend contract across the gRPC capability/command messages, Flyway V13 GPU/recipe/command records, scheduler matching, durable agent command journal, and backend-specific result validation. CUDA remains the default for existing protocol-v1 reports. The Windows lane requires separate default-off server/operator/agent gates, mTLS enrollment, manual hardware review, and an explicit one-test availability transition.
