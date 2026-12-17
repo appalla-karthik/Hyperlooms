@@ -20,6 +20,8 @@ permissions:
 jobs:
   package:
     runs-on: windows-2025
+    env:
+      PREVIEW_VERSION: 0.1.1-private
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -61,9 +63,10 @@ jobs:
         shell: pwsh
         working-directory: agents/provider
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           go test ./...
           New-Item -ItemType Directory -Force dist | Out-Null
-          go build -trimpath -ldflags '-s -w' -o dist/hyperlooms-agent-windows-amd64.exe ./cmd/hyperlooms-agent
+          go build -trimpath -ldflags "-s -w -X main.version=$env:PREVIEW_VERSION -X main.commit=$env:GITHUB_SHA" -o dist/hyperlooms-agent-windows-amd64.exe ./cmd/hyperlooms-agent
           go build -trimpath -ldflags '-s -w -H windowsgui' -o dist/hyperlooms-launcher-windows-amd64.exe ./cmd/hyperlooms-launcher
           go build -trimpath -ldflags '-s -w' -o dist/hyperlooms-lan-test-pki-windows-amd64.exe ./cmd/hyperlooms-lan-test-pki
       - name: Compile unsigned per-user installer
@@ -71,7 +74,7 @@ jobs:
         run: |
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (-not (Test-Path -LiteralPath $compiler)) { throw 'Inno Setup compiler is unavailable on this runner' }
-          & $compiler '/DPackageVersion=0.1.0-private' '/Oagents\provider\dist' 'agents\provider\packaging\windows\provider-preview.iss'
+          & $compiler "/DPackageVersion=$env:PREVIEW_VERSION" '/Oagents\provider\dist' 'agents\provider\packaging\windows\provider-preview.iss'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Record installer checksum
         shell: pwsh
@@ -105,8 +108,10 @@ jobs:
           if (-not (Test-Path -LiteralPath $agent) -or -not (Test-Path -LiteralPath $launcher)) {
             throw 'Installed agent or launcher is missing'
           }
-          & $agent version
-          if ($LASTEXITCODE -ne 0) { throw 'Installed agent version command failed' }
+          $version = & $agent version
+          if ($LASTEXITCODE -ne 0 -or $version -ne "hyperlooms-agent $env:PREVIEW_VERSION ($env:GITHUB_SHA)") {
+            throw 'Installed agent does not match the preview build'
+          }
           try {
             & $launcher --background
             $online = $false
@@ -128,8 +133,8 @@ jobs:
             try {
               Push-Location agents/provider
               try {
-                go test ./tests/installed -run '^TestInstalledAgentMtlsHelloAndHeartbeat$' -count=1 -v
-                if ($LASTEXITCODE -ne 0) { throw 'Installed Windows agent mTLS smoke failed' }
+                go test ./tests/installed -run '^TestInstalled(LauncherLifecycle|AgentMtlsHelloAndHeartbeat)$' -count=1 -v
+                if ($LASTEXITCODE -ne 0) { throw 'Installed launcher or agent mTLS smoke failed' }
               } finally {
                 Pop-Location
               }

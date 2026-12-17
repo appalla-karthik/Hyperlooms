@@ -137,6 +137,7 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func (s *Server) live(writer http.ResponseWriter, _ *http.Request) {
+	writer.Header().Set("X-Hyperlooms-Agent", "provider-v1")
 	writeJSON(writer, http.StatusOK, response{Status: "UP", Phase: "FOUNDATION"})
 }
 

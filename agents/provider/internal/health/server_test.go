@@ -39,6 +39,15 @@ func TestReadinessReflectsServerState(t *testing.T) {
 	}
 }
 
+func TestLiveProbeIdentifiesProviderAgent(t *testing.T) {
+	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	response := httptest.NewRecorder()
+	server.live(response, httptest.NewRequest(http.MethodGet, "/health/live", nil))
+	if response.Code != http.StatusOK || response.Header().Get("X-Hyperlooms-Agent") != "provider-v1" {
+		t.Fatalf("provider live probe is missing its identity marker: %d", response.Code)
+	}
+}
+
 func TestConsoleIsLoopbackOnlyAndReportsLiveState(t *testing.T) {
 	state := status.New("provider-a", "test-version", "node-a", "control.example:9090")
 	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)), state)

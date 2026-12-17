@@ -1,7 +1,7 @@
 ; Private Windows x64 preview. This installs a local-only agent console, not an
 ; enrolled or workload-enabled provider. The CI artifact is intentionally unsigned.
 #ifndef PackageVersion
-  #define PackageVersion "0.1.0-private"
+  #define PackageVersion "0.1.1-private"
 #endif
 
 [Setup]
@@ -29,7 +29,7 @@ Source: "{#SourcePath}..\..\dist\hyperlooms-agent-windows-amd64.exe"; DestDir: "
 Source: "{#SourcePath}..\..\dist\hyperlooms-launcher-windows-amd64.exe"; DestDir: "{app}"; DestName: "hyperlooms-launcher.exe"; Flags: ignoreversion
 
 [Tasks]
-Name: autostart; Description: "Start the local provider console when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
+Name: autostart; Description: "Start the provider agent in the background when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Icons]
 Name: "{group}\Hyperlooms Provider"; Filename: "{app}\hyperlooms-launcher.exe"

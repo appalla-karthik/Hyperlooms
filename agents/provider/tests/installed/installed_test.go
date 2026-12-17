@@ -36,6 +36,97 @@ import (
 
 const smokeNodeID = "cafe0000-0000-4000-8000-000000000001"
 
+// Exercise the actual GUI launcher without opening a browser or using the
+// user's profile. Only stop a process reporting this test's unique agent ID.
+func TestInstalledLauncherLifecycle(t *testing.T) {
+	agent := os.Getenv("HYPERLOOMS_INSTALLED_AGENT")
+	if agent == "" || runtime.GOOS != "windows" {
+		t.Skip("requires Windows provider preview binaries")
+	}
+	launcher := filepath.Join(filepath.Dir(agent), "hyperlooms-launcher.exe")
+	root := t.TempDir()
+	logDir := filepath.Join(root, "Hyperlooms", "logs")
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := listener.Addr().String()
+	base := "http://" + address
+	id := fmt.Sprintf("preview-%d", time.Now().UnixNano())
+	var env []string
+	for _, item := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(item), "HYPERLOOMS_") {
+			env = append(env, item)
+		}
+	}
+	env = append(env, "LOCALAPPDATA="+root, "HYPERLOOMS_AGENT_ID="+id,
+		"HYPERLOOMS_AGENT_HEALTH_ADDRESS="+address)
+	run := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, launcher, "--background")
+		cmd.Env = env
+		return cmd.Run()
+	}
+	logText := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(logDir, name+".log"))
+		return string(data)
+	}
+	if run() == nil || !strings.Contains(logText("launcher"), address) || logText("agent") != "" {
+		t.Fatal("occupied port must fail with a diagnostic before launching a child")
+	}
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	defer client.CloseIdleConnections()
+	owned := func() bool {
+		resp, err := client.Get(base + "/api/status")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		var s status.Snapshot
+		return json.NewDecoder(resp.Body).Decode(&s) == nil && s.AgentID == id && s.Connection == "not_configured"
+	}
+	stop := func() {
+		req, _ := http.NewRequest(http.MethodPost, base+"/api/agent/stop", nil)
+		req.Header.Set("Origin", base)
+		req.Header.Set("X-Hyperlooms-Action", "stop-agent")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusAccepted {
+			t.Errorf("stop returned %d", resp.StatusCode)
+		}
+	}
+	for session := 1; session <= 2; session++ {
+		results := make(chan error, 2)
+		go func() { results <- run() }()
+		go func() { results <- run() }()
+		first, second := <-results, <-results
+		if !owned() {
+			t.Fatalf("no isolated preview agent: %v / %v, %s", first, second, logText("launcher"))
+		}
+		stop()
+		deadline := time.Now().Add(15 * time.Second)
+		for strings.Count(logText("agent"), "provider agent stopped cleanly") < session && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+		}
+		log := logText("agent")
+		if first != nil || second != nil || strings.Count(log, "provider agent foundation starting") != session ||
+			strings.Count(log, "provider agent stopped cleanly") != session {
+			t.Fatalf("session %d: %v / %v, unexpected startup or shutdown count; %s", session, first, second, log)
+		}
+	}
+}
+
 // This runs only in the Windows installer job, against the binary installed by
 // Inno Setup. The fake control plane proves TLS/hello/heartbeat transport, not
 // Java owner authorization, GPU qualification, or a cross-machine LAN run.
