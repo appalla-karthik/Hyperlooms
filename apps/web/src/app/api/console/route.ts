@@ -48,7 +48,23 @@ export async function POST(request: Request) {
     const body = await request.text();
     if (body.length > 65536)
       return Response.json({ error: "Request too large" }, { status: 413 });
-    const payload = JSON.parse(body) as { recipeId?: unknown; input?: unknown };
+    const payload = JSON.parse(body) as {
+      recipeId?: unknown;
+      input?: unknown;
+      targetNodeId?: unknown;
+    };
+    if (
+      payload.targetNodeId !== undefined &&
+      (typeof payload.targetNodeId !== "string" ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(
+          payload.targetNodeId,
+        ))
+    ) {
+      return Response.json(
+        { error: "Invalid target machine" },
+        { status: 400 },
+      );
+    }
     if (
       typeof payload.recipeId !== "string" ||
       !/^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(payload.recipeId) ||
@@ -89,11 +105,21 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         recipeId: payload.recipeId,
+        targetNodeId: payload.targetNodeId,
         inputManifestSha256: hash(manifest),
       }),
     });
     if (!created)
       return Response.json({ error: "Sign in required" }, { status: 401 });
+    if (created.status === 404 && payload.targetNodeId) {
+      return Response.json(
+        {
+          error:
+            "The selected PC or recipe is no longer available. Refresh Machines and check the GPU status.",
+        },
+        { status: 409 },
+      );
+    }
     if (!created.ok) return upstreamError(created.status);
     const job = (await created.json()) as { jobId: string };
     if (!/^[0-9a-f-]{36}$/.test(job.jobId)) throw new Error("Invalid job ID");

@@ -14,7 +14,10 @@ public class JobSubmissionService {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
 
-    public JobSubmissionService(JdbcTemplate jdbc, TransactionTemplate transactions) {
+    private final JobPlacement placement;
+
+    public JobSubmissionService(JdbcTemplate jdbc, TransactionTemplate transactions, JobPlacement placement) {
+        this.placement = placement;
         this.jdbc = jdbc;
         this.transactions = transactions;
     }
@@ -39,21 +42,30 @@ public class JobSubmissionService {
             return replayOrConflict(command, existing);
         }
 
-        List<String> recipeStates = jdbc.queryForList(
-                "SELECT state FROM workload_recipes WHERE id = ?", String.class,
-                command.request().recipeId());
-        if (recipeStates.isEmpty() || !"APPROVED".equals(recipeStates.get(0))) {
+        UUID target = command.request().targetNodeId();
+        UUID recipe = command.request().recipeId();
+        boolean eligible = target == null
+                ? !jdbc.queryForList("""
+                        SELECT id FROM workload_recipes WHERE id = ? AND state = 'APPROVED'
+                        AND execution_backend <> 'windows_directml'
+                        """, UUID.class, recipe).isEmpty()
+                : !jdbc.queryForList("""
+                        SELECT n.id FROM provider_nodes n WHERE n.id = ? AND n.owner_subject = ?
+                        AND ? = (
+                        """ + JobPlacement.ELIGIBLE_RECIPE + ")", UUID.class,
+                        target, command.requesterSubject(), recipe, placement.directMlEnabled()).isEmpty();
+        if (!eligible) {
             throw new RecipeUnavailableException();
         }
 
         UUID jobId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO jobs (id, requester_subject, recipe_id, state, idempotency_key,
-                                  request_sha256, request_version, input_manifest_sha256)
-                VALUES (?, ?, ?, 'CREATED', ?, ?, 1, ?)
+                                  request_sha256, request_version, input_manifest_sha256, target_node_id)
+                VALUES (?, ?, ?, 'CREATED', ?, ?, 1, ?, ?)
                 """, jobId, command.requesterSubject(), command.request().recipeId(),
                 command.idempotencyKey(), command.request().requestSha256(),
-                command.request().inputManifestSha256());
+                command.request().inputManifestSha256(), target);
         jdbc.update("""
                 INSERT INTO outbox_events
                     (id, event_key, aggregate_type, aggregate_id, event_type, payload)

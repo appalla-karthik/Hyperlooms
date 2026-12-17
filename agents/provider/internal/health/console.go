@@ -33,6 +33,7 @@ func (s *Server) handler() http.Handler {
 		serveConsoleFile(w, "dm-sans-LICENSE.txt")
 	}))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
+	mux.HandleFunc("POST /api/setup/trial", s.localOnly(s.startTrial))
 	mux.HandleFunc("POST /api/agent/stop", s.localOnly(s.stopAgent))
 	mux.HandleFunc("GET /api/setup/progress", s.localOnly(s.setupProgress))
 	mux.HandleFunc("GET /api/setup/check", s.localOnly(s.setupCheckState))
@@ -74,6 +75,10 @@ func (s *Server) saveRuntimeSelection(writer http.ResponseWriter, request *http.
 	}
 	s.setupOpMu.Lock()
 	defer s.setupOpMu.Unlock()
+	if s.trialUntil.Load() != 0 {
+		http.Error(writer, "Runtime locked during a job session", http.StatusConflict)
+		return
+	}
 	if s.provisionBusy.Load() {
 		http.Error(writer, "managed runtime setup is running", http.StatusConflict)
 		return
@@ -143,7 +148,7 @@ func (s *Server) consoleJS(writer http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) status(writer http.ResponseWriter, _ *http.Request) {
 	writer.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(writer).Encode(s.state.Get())
+	_ = json.NewEncoder(writer).Encode(s.consoleStatus())
 }
 
 func (s *Server) stopAgent(writer http.ResponseWriter, request *http.Request) {
@@ -181,7 +186,7 @@ func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	s.setupOpMu.Lock()
-	if s.provisionBusy.Load() || !s.setupBusy.CompareAndSwap(false, true) {
+	if s.trialUntil.Load() != 0 || s.provisionBusy.Load() || !s.setupBusy.CompareAndSwap(false, true) {
 		s.setupOpMu.Unlock()
 		http.Error(writer, "compatibility check already running", http.StatusConflict)
 		return

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { summarizeJobs, type JobOverview } from "./workspace-summary";
 import { Icon, Modal } from "./ui";
-import type { View } from "./workspace-client";
+import type { View, JobTarget } from "./workspace-client";
+import { JobResult } from "./job-result";
 import styles from "./console.module.css";
 
 type Recipe = {
@@ -11,6 +12,7 @@ type Recipe = {
   name: string;
   maxRuntimeSeconds: number;
   minVramBytes: number;
+  executionBackend?: string;
 };
 type Job = {
   jobId: string;
@@ -19,6 +21,7 @@ type Job = {
   createdAt: string;
   updatedAt: string;
   stopRequested: boolean;
+  targetNodeId?: string | null;
 };
 type Snapshot = { recipes: Recipe[]; jobs: Job[] };
 
@@ -35,6 +38,7 @@ const example = JSON.stringify(
 );
 
 export function JobConsole({
+  target,
   onOverview,
   view,
   composing,
@@ -43,6 +47,7 @@ export function JobConsole({
   onClose,
 }: {
   view: View;
+  target: JobTarget | null;
   composing: boolean;
   noCapacity: boolean;
   onCompose: () => void;
@@ -111,7 +116,7 @@ export function JobConsole({
     setMessage("");
     let parsed: unknown;
     try {
-      parsed = JSON.parse(input);
+      parsed = JSON.parse(target ? example : input);
     } catch {
       setMessage("Input must be valid JSON.");
       return;
@@ -121,7 +126,11 @@ export function JobConsole({
       const response = await fetch("/api/console", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ recipeId, input: parsed }),
+        body: JSON.stringify({
+          recipeId: target?.recipeId ?? recipeId,
+          targetNodeId: target?.nodeId,
+          input: parsed,
+        }),
       });
       const result = (await response.json()) as {
         jobId?: string;
@@ -133,8 +142,17 @@ export function JobConsole({
             ? `${result.error} Job ID: ${result.jobId}`
             : result.error || "Submission failed",
         );
+      if (target && result.jobId) {
+        setExpanded(result.jobId);
+        setFilter("");
+        setQuery("");
+        onClose();
+        window.location.hash = "jobs";
+      }
       setMessage(
-        `Job ${result.jobId} queued. Waiting for an eligible provider.`,
+        target
+          ? ""
+          : `Job ${result.jobId} queued. Waiting for an eligible provider.`,
       );
       await refresh();
     } catch (error) {
@@ -167,7 +185,11 @@ export function JobConsole({
   }
 
   const overview = view === "overview";
-  const recipe = snapshot.recipes.find((r) => r.recipeId === recipeId);
+  const recipe = snapshot.recipes.find(
+    (r) => r.recipeId === (target?.recipeId ?? recipeId),
+  );
+  const needsMachine =
+    !target && recipe?.executionBackend === "windows_directml";
   function recipeName(job: Job) {
     return (
       snapshot.recipes.find((r) => r.recipeId === job.recipeId)?.name ||
@@ -198,72 +220,118 @@ export function JobConsole({
     <>
       {composing && (
         <Modal
-          title="Prepare a job"
+          title={target ? "Send job" : "Prepare a job"}
           onClose={() => {
             setMessage("");
             onClose();
           }}
         >
           <p className={styles.muted}>
-            Choose an approved recipe and review its input before queuing.
+            {target ? (
+              <>
+                Train a small linear regression model on{" "}
+                <strong>{target.name}</strong> using Windows DirectML. This job
+                can only run on that PC.
+              </>
+            ) : (
+              "Choose an approved recipe and review its input before queuing."
+            )}
           </p>
           <form onSubmit={submit} className={styles.form}>
-            <label htmlFor="recipe">Approved recipe</label>
-            <select
-              id="recipe"
-              value={recipeId}
-              onChange={(event) => setRecipeId(event.target.value)}
-              disabled={!snapshot.recipes.length || busy}
-            >
-              {!snapshot.recipes.length && (
-                <option value="">No approved recipe available</option>
-              )}
-              {snapshot.recipes.map((r) => (
-                <option key={r.recipeId} value={r.recipeId}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+            {target ? (
+              <div className={styles.destination}>
+                <small>Target machine</small>
+                <strong>{target.name}</strong>
+                <code>{target.nodeId}</code>
+                <small>Approved recipe</small>
+                <strong>Linear regression · DirectML</strong>
+              </div>
+            ) : (
+              <>
+                <label htmlFor="recipe">Approved recipe</label>
+                <select
+                  id="recipe"
+                  value={recipeId}
+                  onChange={(event) => setRecipeId(event.target.value)}
+                  disabled={!snapshot.recipes.length || busy}
+                >
+                  {!snapshot.recipes.length && (
+                    <option value="">No approved recipe available</option>
+                  )}
+                  {snapshot.recipes.map((r) => (
+                    <option key={r.recipeId} value={r.recipeId}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                {needsMachine && (
+                  <a
+                    href="#machines"
+                    className={styles.textButton}
+                    onClick={onClose}
+                  >
+                    Choose a reviewed PC in Machines <Icon name="arrow" />
+                  </a>
+                )}
+              </>
+            )}
             {recipe && <small>{specs(recipe)}</small>}
-            <div className={styles.heading}>
-              <label htmlFor="input">Input · request.json</label>
-              <button
-                type="button"
-                className={styles.textButton}
-                onClick={() => {
-                  try {
-                    const formatted = JSON.stringify(
-                      JSON.parse(input),
-                      null,
-                      2,
-                    );
-                    if (formatted.length > 32768) {
-                      setMessage("Formatted input exceeds the length limit.");
-                      return;
-                    }
-                    setInput(formatted);
-                    setMessage("");
-                  } catch {
-                    setMessage("Input must be valid JSON.");
-                  }
-                }}
-              >
-                Format JSON
-              </button>
-            </div>
-            <textarea
-              id="input"
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              spellCheck={false}
-              rows={10}
-              maxLength={32768}
-            />
+            {target ? (
+              <details className={styles.sample}>
+                <summary>Sample input · 4 rows · 20 epochs</summary>
+                <pre>{example}</pre>
+              </details>
+            ) : (
+              <>
+                <div className={styles.heading}>
+                  <label htmlFor="input">Input · request.json</label>
+                  <button
+                    type="button"
+                    className={styles.textButton}
+                    onClick={() => {
+                      try {
+                        const formatted = JSON.stringify(
+                          JSON.parse(input),
+                          null,
+                          2,
+                        );
+                        if (formatted.length > 32768) {
+                          setMessage(
+                            "Formatted input exceeds the length limit.",
+                          );
+                          return;
+                        }
+                        setInput(formatted);
+                        setMessage("");
+                      } catch {
+                        setMessage("Input must be valid JSON.");
+                      }
+                    }}
+                  >
+                    Format JSON
+                  </button>
+                </div>
+                <textarea
+                  id="input"
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  spellCheck={false}
+                  rows={10}
+                  maxLength={32768}
+                />
+              </>
+            )}
             <button
               className={styles.primary}
-              disabled={!recipe || busy || loading || loadError}
+              disabled={
+                (!target && !recipe) ||
+                needsMachine ||
+                busy ||
+                loading ||
+                loadError
+              }
             >
-              {busy ? "Submitting…" : "Queue workload"}
+              {busy ? "Submitting…" : target ? "Send job" : "Queue workload"}
               <Icon name="arrow" />
             </button>
           </form>
@@ -441,9 +509,21 @@ export function JobConsole({
                       <div className={styles.details}>
                         <strong>{recipeName(job)}</strong>
                         <code>Job ID · {job.jobId}</code>
+                        {job.targetNodeId && (
+                          <code>Target PC · {job.targetNodeId}</code>
+                        )}
+                        {job.targetNodeId && job.state === "QUEUED" && (
+                          <small>
+                            Waiting for this PC. No other machine can take this
+                            job.
+                          </small>
+                        )}
                         <small>
                           Updated {new Date(job.updatedAt).toLocaleString()}
                         </small>
+                        {job.state === "SUCCEEDED" && (
+                          <JobResult jobId={job.jobId} />
+                        )}
                         {job.state === "SUCCEEDED" && (
                           <a
                             className={styles.secondary}

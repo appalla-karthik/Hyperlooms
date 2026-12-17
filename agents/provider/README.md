@@ -8,6 +8,8 @@ The [Windows private-preview package](packaging/windows/README.md) is generated 
 
 The provider console opens on **Overview**. On Windows you can paste an HL1- code here or in **Pairing**. Manual certificate setup is separate under **Pairing**. **Setup progress** distinguishes the running agent, device identity, authenticated connection and local GPU check. **Hardware** lists detected devices and **Activity** shows recent agent events. The layout, icons and DM Sans font are embedded in the agent and work without external asset requests.
 
+For a private Windows rehearsal, follow the [one-job flow](../../docs/development/windows-directml-remote-test.md#installed-provider-flow). After a passing local DirectML check, a connected provider can grant this PC permission to run one built-in job for up to 15 minutes. This replaces the provider-side environment flags for that rehearsal. The consent is held in memory. Disconnect, agent stop, timeout or completion ends it. A normal restart uses presence only. Keep this native, unsandboxed experiment between trusted PCs.
+
 The owner dashboard shows Online only after an authenticated hello or recent heartbeat. Neither pairing nor a local GPU check enables job execution on its own.
 
 Follow the [one-code LAN guide](../../docs/development/local-workspace.md#optional-lan-presence) on the operator PC. The provider needs only the installed preview and the private code. The dashboard updates after a verified hello or heartbeat. The [operator-only test certificate helper](../../docs/development/lan-test-pki.md) stays on the owner PC.

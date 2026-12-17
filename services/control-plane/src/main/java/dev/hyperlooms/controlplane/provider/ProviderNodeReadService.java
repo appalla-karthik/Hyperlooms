@@ -2,6 +2,8 @@ package dev.hyperlooms.controlplane.provider;
 
 import java.util.List;
 
+import dev.hyperlooms.controlplane.job.JobPlacement;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -10,7 +12,10 @@ public class ProviderNodeReadService {
 
     private final JdbcTemplate jdbc;
 
-    public ProviderNodeReadService(JdbcTemplate jdbc) {
+    private final JobPlacement placement;
+
+    public ProviderNodeReadService(JdbcTemplate jdbc, JobPlacement placement) {
+        this.placement = placement;
         this.jdbc = jdbc;
     }
 
@@ -19,7 +24,10 @@ public class ProviderNodeReadService {
                 SELECT n.id, n.enrollment_state, n.availability_state, n.last_seen_at,
                        n.enrollment_state = 'VERIFIED' AND n.last_seen_at >
                            clock_timestamp() - INTERVAL '90 seconds' AS online,
-                       gpu.model, gpu.verification_state, n.display_name
+                       gpu.model, gpu.verification_state, n.display_name,
+                       (
+                """ + JobPlacement.ELIGIBLE_RECIPE + """
+                       ) AS directml_recipe_id
                 FROM provider_nodes n
                 LEFT JOIN LATERAL (
                     SELECT model, verification_state FROM provider_gpus
@@ -34,6 +42,7 @@ public class ProviderNodeReadService {
                 rs.getTimestamp("last_seen_at") == null ? null
                         : rs.getTimestamp("last_seen_at").toInstant(),
                 rs.getString("model"), rs.getString("verification_state"),
-                rs.getString("display_name")), ownerSubject);
+                rs.getString("display_name"), rs.getObject("directml_recipe_id", java.util.UUID.class)),
+                placement.directMlEnabled(), ownerSubject);
     }
 }

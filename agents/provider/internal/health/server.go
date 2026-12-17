@@ -43,6 +43,8 @@ type Server struct {
 	onActivated       func()
 	onShutdown        func()
 	shutdownRequested atomic.Bool
+	trials            chan<- config.Trial
+	trialUntil        atomic.Int64
 }
 
 type response struct {

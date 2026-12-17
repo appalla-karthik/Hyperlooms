@@ -94,6 +94,7 @@ byId("dismiss").addEventListener("click", () => byId("confirm").close("cancel"))
 byId("proceed").addEventListener("click", () => byId("confirm").close("ok"));
 
 function showOffline(message) {
+  byId("trial-panel").hidden = true;
   byId("agent-health").dataset.state = "error";
   set("agent-health-text", stopping ? "Stopping" : "Agent offline");
   set("connection-label", "Offline");
@@ -117,6 +118,8 @@ function showOffline(message) {
 }
 
 function render(data) {
+  trialAgent = data;
+  renderTrial();
   byId("offline").hidden = true;
   byId("agent-health").dataset.state = "ready";
   set("agent-health-text", "Agent running");
@@ -313,7 +316,69 @@ byId("stop-button").addEventListener("click", async () => {
     set("last-updated", error instanceof Error ? error.message : "Could not stop the agent.");
   }
 });
+let trialAgent;
+let checkedAdapter;
+function renderTrial() {
+  const data = trialAgent;
+  if (!data?.trialSupported) return;
+  const active = Boolean(data.trialUntil);
+  document.body.dataset.sharing = active ? "on" : "off";
+  byId("trial-panel").hidden = !data.nodeId;
+  const eligible = data.connection === "connected" && data.ready && checkedAdapter && !active;
+  byId("trial-form").hidden = !eligible;
+  byId("trial-evidence").hidden = !checkedAdapter;
+  set(
+    "trial-identifiers",
+    "Node: " + data.nodeId + "\nGPU: " + checkedAdapter?.gpuUuid + "\nRecipe: " + data.recipeDigest,
+  );
+  set(
+    "trial-label",
+    active ? "Allowed until " + new Date(data.trialUntil * 1000).toLocaleTimeString() : "Sharing off",
+  );
+  set(
+    "trial-info",
+    active
+      ? "One DirectML job allowed. Operator review and availability are still required. Use Stop agent to cancel and end sharing."
+      : eligible
+        ? checkedAdapter.adapterName +
+          " · Allow the paired workspace to run one built-in linear regression job within 15 minutes. Use dedicated VRAM only, excluding shared memory."
+        : "Connect to the workspace and pass the local DirectML check on a discrete AMD GPU to allow one job.",
+  );
+}
+byId("trial-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!checkedAdapter || !trialAgent || stopping) return;
+  const grant = {
+    nodeId: trialAgent.nodeId,
+    gpuUuid: checkedAdapter.gpuUuid,
+    vramGiB: byId("trial-vram").valueAsNumber,
+  };
+  if (
+    !(await ask(
+      "Allow one GPU job?",
+      "Only proceed on a trusted LAN. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
+      "Allow one job",
+    ))
+  )
+    return;
+  byId("trial-start").disabled = true;
+  try {
+    const response = await fetch("/api/setup/trial", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Hyperlooms-Action": "allow-one-job" },
+      body: JSON.stringify(grant),
+    });
+    set("trial-message", response.ok ? "" : await response.text());
+    await refresh();
+  } catch {
+    set("trial-message", "Could not confirm consent. Refresh agent status before retrying.");
+  } finally {
+    byId("trial-start").disabled = false;
+  }
+});
 function renderSetupReport(report) {
+  checkedAdapter = report.localGpuSmokePass && report.gpuUuid ? report : undefined;
+  renderTrial();
   const status = byId("setup-check-status");
   const details = byId("setup-check-details");
   status.className = `setup-check-status ${report.localGpuSmokePass ? "passed" : "failed"}`;
@@ -364,6 +429,8 @@ async function loadSetupCheck() {
   }
 }
 async function performSetupCheck() {
+  checkedAdapter = undefined;
+  renderTrial();
   const button = byId("setup-check-button");
   const status = byId("setup-check-status");
   const details = byId("setup-check-details");

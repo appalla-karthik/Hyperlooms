@@ -437,6 +437,40 @@
           <div data-views="pairing">
             <p id="next-message" class="notice">Checking this agent’s configuration.</p>
           </div>
+          <div data-views="overview setup" class="trial-slot">
+            <section id="trial-panel" class="panel" aria-labelledby="trial-title" hidden>
+              <div class="heading">
+                <h2 id="trial-title">Private GPU session</h2>
+                <span id="trial-label" class="subtle">Sharing off</span>
+              </div>
+              <div class="inside">
+                <p class="panel-note" id="trial-info"></p>
+                <form id="trial-form" class="identity-form" hidden>
+                  <label for="trial-vram">Dedicated GPU memory (GiB)</label>
+                  <div class="identity-row">
+                    <input
+                      type="number"
+                      min="1"
+                      max="64"
+                      step="1"
+                      id="trial-vram"
+                      required
+                      placeholder="Check Task Manager → Performance → GPU"
+                    />
+                    <button class="primary" id="trial-start">Allow one job</button>
+                  </div>
+                </form>
+                <div id="trial-message" role="status" class="setup-check-status"></div>
+                <details class="activation-details" id="trial-evidence">
+                  <summary>Details for operator review</summary>
+                  <p class="panel-note">
+                    Compare these identifiers with the operator’s report before approval.
+                  </p>
+                  <code id="trial-identifiers"></code>
+                </details>
+              </div>
+            </section>
+          </div>
           <div data-views="setup" class="grid">
             <section class="panel" aria-labelledby="setup-title">
               <div class="heading">

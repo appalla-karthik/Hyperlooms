@@ -73,7 +73,8 @@ public class JobController {
         }
         String requester = RequesterIdentity.fromVerifiedJwt(jwt);
         JobSubmissionResult result = submissions.submit(new JobSubmissionCommand(requester,
-                idempotencyKey, new JobRequestV1(request.recipeId(), request.inputManifestSha256())));
+                idempotencyKey, new JobRequestV1(request.recipeId(), request.inputManifestSha256(),
+                        request.targetNodeId())));
         if (result.replayed()) {
             return ResponseEntity.ok(result);
         }
@@ -152,6 +153,6 @@ public class JobController {
     }
 
     public record SubmitJobRequest(@NotNull UUID recipeId,
-            @NotNull @Pattern(regexp = "[0-9a-f]{64}") String inputManifestSha256) {
+            @NotNull @Pattern(regexp = "[0-9a-f]{64}") String inputManifestSha256, UUID targetNodeId) {
     }
 }

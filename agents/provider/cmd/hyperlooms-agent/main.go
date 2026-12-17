@@ -174,6 +174,11 @@ func run() int {
 	}
 	server := health.NewServer(cfg.HealthAddress, logger, state)
 	server.OnShutdown(stop)
+	var trials chan config.Trial
+	if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && !cfg.ExecutionEnabled && !cfg.RuntimeRecoveryEnabled {
+		trials = make(chan config.Trial)
+		server.EnableTrialRequests(trials)
+	}
 	server.SetReady(cfg.GrpcAddress == "")
 	var workers sync.WaitGroup
 	workers.Add(1)
@@ -185,7 +190,7 @@ func run() int {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			session.Run(ctx, cfg, version, logger, server.SetReady, state)
+			session.Run(ctx, cfg, version, logger, server.SetReady, state, trials)
 		}()
 	} else {
 		activated := make(chan struct{}, 1)
@@ -228,7 +233,7 @@ func run() int {
 					logger.Warn("client certificate expiry unavailable", "error", expiryErr)
 				}
 				server.SetReady(false)
-				session.Run(ctx, enrolled, version, logger, server.SetReady, state)
+				session.Run(ctx, enrolled, version, logger, server.SetReady, state, trials)
 				if lock != nil {
 					if closeErr := lock.Close(); closeErr != nil {
 						logger.Error("release enrolled provider lock", "error", closeErr)

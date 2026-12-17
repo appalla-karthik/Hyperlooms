@@ -657,6 +657,30 @@ textarea {
 .identity-row button {
   min-height: 43px;
 }
+.trial-slot:has(#trial-panel[hidden]) {
+  display: none;
+}
+#trial-identifiers {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+#trial-panel .setup-check-status:empty {
+  display: none;
+}
+#trial-panel .identity-row {
+  margin-top: 6px;
+}
+#trial-panel .identity-form {
+  margin-top: 12px;
+}
+body[data-sharing="on"] #trial-label {
+  color: #79deb5;
+}
+body[data-sharing="on"] :is(#runtime-panel, #quick-check, #setup-check-button) {
+  display: none;
+}
 .identity-actions,
 .activation-form button,
 .managed-runtime p {

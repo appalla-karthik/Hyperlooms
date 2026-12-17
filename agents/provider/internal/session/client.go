@@ -21,11 +21,51 @@ import (
 const retryDelay = 10 * time.Second
 
 // Run reconnects outbound only. Readiness is false whenever no authenticated session exists.
-func Run(ctx context.Context, cfg config.Config, version string, logger *slog.Logger, setReady func(bool), state *status.Store) {
+func Run(ctx context.Context, cfg config.Config, version string, logger *slog.Logger, setReady func(bool), state *status.Store, trials <-chan config.Trial) {
+	if trials == nil {
+		runPresence(ctx, cfg, version, logger, setReady, state)
+		return
+	}
+	for ctx.Err() == nil {
+		presence, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runPresence(presence, cfg, version, logger, setReady, state)
+		}()
+		select {
+		case <-ctx.Done():
+			cancel()
+			<-done
+			return
+		case grant := <-trials:
+			// Never let two sessions access the same journal or certificate concurrently.
+			cancel()
+			<-done
+			trialCtx, end := context.WithDeadline(ctx, grant.Deadline)
+			trialCfg := cfg
+			trialCfg.WindowsAMDVRAMBytes = grant.VRAMBytes
+			trialCfg.InputReadEnabled, trialCfg.ExecutionEnabled, trialCfg.WindowsDirectMLExecutionEnabled = true, true, true
+			state.Connecting()
+			if grant.NodeID == cfg.NodeID && grant.GPUUUID != "" && trialCtx.Err() == nil {
+				if err := connectOnce(trialCtx, trialCfg, version, logger, setReady, state, grant.GPUUUID); err != nil {
+					logger.Warn("private job session ended", "error", err)
+				}
+			}
+			end()
+			setReady(false)
+			state.Disconnected(nil)
+			state.ReportGPUs(nil)
+			grant.Done()
+		}
+	}
+}
+
+func runPresence(ctx context.Context, cfg config.Config, version string, logger *slog.Logger, setReady func(bool), state *status.Store) {
 	for ctx.Err() == nil {
 		setReady(false)
 		state.Connecting()
-		if err := connectOnce(ctx, cfg, version, logger, setReady, state); err != nil && ctx.Err() == nil {
+		if err := connectOnce(ctx, cfg, version, logger, setReady, state, ""); err != nil && ctx.Err() == nil {
 			state.Disconnected(err)
 			logger.Warn("agent session disconnected", "error", err)
 		}
@@ -41,7 +81,7 @@ func Run(ctx context.Context, cfg config.Config, version string, logger *slog.Lo
 	}
 }
 
-func connectOnce(ctx context.Context, cfg config.Config, version string, logger *slog.Logger, setReady func(bool), state *status.Store) error {
+func connectOnce(ctx context.Context, cfg config.Config, version string, logger *slog.Logger, setReady func(bool), state *status.Store, trialGPU string) error {
 	caPEM, err := os.ReadFile(cfg.ServerCA)
 	if err != nil {
 		return fmt.Errorf("read server CA: %w", err)
@@ -61,6 +101,9 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 	gpus, err := DiscoverSessionGPUs(ctx, cfg)
 	if err != nil {
 		return err
+	}
+	if trialGPU != "" && (len(gpus) != 1 || gpus[0].GpuUuid != trialGPU) {
+		return fmt.Errorf("DirectML adapter differs from provider consent")
 	}
 	state.ReportGPUs(StatusGPUs(gpus))
 	connection, err := grpc.NewClient(cfg.GrpcAddress, grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
@@ -114,6 +157,7 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 	pendingCommands := make(map[string]string)
 	fetchedCommandID := ""
 	var workerDone chan struct{}
+	var trialDone <-chan struct{}
 	defer func() {
 		cancelSession()
 		if workerDone != nil {
@@ -125,6 +169,8 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 	for {
 		select {
 		case <-ctx.Done():
+			return nil
+		case <-trialDone:
 			return nil
 		case <-ticker.C:
 			sequence++
@@ -148,7 +194,7 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 				return fmt.Errorf("heartbeat exchange: %w", err)
 			}
 			state.Heartbeat()
-			if cfg.InputReadEnabled && journal.active != nil && journal.active.Command != nil &&
+			if trialDone == nil && cfg.InputReadEnabled && journal.active != nil && journal.active.Command != nil &&
 				journal.active.Command.ServerConfirmedAt != nil &&
 				journal.active.Command.ExecutionStartedAt == nil &&
 				journal.active.Command.CommandID != fetchedCommandID {
@@ -176,10 +222,17 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 						return fmt.Errorf("persist execution attempt: %w", err)
 					}
 					workerDone = make(chan struct{})
+					if trialGPU != "" {
+						trialDone = workerDone
+					}
 					go func() {
 						defer close(workerDone)
+						state.JobEvent("Running an approved workload")
 						if err := executeLease(sessionCtx, connection, lease, input, logger); err != nil {
+							state.JobEvent("Job stopped without confirmed completion")
 							logger.Error("lease execution failed", "lease_id", lease.LeaseID, "error", err)
+						} else {
+							state.JobEvent("Result uploaded and completion confirmed")
 						}
 					}()
 				}

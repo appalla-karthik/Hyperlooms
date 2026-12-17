@@ -6,6 +6,8 @@
 2. **Two-PC presence** — pair a trusted laptop on the same LAN. Confirm the correct owner sees the enrolled PC online, then offline after the heartbeat expires, and online again after restarting the agent. The [one-code Windows preview](../development/local-workspace.md#optional-lan-presence) covers this flow locally. The two physical PCs still need a witnessed run.
 3. **One controlled GPU job** — on the RX 6500M, confirm the local DirectML smoke, review the GPU, opt in, submit one fixed recipe from the operator browser and verify the downloaded result. Repeat with cancellation and disconnect before widening access.
 
+Milestone 3 has a [controlled Windows workflow](../development/windows-directml-remote-test.md#installed-provider-flow). An owner can target a specific eligible PC. The server rechecks ownership and availability at scheduling time. The provider grants permission for a single job in the app, and the dashboard shows the stored result when the job succeeds. Browser tests use simulated responses. Database tests exercise targeted placement and result integrity with test data. Physical GPU execution, cancellation and disconnect still need a two-PC run.
+
 ## Contributor experience
 
 The unsigned Windows x64 preview supports private LAN pairing. Public distribution, automatic runtime provisioning and real GPU qualification remain separate milestones. The Windows AMD/DirectML path remains a private, non-sandboxed hardware test.

@@ -47,7 +47,7 @@ func (s *Server) startRuntimeInstall(writer http.ResponseWriter, request *http.R
 		return
 	}
 	s.setupOpMu.Lock()
-	if s.setupBusy.Load() || !s.provisionBusy.CompareAndSwap(false, true) {
+	if s.trialUntil.Load() != 0 || s.setupBusy.Load() || !s.provisionBusy.CompareAndSwap(false, true) {
 		s.setupOpMu.Unlock()
 		http.Error(writer, "another setup action is running", http.StatusConflict)
 		return

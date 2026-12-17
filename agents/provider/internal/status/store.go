@@ -151,7 +151,7 @@ func (s *Store) ReportGPUs(gpus []GPU) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !slices.Equal(s.snapshot.GPUs, gpus) || s.snapshot.HardwareError != "" {
-		s.appendEvent("hardware", "NVIDIA inventory updated")
+		s.appendEvent("hardware", "GPU inventory updated")
 	}
 	s.snapshot.GPUs = append([]GPU{}, gpus...)
 	s.snapshot.HardwareError = ""
@@ -196,6 +196,12 @@ func (s *Store) Disconnected(err error) {
 		s.snapshot.LastError = err.Error()
 		s.appendEvent("connection", "Session disconnected")
 	}
+}
+
+func (s *Store) JobEvent(message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.appendEvent("job", message)
 }
 
 func (s *Store) appendEvent(kind, message string) {

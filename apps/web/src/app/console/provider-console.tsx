@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { summarizeProviders, type ProviderOverview } from "./workspace-summary";
 import { Icon, MachineArt, Modal } from "./ui";
-import type { View, PairingMode } from "./workspace-client";
+import type { View, PairingMode, JobTarget } from "./workspace-client";
 import styles from "./console.module.css";
 
 type Provider = {
@@ -15,6 +15,7 @@ type Provider = {
   lastSeenAt: string | null;
   gpuModel: string | null;
   gpuVerificationState: string | null;
+  directMlRecipeId?: string | null;
 };
 
 type Invite = { inviteId: string; token: string; expiresAt: string };
@@ -27,6 +28,7 @@ type InviteStatus = {
 };
 
 export function ProviderConsole({
+  onSend,
   onOverview,
   view,
   mode,
@@ -36,6 +38,7 @@ export function ProviderConsole({
 }: {
   view: View;
   mode: PairingMode;
+  onSend: (target: JobTarget) => void;
   pairing: boolean;
   onPair: () => void;
   onClose: () => void;
@@ -429,6 +432,37 @@ export function ProviderConsole({
                       ? `Last contact: ${new Date(provider.lastSeenAt).toLocaleString()}`
                       : "No contact received"}
                   </small>
+                  {provider.directMlRecipeId ? (
+                    <button
+                      className={styles.sendJob}
+                      type="button"
+                      onClick={() =>
+                        onSend({
+                          nodeId: provider.nodeId,
+                          name:
+                            provider.displayName ||
+                            "Provider " + provider.nodeId.slice(0, 8),
+                          recipeId: provider.directMlRecipeId!,
+                        })
+                      }
+                    >
+                      <Icon name="box" size={16} /> Send job{" "}
+                      <Icon name="arrow" size={15} />
+                    </button>
+                  ) : (
+                    !overview &&
+                    provider.connectionState === "ONLINE" && (
+                      <p className={styles.jobHint}>
+                        {provider.availabilityState === "BUSY"
+                          ? "This machine is busy."
+                          : !provider.gpuModel
+                            ? "To run a job, check the GPU and opt in on the provider PC."
+                            : provider.gpuVerificationState !== "VERIFIED"
+                              ? "GPU review is required before sending a job."
+                              : "DirectML jobs require an enabled test session, an approved recipe and an available PC."}
+                      </p>
+                    )
+                  )}
                   {renameTarget === provider.nodeId ? (
                     <form
                       className={styles.renameForm}

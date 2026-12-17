@@ -20,7 +20,10 @@ public class SchedulerClaimService {
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
 
-    public SchedulerClaimService(JdbcTemplate jdbc, TransactionTemplate transactions) {
+    private final JobPlacement placement;
+
+    public SchedulerClaimService(JdbcTemplate jdbc, TransactionTemplate transactions, JobPlacement placement) {
+        this.placement = placement;
         this.jdbc = jdbc;
         this.transactions = transactions;
     }
@@ -31,37 +34,22 @@ public class SchedulerClaimService {
 
     private Optional<LeaseAssignment> claimInTransaction() {
         List<JobCandidate> jobs = jdbc.query("""
-                SELECT j.id, r.id AS recipe_id, r.min_vram_bytes
+                SELECT j.id
                 FROM jobs j
                 JOIN workload_recipes r ON r.id = j.recipe_id
                 WHERE j.state = 'QUEUED' AND r.state = 'APPROVED'
                   AND EXISTS (
                       SELECT 1 FROM provider_gpus g
                       JOIN provider_nodes n ON n.id = g.node_id
-                      WHERE n.enrollment_state = 'VERIFIED'
-                        AND n.availability_state = 'AVAILABLE'
-                        AND n.protocol_version = 1
-                        AND n.last_seen_at > clock_timestamp() - INTERVAL '90 seconds'
-                        AND g.verification_state = 'VERIFIED'
-                        AND g.execution_backend = r.execution_backend
-                        AND g.vram_bytes >= r.min_vram_bytes
-                        AND EXISTS (
-                            SELECT 1 FROM provider_certificates c
-                            WHERE c.node_id = n.id AND c.activated_at IS NOT NULL
-                              AND c.revoked_at IS NULL AND c.not_after > clock_timestamp()
-                        )
-                        AND NOT EXISTS (
-                            SELECT 1 FROM gpu_leases l
-                            WHERE l.node_id = n.id AND l.state IN ('ISSUED', 'ACKNOWLEDGED')
-                        )
+                      WHERE
+                """ + JobPlacement.MATCH + """
                   )
                 ORDER BY j.created_at, j.id
                 LIMIT 1
                 FOR UPDATE OF j SKIP LOCKED
                 FOR SHARE OF r SKIP LOCKED
-                """, (rs, row) -> new JobCandidate(
-                rs.getObject("id", UUID.class), rs.getObject("recipe_id", UUID.class),
-                rs.getLong("min_vram_bytes")));
+                """, (rs, row) -> new JobCandidate(rs.getObject("id", UUID.class)),
+                placement.directMlEnabled());
         if (jobs.isEmpty()) {
             return Optional.empty();
         }
@@ -71,29 +59,16 @@ public class SchedulerClaimService {
                 SELECT n.id AS node_id, g.gpu_uuid
                 FROM provider_gpus g
                 JOIN provider_nodes n ON n.id = g.node_id
-                JOIN workload_recipes r ON r.id = ?
-                WHERE n.enrollment_state = 'VERIFIED'
-                  AND n.availability_state = 'AVAILABLE'
-                  AND n.protocol_version = 1
-                  AND n.last_seen_at > clock_timestamp() - INTERVAL '90 seconds'
-                  AND g.verification_state = 'VERIFIED'
-                  AND g.execution_backend = r.execution_backend
-                  AND g.vram_bytes >= ?
-                  AND EXISTS (
-                      SELECT 1 FROM provider_certificates c
-                      WHERE c.node_id = n.id AND c.activated_at IS NOT NULL
-                        AND c.revoked_at IS NULL AND c.not_after > clock_timestamp()
-                  )
-                  AND NOT EXISTS (
-                      SELECT 1 FROM gpu_leases l
-                      WHERE l.node_id = n.id AND l.state IN ('ISSUED', 'ACKNOWLEDGED')
-                  )
+                JOIN jobs j ON j.id = ?
+                JOIN workload_recipes r ON r.id = j.recipe_id
+                WHERE
+                """ + JobPlacement.MATCH + """
                 ORDER BY n.last_seen_at DESC, n.id, g.gpu_uuid
                 LIMIT 1
                 FOR UPDATE OF n, g SKIP LOCKED
                 """, (rs, row) -> new GpuCandidate(
                 rs.getObject("node_id", UUID.class), rs.getString("gpu_uuid")),
-                job.recipeId(), job.minVramBytes());
+                job.id(), placement.directMlEnabled());
         if (gpus.isEmpty()) {
             return Optional.empty();
         }
@@ -152,7 +127,7 @@ public class SchedulerClaimService {
                 gpu.nodeId(), gpu.gpuUuid(), lease.fencingToken(), lease.expiresAt()));
     }
 
-    private record JobCandidate(UUID id, UUID recipeId, long minVramBytes) {
+    private record JobCandidate(UUID id) {
     }
 
     private record GpuCandidate(UUID nodeId, String gpuUuid) {

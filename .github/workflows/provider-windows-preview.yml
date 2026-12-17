@@ -21,7 +21,7 @@ jobs:
   package:
     runs-on: windows-2025
     env:
-      PREVIEW_VERSION: 0.3.0-private
+      PREVIEW_VERSION: 0.4.0-private
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

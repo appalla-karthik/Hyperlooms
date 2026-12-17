@@ -55,6 +55,20 @@ BEGIN
 END;
 $$;
 
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM flyway_schema_history WHERE version = '18' AND success = true
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+            AND table_name = 'jobs' AND column_name = 'target_node_id'
+            AND data_type = 'uuid' AND is_nullable = 'YES'
+    ) THEN
+        RAISE EXCEPTION 'Missing private job target migration';
+    END IF;
+END;
+$$;
+
 INSERT INTO provider_nodes (id, owner_subject, enrollment_state)
 VALUES ('00000000-0000-4000-8000-000000000101', 'phase-one-test', 'VERIFIED');
 

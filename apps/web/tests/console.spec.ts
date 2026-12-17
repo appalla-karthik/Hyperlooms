@@ -24,6 +24,129 @@ function testSessionCookie() {
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
+test("a machine-specific job stays on the selected PC and displays its returned result", async ({
+  page,
+}) => {
+  test.skip(
+    Boolean(process.env.PLAYWRIGHT_BASE_URL),
+    "Needs isolated local preview",
+  );
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  const nodeId = "cafe0000-0000-4000-8000-000000000001";
+  const recipeId = "cafe0000-0000-4000-8000-000000000002";
+  const jobId = "cafe0000-0000-4000-8000-000000000003";
+  const provider = {
+    nodeId,
+    displayName: "Studio PC",
+    enrollmentState: "VERIFIED",
+    connectionState: "ONLINE",
+    availabilityState: "AVAILABLE",
+    gpuModel: "RX 6500M",
+    gpuVerificationState: "VERIFIED",
+    directMlRecipeId: recipeId,
+  };
+  let state = "";
+  let submitted: unknown;
+  const now = new Date().toISOString();
+  await page.route("**/api/console/providers", (route) =>
+    route.fulfill({
+      json: [
+        provider,
+        {
+          ...provider,
+          nodeId: jobId,
+          displayName: "Presence only",
+          directMlRecipeId: null,
+          availabilityState: "OFFLINE",
+        },
+      ],
+    }),
+  );
+  await page.route("**/api/console/providers/invites", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route("**/api/console", (route) => {
+    if (route.request().method() === "POST") {
+      submitted = route.request().postDataJSON();
+      state = "QUEUED";
+      return route.fulfill({ status: 201, json: { jobId, state } });
+    }
+    return route.fulfill({
+      json: {
+        recipes: [
+          {
+            recipeId,
+            name: "Windows test",
+            executionBackend: "windows_directml",
+            maxRuntimeSeconds: 180,
+            minVramBytes: 1073741824,
+          },
+        ],
+        jobs: state
+          ? [
+              {
+                jobId,
+                recipeId,
+                state,
+                targetNodeId: nodeId,
+                createdAt: now,
+                updatedAt: now,
+                stopRequested: false,
+              },
+            ]
+          : [],
+      },
+    });
+  });
+  await page.route("**/api/console/jobs/" + jobId + "/result", (route) =>
+    route.fulfill({
+      json: {
+        schemaVersion: 1,
+        device: "directml",
+        weights: [1.937],
+        bias: 0.06,
+        epochs: 20,
+        meanSquaredError: 0.0031,
+      },
+    }),
+  );
+  await page.goto("/console#machines");
+  const send = page.getByRole("button", { name: "Send job" });
+  await expect(send).toHaveCount(1);
+  await send.click();
+  const modal = page.getByRole("dialog");
+  await expect(modal).toContainText("Studio PC");
+  await modal.getByRole("button", { name: "Send job" }).click();
+  await expect(page.getByText(/Waiting for this PC/)).toBeVisible();
+  expect(submitted).toMatchObject({
+    recipeId,
+    targetNodeId: nodeId,
+    input: { epochs: 20 },
+  });
+  await expect(
+    page.getByRole("link", { name: /Download verified/ }),
+  ).toHaveCount(0);
+  state = "SUCCEEDED";
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Training result" }),
+  ).toContainText("0.0031");
+  await expect(
+    page.getByRole("link", { name: /Download verified/ }),
+  ).toHaveAttribute("href", "/api/console/jobs/" + jobId + "/result");
+  expect(
+    await page.evaluate(() => document.body.scrollWidth <= innerWidth),
+  ).toBe(true);
+});
+
 test("requester console explains its gated state without leaking a fake job", async ({
   page,
 }) => {

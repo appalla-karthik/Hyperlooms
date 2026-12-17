@@ -16,6 +16,7 @@ const sections = {
 } as const;
 export type View = keyof typeof sections;
 export type PairingMode = "lan" | "manual" | "unknown";
+export type JobTarget = { nodeId: string; name: string; recipeId: string };
 type Tool = "pair" | "submit" | "help" | null;
 const views = Object.keys(sections) as View[];
 
@@ -25,6 +26,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
     useState<Observed<ProviderOverview>>(undefined);
   const [view, setView] = useState<View>("overview");
   const [tool, setTool] = useState<Tool>(null);
+  const [target, setTarget] = useState<JobTarget | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
   const unavailable = jobs === null || providers === null;
@@ -42,6 +44,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
             : hash;
       setView(views.find((v) => v === next) ?? "overview");
       setTool(hash === "new-job" ? "submit" : null);
+      setTarget(null);
       setMobileNav(false);
       window.scrollTo({ top: 0, behavior: "instant" });
     }
@@ -50,7 +53,8 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
     return () => window.removeEventListener("hashchange", navigate);
   }, []);
 
-  function open(next: Tool) {
+  function open(next: Tool, machine: JobTarget | null = null) {
+    setTarget(machine);
     setMobileNav(false);
     setTool(next);
   }
@@ -260,6 +264,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
             <div className={overview ? styles.grid : styles.single}>
               <JobConsole
                 view={view}
+                target={target}
                 noCapacity={providers?.available === 0}
                 composing={tool === "submit"}
                 onCompose={() => open("submit")}
@@ -268,6 +273,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
               />
               <ProviderConsole
                 view={view}
+                onSend={(machine) => open("submit", machine)}
                 pairing={tool === "pair"}
                 mode={pairingMode}
                 onPair={() => open("pair")}

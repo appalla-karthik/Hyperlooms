@@ -638,6 +638,74 @@
   color: #93caff;
   background: #519dff21;
 }
+.sendJob {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin: 12px 0 4px;
+  background: #ff7d40;
+  color: #120e0b;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.sendJob:hover {
+  background: #ff9966;
+}
+.providers li .jobHint {
+  color: #c7c7cc;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.destination,
+.output {
+  width: 100%;
+  min-width: 0;
+  padding: 16px;
+  background: #1c1c20;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.destination {
+  display: grid;
+  gap: 4px;
+}
+.destination small:last-of-type {
+  margin-top: 12px;
+}
+.destination code,
+.output dt {
+  color: #b8b8c2;
+  font-size: 13px;
+}
+.sample summary {
+  cursor: pointer;
+  color: #ffab80;
+  font-size: 14px;
+}
+.sample pre {
+  font-size: 12px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 12px;
+}
+.output .heading {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.output dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+.output dd {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  margin: 3px 0 0;
+}
 .details {
   padding: 16px var(--inset);
   background: #141416;

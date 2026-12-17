@@ -34,9 +34,11 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import dev.hyperlooms.controlplane.provider.ProviderPeerIdentity;
+import dev.hyperlooms.controlplane.provider.ProviderNodeReadService;
 
 @Tag("integration")
 @SpringBootTest
@@ -82,14 +84,70 @@ class SchedulerClaimServiceIntegrationTest {
 
     @Test
     void directMlBackendIsMatchedAndItsResultIsVerified() throws Exception {
+        var environment = new MockEnvironment();
+        for (String gate : List.of("windows-directml-test.enabled", "scheduler.enabled",
+                "agent-grpc.enabled", "agent.command-staging-enabled", "agent.input-read-enabled",
+                "agent.execution-enabled", "lease-expiry.enabled")) {
+            environment.setProperty("hyperlooms." + gate, "true");
+        }
+        var placement = new JobPlacement(environment);
+        var scheduler = new SchedulerClaimService(jdbc, transactions, placement);
+        var submissions = new JobSubmissionService(jdbc, transactions, placement);
         UUID recipeId = recipe(1024L * 1024 * 1024);
-        UUID jobId = verifiedQueuedJob(recipeId);
         UUID nodeId = provider(4L * 1024 * 1024 * 1024);
-        jdbc.update("UPDATE workload_recipes SET execution_backend = 'windows_directml' WHERE id = ?", recipeId);
-        assertTrue(claims.claimNext().isEmpty(), "CUDA GPU must not claim DirectML recipe");
+        UUID other = provider(4L * 1024 * 1024 * 1024);
+        String owner = "claim-test:" + nodeId;
+        jdbc.update("""
+                UPDATE workload_recipes SET execution_backend = 'windows_directml',
+                    name = 'windows-directml-linear-regression-v1-test',
+                    image_repository = 'builtin.hyperlooms/windows-directml-linear-regression-v1'
+                WHERE id = ?
+                """, recipeId);
+        Map<String, byte[]> objects = new HashMap<>();
+        InputObjectStore store = new InputObjectStore() {
+            @Override public InputStream get(String key) {
+                byte[] content = objects.get(key);
+                if (content == null) throw new InputObjectMissingException();
+                return new ByteArrayInputStream(content);
+            }
+            @Override public void put(String key, byte[] content) { objects.put(key, content.clone()); }
+            @Override public boolean putIfAbsent(String key, byte[] content) {
+                return objects.putIfAbsent(key, content) == null;
+            }
+        };
+        byte[] input = """
+                {"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}
+                """.strip().getBytes(StandardCharsets.US_ASCII);
+        byte[] manifest = ("{\"files\":[{\"path\":\"request.json\",\"sha256\":\"" + sha256(input)
+                + "\",\"sizeBytes\":" + input.length + "}],\"schemaVersion\":1}").getBytes(StandardCharsets.US_ASCII);
+        String inputHash = sha256(manifest);
+        var commandRequest = new JobSubmissionCommand(owner, "send", new JobRequestV1(recipeId, inputHash, nodeId));
+        assertThrows(RecipeUnavailableException.class, () -> submissions.submit(commandRequest));
         jdbc.update("UPDATE provider_gpus SET execution_backend = 'windows_directml', "
-                + "cuda_version = '', runtime_version = 'test-directml' WHERE node_id = ?", nodeId);
-        LeaseAssignment assignment = claims.claimNext().orElseThrow();
+                + "cuda_version = '', runtime_version = 'test-directml' WHERE node_id IN (?, ?)", nodeId, other);
+        assertThrows(RecipeUnavailableException.class, () -> submissions.submit(
+                new JobSubmissionCommand(owner, "wrong-owner", new JobRequestV1(recipeId, inputHash, other))));
+        assertThrows(RecipeUnavailableException.class, () -> submissions.submit(
+                new JobSubmissionCommand(owner, "no-target", new JobRequestV1(recipeId, DIGEST))));
+        assertEquals(recipeId, new ProviderNodeReadService(jdbc, placement)
+                .recentOwned(owner).get(0).directMlRecipeId());
+        UUID jobId = submissions.submit(commandRequest).jobId();
+        jobs.add(jobId);
+        assertEquals(nodeId, new JobReadService(jdbc).findOwned(jobId, owner).orElseThrow().targetNodeId());
+        assertThrows(IdempotencyConflictException.class, () -> submissions.submit(
+                new JobSubmissionCommand(owner, "send", new JobRequestV1(recipeId, inputHash, other))));
+        var staging = new InputStagingService(jdbc, store);
+        staging.stageManifest(jobId, owner, manifest);
+        staging.stageFile(jobId, owner, "request.json", input);
+        new JobInputQueueService(jdbc, transactions, new InputSnapshotStager(store)).queueVerifiedInput(jobId, owner);
+        jdbc.update("UPDATE provider_nodes SET owner_subject = ? WHERE id = ?", owner, other);
+        jdbc.update("UPDATE provider_nodes SET availability_state = 'OFFLINE' WHERE id = ?", nodeId);
+        assertTrue(scheduler.claimNext().isEmpty(), "Never fall back to another online PC");
+        jdbc.update("UPDATE provider_nodes SET availability_state = 'AVAILABLE' WHERE id = ?", nodeId);
+        assertTrue(new SchedulerClaimService(jdbc, transactions, new JobPlacement(new MockEnvironment()))
+                .claimNext().isEmpty(), "Private scheduling is opt-in");
+        LeaseAssignment assignment = scheduler.claimNext().orElseThrow();
+        assertEquals(nodeId, assignment.nodeId());
         assertEquals(jobId, assignment.jobId());
         ProviderPeerIdentity identity = peer(nodeId, "directml");
         acknowledgements.acknowledge(identity, assignment.leaseId(), assignment.fencingToken());
@@ -100,22 +158,13 @@ class SchedulerClaimServiceIntegrationTest {
         assertEquals("windows_directml", command.executionBackend());
         executionCommands.acknowledgeStaged(identity, assignment.leaseId(), command.id(),
                 assignment.fencingToken());
+        var inputs = new ScopedInputReadService(jdbc, executionPlans, store);
+        assertEquals(sha256(input), sha256(inputs.readFile(identity, assignment.leaseId(),
+                command.id(), assignment.fencingToken(), "request.json")));
         runtime.advance(identity, assignment.leaseId(), command.id(),
                 assignment.fencingToken(), LeaseRuntimeService.Action.STARTING);
         runtime.advance(identity, assignment.leaseId(), command.id(),
                 assignment.fencingToken(), LeaseRuntimeService.Action.RUNNING);
-        Map<String, byte[]> objects = new HashMap<>();
-        InputObjectStore store = new InputObjectStore() {
-            @Override public InputStream get(String key) {
-                byte[] content = objects.get(key);
-                if (content == null) throw new InputObjectMissingException();
-                return new ByteArrayInputStream(content);
-            }
-            @Override public void put(String key, byte[] content) { throw new UnsupportedOperationException(); }
-            @Override public boolean putIfAbsent(String key, byte[] content) {
-                return objects.putIfAbsent(key, content) == null;
-            }
-        };
         @SuppressWarnings("unchecked")
         ObjectProvider<InputObjectStore> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(store);
@@ -129,6 +178,9 @@ class SchedulerClaimServiceIntegrationTest {
                 assignment.leaseId(), command.id(), assignment.fencingToken(), cuda, sha256(cuda)));
         assertEquals(sha256(directml), results.complete(identity, assignment.leaseId(), command.id(),
                 assignment.fencingToken(), directml, sha256(directml)));
+        assertEquals(sha256(directml), sha256(results.readOwned(jobId, owner)));
+        assertThrows(VerifiedResultService.ResultUnavailableException.class,
+                () -> results.readOwned(jobId, "different-owner"));
         assertEquals("SUCCEEDED", value("SELECT state FROM jobs WHERE id = ?", jobId));
     }
 
