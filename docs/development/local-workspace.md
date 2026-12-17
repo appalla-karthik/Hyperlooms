@@ -32,7 +32,14 @@ For a trusted two-PC presence rehearsal, put the operator-only `hyperlooms-lan-t
 .\scripts\start-local-workspace.ps1 -LanPrivateIp '192.168.1.10'
 ```
 
-On first use, the launcher creates a short-lived test issuer under `%LOCALAPPDATA%\Hyperlooms\lan-test-issuer`, outside Git. On later starts it verifies the issuer's CA/key, server certificate/key, expiry, and exact IP SAN before opening the listener. It prints the provider's `IP:9090` address. The CA private key stays on the operator PC and is not passed to the control-plane process. Use that **same issuer directory** with the [operator-only pairing handoff](lan-test-pki.md#guided-operator-handoff-windows-private-rehearsal) when signing a provider CSR. An expired issuer or changed IP fails closed: choose a **new** directory with `-LanIssuerDirectory`, reissue and bind the provider certificate, and import a new activation file. Never overwrite or remove an issuer still serving test nodes. This is lab PKI, not production certificate issuance.
+Use `-Build` on the first run after updating the workspace. The launcher checks the helper for HL1 support and creates or verifies a short-lived test issuer in `%LOCALAPPDATA%\Hyperlooms\lan-test-issuer`. Keep this directory and the helper on the operator PC. The Java process invokes the helper to sign public device requests. Treat both processes and the operator account as trusted. For a changed IP or expired issuer choose a new absolute `-LanIssuerDirectory` outside Git and arrange re-enrollment for existing devices. Preserve the old credentials.
+
+1. Keep both machines on the same trusted LAN. Restrict inbound TCP 9092 (HTTPS pairing) and 9090 (mTLS agent) on the operator PC to the test laptop. The launcher leaves firewall rules unchanged.
+2. Sign in to `/console`. Under **Provider machines**, select **Create pairing code** and **Copy code**. Send the entire `HL1-` code privately to one intended provider. It expires after 15 minutes. Revoke an unused code if it leaks. Avoid screenshots, logs and public chat.
+3. In the Windows 0.2.0 preview, paste it under **Pairing** and click **Connect this PC**. No GPU check, address, certificate file or command is required on that PC. The owner can rename the new machine. Only verified sessions with a fresh hello or heartbeat show **Online**. GPU sharing stays off.
+4. Stop the provider and wait 90 seconds plus a refresh for **Offline**. Restart from the shortcut while the certificates are valid. The same machine should return **Online** without a second code.
+
+An ordinary manual invitation has no `HL1-` prefix and requires the [operator handoff](lan-test-pki.md#guided-operator-handoff-windows-private-rehearsal). If you expected one-code pairing, check the launcher flags, helper version, and that the latest JAR and web build are running.
 
 If you already manage server certificate/key and client CA files, pass all three absolute paths instead:
 
@@ -63,4 +70,4 @@ This enables the DirectML test recipe, command staging, input read, execution pr
 - `http://localhost:3000/console` is the requester/owner browser UI. `http://127.0.0.1:8080/actuator/health` is the control-plane health probe. `http://localhost:8180` is development identity only.
 - If a startup step fails, inspect `tmp/local-workspace/control-plane.err.log` or `web.err.log` without sharing credentials or private-key material. The script stops only the Java and web processes it owns; it does not stop a pre-existing service on an occupied port.
 - Docker Compose volumes persist across restarts. Changing the PostgreSQL or S3 password in `.env` does not rewrite credentials already initialized inside an existing volume; diagnose that mismatch deliberately rather than deleting volumes.
-- This launcher is a developer/operator convenience, not a signed service manager, automatic certificate issuer, installer, or proof of a remote GPU workload. Never enable its development credentials or insecure-local HTTP flags on a public interface.
+- This launcher is a developer/operator convenience, not a signed service manager, installer, or proof of a remote GPU workload. Never enable its development credentials or insecure-local HTTP flags on a public interface.

@@ -56,6 +56,10 @@ springdoc:
 hyperlooms:
   provider-onboarding:
     enabled: ${HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED:false}
+  lan-pairing:
+    enabled: ${HYPERLOOMS_LAN_PAIRING_ENABLED:false}
+    address: ${HYPERLOOMS_LAN_PAIRING_ADDRESS:}
+    helper: ${HYPERLOOMS_LAN_PAIRING_HELPER:}
   windows-directml-test:
     enabled: ${HYPERLOOMS_WINDOWS_DIRECTML_TEST_ENABLED:false}
   scheduler:

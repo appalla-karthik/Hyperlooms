@@ -106,8 +106,31 @@ test("signed-in workspace separates provider presence from job availability", as
       ],
     });
   });
+  const expiresAt = new Date(Date.now() + 900000).toISOString();
+  const token = "HL1-" + "A".repeat(70);
+  let issued = false;
+  let redeemed = false;
   await page.route("**/api/console/providers/invites", async (route) => {
-    await route.fulfill({ json: [] });
+    const inviteId = "cafe0000-0000-4000-8000-000000000001";
+    if (route.request().method() === "POST") {
+      issued = true;
+      return route.fulfill({
+        status: 201,
+        json: { inviteId, expiresAt, token },
+      });
+    }
+    await route.fulfill({
+      json: issued
+        ? [
+            {
+              inviteId,
+              expiresAt,
+              state: redeemed ? "OPERATOR_REDEEMED" : "AWAITING_OPERATOR",
+              nodeId: redeemed ? inviteId : null,
+            },
+          ]
+        : [],
+    });
   });
   await page.goto("/console");
   await expect(
@@ -124,6 +147,14 @@ test("signed-in workspace separates provider presence from job availability", as
     page.getByRole("heading", { name: "Prepare a job" }),
   ).toBeVisible();
   await expect(page.getByText("Lab PC")).toBeVisible();
+  await page.getByRole("button", { name: "Create pairing code" }).click();
+  await expect(page.getByText(token)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy code" })).toBeVisible();
+  redeemed = true;
+  await expect(page.getByText("Redeemed", { exact: true })).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(page.getByText(token)).toHaveCount(0);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,

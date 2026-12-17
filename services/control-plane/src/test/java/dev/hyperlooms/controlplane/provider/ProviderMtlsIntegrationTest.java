@@ -125,6 +125,9 @@ class ProviderMtlsIntegrationTest {
     private JdbcTemplate jdbc;
 
     @Autowired
+    private org.springframework.transaction.support.TransactionTemplate transactions;
+
+    @Autowired
     private ProviderNodeReadService reads;
 
     @Autowired
@@ -154,6 +157,127 @@ class ProviderMtlsIntegrationTest {
     private final List<UUID> inviteIds = new ArrayList<>();
     private final List<UUID> jobIds = new ArrayList<>();
     private final List<UUID> recipeIds = new ArrayList<>();
+
+    @Test
+    void oneCodePairingConnectsInstalledWindowsAgent() throws Exception {
+        String agent = System.getenv("HYPERLOOMS_TEST_PROVIDER_AGENT");
+        String helper = System.getenv("HYPERLOOMS_TEST_LAN_PKI");
+        Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows")
+                && agent != null && helper != null, "Windows preview binaries required");
+        Jwt jwtOwner = Jwt.withTokenValue("test").header("alg", "none")
+                .issuer("https://issuer.example.invalid").subject("pair-" + UUID.randomUUID())
+                .claim("aud", List.of("hyperlooms-api")).build();
+        String owner = RequesterIdentity.fromVerifiedJwt(jwtOwner);
+        Path bundle = temporary.resolve("issuer");
+        Process bootstrap = new ProcessBuilder(helper, "bootstrap", "-dir", bundle.toString(),
+                "-server-ip", "127.0.0.1").redirectErrorStream(true).start();
+        if (!bootstrap.waitFor(20, TimeUnit.SECONDS)) {
+            bootstrap.destroyForcibly();
+            throw new AssertionError("issuer timed out");
+        }
+        assertEquals(0, bootstrap.exitValue(),
+                new String(bootstrap.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+        var serverCert = new SignedCertificate(bundle.resolve("server.pem"), bundle.resolve("server.key"));
+        var loopback = InetAddress.getByName("127.0.0.1");
+        try (TestServer server = new TestServer(serverCert, bundle.resolve("ca.pem"), sessions);
+                var pairing = new LanPairingServer(jdbc, transactions, enrollment, identities,
+                        Path.of(helper), bundle, loopback, server.port())) {
+            var revoked = pairing.issue(owner);
+            inviteIds.add(revoked.inviteId());
+            assertTrue(enrollment.revokeOwnerInvite(owner, revoked.inviteId()));
+            var invite = pairing.issue(owner);
+            inviteIds.add(invite.inviteId());
+            assertTrue(invite.token().matches("HL1-[A-Za-z0-9_-]{70}"));
+            int port;
+            try (ServerSocket reservation = new ServerSocket(0, 1, loopback)) {
+                port = reservation.getLocalPort();
+            }
+            Path log = temporary.resolve("pair-agent.log");
+            var builder = new ProcessBuilder(agent).redirectErrorStream(true).redirectOutput(log.toFile());
+            var env = builder.environment();
+            env.keySet().removeIf(key -> key.startsWith("HYPERLOOMS_"));
+            env.put("LOCALAPPDATA", Files.createDirectory(temporary.resolve("profile")).toString());
+            env.put("HYPERLOOMS_AGENT_HEALTH_ADDRESS", "127.0.0.1:" + port);
+            Process process = builder.start();
+            try {
+                var client = HttpClient.newHttpClient();
+                String origin = "http://127.0.0.1:" + port;
+                for (int attempt = 0; attempt < 60; attempt++) {
+                    assertTrue(process.isAlive(), () -> "Agent stopped before pairing");
+                    try {
+                        var statusRequest = HttpRequest.newBuilder(URI.create(origin + "/api/status"))
+                                .timeout(Duration.ofSeconds(2)).GET().build();
+                        if (client.send(statusRequest, HttpResponse.BodyHandlers.discarding()).statusCode() == 200) {
+                            break;
+                        }
+                    } catch (IOException starting) {
+                        // Local listener may still be starting.
+                    }
+                    Thread.sleep(250);
+                }
+                assertEquals(400, submitCode(client, origin, revoked.token()).statusCode());
+                String code = invite.token();
+                String wrongPin = code.substring(0, 14) + (code.charAt(14) == 'A' ? 'B' : 'A') + code.substring(15);
+                assertEquals(400, submitCode(client, origin, wrongPin).statusCode());
+                assertTrue(reads.recentOwned(owner).isEmpty());
+                var response = submitCode(client, origin, code);
+                assertEquals(202, response.statusCode(), response.body());
+                for (int attempt = 0; attempt < 80; attempt++) {
+                    if (reads.recentOwned(owner).stream().anyMatch(n -> "ONLINE".equals(n.connectionState()))) {
+                        break;
+                    }
+                    Thread.sleep(250);
+                }
+                mvc.perform(get("/api/v1/providers").with(jwt().jwt(jwtOwner).authorities(
+                                new SimpleGrantedAuthority("SCOPE_jobs:read"))))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$[0].nodeId").value(invite.inviteId().toString()))
+                        .andExpect(jsonPath("$[0].connectionState").value("ONLINE"))
+                        .andExpect(jsonPath("$[0].enrollmentState").value("VERIFIED"))
+                        .andExpect(jsonPath("$[0].availabilityState").value("OFFLINE"));
+                assertEquals(409, submitCode(client, origin, code).statusCode());
+                assertTrue(!Files.readString(log).contains(code));
+                requestLocalAgentStop(port);
+                assertTrue(process.waitFor(10, TimeUnit.SECONDS));
+                assertEquals(0, process.exitValue());
+                // Simulate an expired heartbeat without making CI sleep for 90 seconds.
+                jdbc.update("UPDATE provider_nodes SET last_seen_at = clock_timestamp() - INTERVAL '91 seconds' WHERE id = ?",
+                        invite.inviteId());
+                assertEquals("OFFLINE", reads.recentOwned(owner).get(0).connectionState());
+                process = builder.start();
+                for (int attempt = 0; attempt < 80; attempt++) {
+                    if ("ONLINE".equals(reads.recentOwned(owner).get(0).connectionState())) {
+                        break;
+                    }
+                    Thread.sleep(250);
+                }
+                var reconnected = reads.recentOwned(owner);
+                assertEquals(1, reconnected.size());
+                assertEquals(invite.inviteId(), reconnected.get(0).nodeId());
+                assertEquals("ONLINE", reconnected.get(0).connectionState());
+                assertEquals("OFFLINE", reconnected.get(0).availabilityState());
+            } finally {
+                try {
+                    if (process.isAlive()) {
+                        requestLocalAgentStop(port);
+                    }
+                } finally {
+                    if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                        process.destroyForcibly().waitFor(5, TimeUnit.SECONDS);
+                    }
+                }
+            }
+        }
+    }
+
+    private static HttpResponse<String> submitCode(HttpClient client, String origin, String code)
+            throws IOException, InterruptedException {
+        var request = HttpRequest.newBuilder(URI.create(origin + "/api/setup/pair"))
+                .timeout(Duration.ofSeconds(35)).header("Origin", origin)
+                .header("X-Hyperlooms-Action", "pair").header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"code\":\"" + code + "\"}")).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
 
     @Test
     void realGoAgentAuthenticatesAndAppearsOnlineWithoutGpuOrJobs() throws Exception {

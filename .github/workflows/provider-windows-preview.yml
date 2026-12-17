@@ -21,7 +21,7 @@ jobs:
   package:
     runs-on: windows-2025
     env:
-      PREVIEW_VERSION: 0.1.1-private
+      PREVIEW_VERSION: 0.2.0-private
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -165,11 +165,11 @@ jobs:
             $env:HYPERLOOMS_TEST_OPENSSL = $openssl
             Push-Location services/control-plane
             try {
-              .\gradlew.bat --no-daemon integrationTest --tests 'dev.hyperlooms.controlplane.provider.ProviderMtlsIntegrationTest.realGoAgentAuthenticatesAndAppearsOnlineWithoutGpuOrJobs'
+              .\gradlew.bat --no-daemon integrationTest --tests 'dev.hyperlooms.controlplane.provider.ProviderMtlsIntegrationTest.realGoAgentAuthenticatesAndAppearsOnlineWithoutGpuOrJobs' --tests 'dev.hyperlooms.controlplane.provider.ProviderMtlsIntegrationTest.oneCodePairingConnectsInstalledWindowsAgent'
               if ($LASTEXITCODE -ne 0) { throw 'Installed Windows agent did not appear Online through Java and PostgreSQL' }
               [xml]$result = Get-Content -LiteralPath 'build/test-results/integrationTest/TEST-dev.hyperlooms.controlplane.provider.ProviderMtlsIntegrationTest.xml' -Raw
               $suite = $result.testsuite
-              if ($suite.tests -ne '1' -or $suite.skipped -ne '0' -or $suite.failures -ne '0' -or $suite.errors -ne '0') {
+              if ($suite.tests -ne '2' -or $suite.skipped -ne '0' -or $suite.failures -ne '0' -or $suite.errors -ne '0') {
                 throw "Installed provider presence test did not execute cleanly: tests=$($suite.tests) skipped=$($suite.skipped) failures=$($suite.failures) errors=$($suite.errors)"
               }
               .\gradlew.bat --no-daemon bootJar

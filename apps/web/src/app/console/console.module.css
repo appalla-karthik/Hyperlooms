@@ -502,6 +502,7 @@
   margin-bottom: 24px;
 }
 .inviteResult code {
+  user-select: all;
   display: block;
   overflow-wrap: anywhere;
   font-size: 14px;

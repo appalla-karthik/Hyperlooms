@@ -73,6 +73,7 @@ func runPersistentCommand(mode string, args []string) error {
 		if err := verifyLanIssuer(*directory, *serverIP, time.Now()); err != nil {
 			return err
 		}
+		fmt.Println("PAIRING_PROTOCOL=HL1")
 		fmt.Printf("SERVER_IP=%s\nSERVER_CERT=%s\nSERVER_KEY=%s\nCLIENT_CA=%s\n", *serverIP,
 			filepath.Join(*directory, "server.pem"), filepath.Join(*directory, "server.key"),
 			filepath.Join(*directory, "ca.pem"))
@@ -162,6 +163,33 @@ func newLanIssuer(serverIP string, now time.Time) (lanIssuer, error) {
 		caCertPEM:  pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}),
 		serverKey:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: serverKeyDER}),
 		serverCert: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: serverDER})}, nil
+}
+
+// Receive only the device's public CSR. The workspace commits the returned
+// public leaf and its binding together, so failed transactions leave no files.
+func signStdin(directory, nodeID string) error {
+	if !filepath.IsAbs(directory) || !canonicalNodeID.MatchString(nodeID) {
+		return errors.New("invalid signer arguments")
+	}
+	root, err := filepath.EvalSymlinks(directory)
+	if err != nil || refuseGitTree(root) != nil {
+		return errors.New("invalid issuer path")
+	}
+	csr, err := io.ReadAll(io.LimitReader(os.Stdin, 4097))
+	if err != nil || len(csr) > 4096 {
+		return errors.New("invalid request")
+	}
+	now := time.Now()
+	issuer, err := loadLanIssuer(root, now)
+	if err != nil {
+		return err
+	}
+	leaf, err := signProviderCSR(issuer, nodeID, csr, now)
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(leaf)
+	return err
 }
 
 func signProviderCSR(issuer lanIssuer, nodeID string, csrPEM []byte, now time.Time) ([]byte, error) {

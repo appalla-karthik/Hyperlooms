@@ -33,6 +33,8 @@ export function ProviderConsole({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [invite, setInvite] = useState<Invite | null>(null);
+  const [copyLabel, setCopyLabel] = useState("Copy code");
+  const oneCode = invite?.token.startsWith("HL1-");
   const [inviteError, setInviteError] = useState("");
   const [inviteHistory, setInviteHistory] = useState<InviteStatus[]>([]);
   const [inviteHistoryError, setInviteHistoryError] = useState("");
@@ -54,7 +56,12 @@ export function ProviderConsole({
         return;
       }
       if (!response.ok) throw new Error("Invitation status unavailable");
-      setInviteHistory((await response.json()) as InviteStatus[]);
+      const entries = (await response.json()) as InviteStatus[];
+      setInviteHistory(entries);
+      setInvite((current) => {
+        const match = entries.find((row) => row.inviteId === current?.inviteId);
+        return match && match.state !== "AWAITING_OPERATOR" ? null : current;
+      });
       setInviteHistoryError("");
     } catch {
       setInviteHistoryError("Could not refresh pairing requests.");
@@ -121,6 +128,7 @@ export function ProviderConsole({
   }
 
   async function issueInvite() {
+    setCopyLabel("Copy code");
     setInvite(null);
     setInviteError("");
     setIssuing(true);
@@ -168,18 +176,30 @@ export function ProviderConsole({
     }
   }, [onOverview]);
 
+  const waiting =
+    Boolean(oneCode) || providers.some((p) => p.enrollmentState === "PENDING");
+
+  useEffect(() => {
+    if (!invite) return;
+    const timeout = window.setTimeout(
+      () => setInvite(null),
+      Math.max(0, Date.parse(invite.expiresAt) - Date.now()),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [invite]);
+
   useEffect(() => {
     const update = () => {
       void refresh();
       void loadInvitations();
     };
     const initial = window.setTimeout(update, 0);
-    const timer = window.setInterval(update, 10000);
+    const timer = window.setInterval(update, waiting ? 2500 : 10000);
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(timer);
     };
-  }, [refresh, loadInvitations]);
+  }, [refresh, loadInvitations, waiting]);
 
   return (
     <section className={styles.providerPanel} aria-labelledby="my-providers">
@@ -206,10 +226,8 @@ export function ProviderConsole({
         <div>
           <strong>Link a machine</strong>
           <p>
-            Private preview: create a 15-minute invitation, then give it to your
-            trusted operator. The operator must redeem it, sign and bind the
-            device certificate before the provider can connect. Installation
-            alone will not show a machine Online.
+            On a private LAN, share a single-use code with the Windows provider.
+            Codes expire in 15 minutes. Other setups use manual enrollment.
           </p>
         </div>
         <button
@@ -218,7 +236,7 @@ export function ProviderConsole({
           disabled={issuing}
           onClick={() => void issueInvite()}
         >
-          {issuing ? "Creating..." : "Create invitation"}
+          {issuing ? "Creating..." : "Create pairing code"}
         </button>
       </div>
       {inviteError && (
@@ -228,19 +246,40 @@ export function ProviderConsole({
       )}
       {invite && (
         <div className={styles.inviteResult} role="status">
-          <strong>Invitation created — shown only now</strong>
+          <strong>
+            {oneCode
+              ? "Paste this code in the provider app under Pairing"
+              : "Manual invitation only"}
+          </strong>
           <p>
-            Expires {new Date(invite.expiresAt).toLocaleString()}. Share
-            privately with your trusted operator, never in a public issue or
-            chat.
+            {oneCode
+              ? "Select Connect this PC. The machine will appear here automatically. Keep the code private."
+              : "One-code pairing requires the managed LAN workspace. Give this token only to your trusted operator."}{" "}
+            Expires {new Date(invite.expiresAt).toLocaleString()}.
           </p>
           <code>{invite.token}</code>
+          {oneCode && (
+            <button
+              type="button"
+              className={styles.pairingButton}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(invite.token);
+                  setCopyLabel("Copied");
+                } catch {
+                  setCopyLabel("Select and copy the code above");
+                }
+              }}
+            >
+              {copyLabel}
+            </button>
+          )}
           <button
             type="button"
             className={styles.refresh}
             onClick={() => setInvite(null)}
           >
-            Dismiss token
+            Hide
           </button>
         </div>
       )}
@@ -266,9 +305,9 @@ export function ProviderConsole({
                 <div>
                   <strong>
                     {entry.state === "AWAITING_OPERATOR"
-                      ? "Awaiting operator"
+                      ? "Awaiting pairing"
                       : entry.state === "OPERATOR_REDEEMED"
-                        ? "Operator redeemed"
+                        ? "Redeemed"
                         : entry.state === "EXPIRED"
                           ? "Expired"
                           : "Revoked"}

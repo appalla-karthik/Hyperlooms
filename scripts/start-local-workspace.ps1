@@ -1,5 +1,5 @@
 # Operator-PC private preview. Keeps REST, OIDC, PostgreSQL, and S3 on loopback.
-# The optional mTLS listener is the only LAN-facing service; execution stays off.
+# Managed LAN mode also starts a dedicated HTTPS pairing listener on port 9092.
 [CmdletBinding()]
 param(
     [switch] $Build,
@@ -185,6 +185,7 @@ try {
             throw '-LanPrivateIp must be an RFC1918 address, not public or loopback.'
         }
         Assert-PortFree 9090
+        Assert-PortFree 9092
         $helper = if ($PkiHelper) { $PkiHelper } else {
             Join-Path $workspace 'agents/provider/dist/hyperlooms-lan-test-pki-windows-amd64.exe'
         }
@@ -205,9 +206,12 @@ try {
             & $helper bootstrap -dir $issuerDirectory -server-ip $LanPrivateIp
             if ($LASTEXITCODE -ne 0) { throw 'Could not create the short-lived operator LAN test issuer.' }
         }
-        & $helper verify-issuer -dir $issuerDirectory -server-ip $LanPrivateIp | Out-Null
+        $issuerInfo = & $helper verify-issuer -dir $issuerDirectory -server-ip $LanPrivateIp
         if ($LASTEXITCODE -ne 0) {
             throw 'LAN issuer is invalid, expired, or for a different IP. Use a new issuer directory; do not overwrite existing keys.'
+        }
+        if ($issuerInfo -notcontains 'PAIRING_PROTOCOL=HL1') {
+            throw 'Update -PkiHelper to the matching Windows preview helper for one-code pairing.'
         }
         $GrpcServerCertificate = Join-Path $issuerDirectory 'server.pem'
         $GrpcServerPrivateKey = Join-Path $issuerDirectory 'server.key'
@@ -283,6 +287,9 @@ try {
         HYPERLOOMS_REQUESTER_AUDIENCE = 'hyperlooms-api'
         HYPERLOOMS_REQUESTER_ALLOW_INSECURE_LOCAL_ISSUER = 'true'
         HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED = 'true'
+        HYPERLOOMS_LAN_PAIRING_ENABLED = $(if ($LanPrivateIp) { 'true' } else { 'false' })
+        HYPERLOOMS_LAN_PAIRING_ADDRESS = $LanPrivateIp
+        HYPERLOOMS_LAN_PAIRING_HELPER = $(if ($LanPrivateIp) { $helper } else { '' })
         HYPERLOOMS_AGENT_GRPC_ENABLED = $(if ($lanPresence) { 'true' } else { 'false' })
         HYPERLOOMS_AGENT_GRPC_PORT = '9090'
         HYPERLOOMS_AGENT_GRPC_CERTIFICATE = $(if ($lanPresence) { $GrpcServerCertificate } else { '' })
@@ -368,7 +375,7 @@ try {
         Copy-Item -LiteralPath $publicSource -Destination $standaloneApp -Recurse
     }
 
-    $controlProcess = Start-Process -FilePath $java -ArgumentList @('-jar', ('"' + $jar + '"')) `
+    $controlProcess = Start-Process -FilePath $java -ArgumentList @('-Dsun.net.httpserver.maxReqTime=15', '-Dsun.net.httpserver.maxRspTime=20', '-jar', ('"' + $jar + '"')) `
         -WorkingDirectory $javaProject -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $logs 'control-plane.out.log') `
         -RedirectStandardError (Join-Path $logs 'control-plane.err.log')
@@ -385,6 +392,7 @@ try {
         Write-Host 'Provider mTLS listener: port 9090. Permit only the trusted LAN in your firewall.'
         if ($LanPrivateIp) {
             Write-Host "Provider address: $($LanPrivateIp):9090 (server certificate SAN verified)"
+            Write-Host "One-code pairing: $($LanPrivateIp):9092. Limit both ports to your trusted LAN."
             Write-Host "Operator-only test issuer: $issuerDirectory (short-lived; never transfer its keys)"
         }
     } else {

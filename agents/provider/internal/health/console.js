@@ -44,6 +44,14 @@ function renderExperimentalGPU(gpu) {
 }
 
 function render(data) {
+  if (data.nodeId) {
+    byId("pair-form").hidden = true;
+    byId("manual-setup").hidden = true;
+    byId("pair-code").value = "";
+    set("pair-status", data.connection === "connected"
+      ? "Online. This PC is connected to the owner dashboard."
+      : "Paired. Waiting for a secure connection to the owner dashboard.");
+  }
   const connection = data.connection.replaceAll("_", " ");
   set("connection-label", connection === "not configured" ? "Not configured" : connection.charAt(0).toUpperCase() + connection.slice(1));
   byId("connection-badge").className = `status-badge ${data.connection === "disconnected" ? "disconnected" : data.connection === "not_configured" ? "not-configured" : data.connection === "connected" ? "connected" : ""}`;
@@ -115,7 +123,7 @@ function render(data) {
     });
   }
   set("next-message", data.connection === "not_configured"
-    ? "This agent is running locally and checking your GPU, but it is not enrolled. An operator must issue an invite, bind your client certificate, and provide connection settings before a secure session can start."
+    ? "Open Pairing and paste the code from the owner dashboard to connect this PC."
     : data.connection === "connected"
       ? "Secure reporting is active. Connection alone does not approve a GPU or enable jobs; check your owner dashboard for review and availability."
       : "The agent is retrying its outbound secure connection. Check the diagnostic above, certificate trust, and control-plane LAN reachability. GPU qualification is a separate step.");
@@ -364,6 +372,37 @@ byId("python-form").addEventListener("submit", async (event) => {
     button.disabled = false;
   }
 });
+byId("pair-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = byId("pair-code");
+  const button = byId("pair-button");
+  if (button.disabled) return;
+  button.disabled = true;
+  input.disabled = true;
+  set("pair-status", "Verifying the owner and creating a local device key…");
+  try {
+    const response = await fetch("/api/setup/pair", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Hyperlooms-Action": "pair" },
+      body: JSON.stringify({ code: input.value.trim() }),
+    });
+    if (!response.ok) {
+      set("pair-status", await response.text());
+      return;
+    }
+    input.value = "";
+    byId("pair-form").hidden = true;
+    byId("manual-setup").hidden = true;
+    set("pair-status", "Paired. Waiting for a secure connection…");
+    await refresh();
+  } catch {
+    set("pair-status", "Could not reach the local agent. Refresh its status before retrying.");
+  } finally {
+    button.disabled = false;
+    input.disabled = false;
+  }
+});
+
 byId("identity-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = byId("identity-button");

@@ -6,6 +6,7 @@ import java.util.UUID;
 import dev.hyperlooms.controlplane.shared.security.RequesterIdentity;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,14 +32,17 @@ public class ProviderNodeController {
     private final ProviderEnrollmentService enrollment;
     private final ProviderNodeNamingService naming;
     private final boolean onboardingEnabled;
+    private final ObjectProvider<LanPairingServer> pairing;
 
     public ProviderNodeController(ProviderNodeReadService reads,
             ProviderEnrollmentService enrollment,
             ProviderNodeNamingService naming,
+            ObjectProvider<LanPairingServer> pairing,
             @Value("${hyperlooms.provider-onboarding.enabled:false}") boolean onboardingEnabled) {
         this.reads = reads;
         this.enrollment = enrollment;
         this.naming = naming;
+        this.pairing = pairing;
         this.onboardingEnabled = onboardingEnabled;
     }
 
@@ -80,8 +84,9 @@ public class ProviderNodeController {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         try {
-            ProviderEnrollmentInvite issued = enrollment.issueOwnerInvite(
-                    RequesterIdentity.fromVerifiedJwt(jwt));
+            String owner = RequesterIdentity.fromVerifiedJwt(jwt);
+            var server = pairing.getIfAvailable();
+            ProviderEnrollmentInvite issued = server == null ? enrollment.issueOwnerInvite(owner) : server.issue(owner);
             return ResponseEntity.status(HttpStatus.CREATED)
                     .header("Cache-Control", "no-store")
                     .body(issued);

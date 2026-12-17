@@ -112,7 +112,7 @@ public class ProviderEnrollmentService {
         if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) {
             throw new EnrollmentDeniedException();
         }
-        return transactions.execute(status -> redeemLocked(sha256(token)));
+        return transactions.execute(status -> redeemLocked(sha256(token), null));
     }
 
     public boolean revokeUnusedInvite(UUID inviteId) {
@@ -125,18 +125,20 @@ public class ProviderEnrollmentService {
                 """, inviteId) == 1;
     }
 
-    private ProviderEnrollmentResult redeemLocked(String tokenSha256) {
+    ProviderEnrollmentResult redeemLocked(String tokenSha256, UUID pairingId) {
         List<StoredInvite> matches = jdbc.query("""
                 SELECT owner_subject, expires_at > clock_timestamp() AS is_live,
                        node_id, revoked_at IS NOT NULL AS revoked
                 FROM provider_enrollment_invites
-                WHERE token_sha256 = ? FOR UPDATE
+                WHERE token_sha256 = ? AND (pairing_server_sha256 IS NOT NULL) = ?
+                  AND (pairing_server_sha256 IS NULL OR id = ?)
+                FOR UPDATE
                 """, (rs, row) -> new StoredInvite(
                 rs.getString("owner_subject"),
                 rs.getBoolean("is_live"),
                 rs.getObject("node_id", UUID.class),
                 rs.getBoolean("revoked")),
-                tokenSha256);
+                tokenSha256, pairingId != null, pairingId);
         if (matches.isEmpty()) {
             throw new EnrollmentDeniedException();
         }
@@ -151,7 +153,7 @@ public class ProviderEnrollmentService {
             throw new EnrollmentDeniedException();
         }
 
-        UUID nodeId = UUID.randomUUID();
+        UUID nodeId = pairingId == null ? UUID.randomUUID() : pairingId;
         jdbc.update("""
                 INSERT INTO provider_nodes (id, owner_subject, enrollment_state, availability_state)
                 VALUES (?, ?, 'PENDING', 'OFFLINE')
@@ -170,7 +172,7 @@ public class ProviderEnrollmentService {
         return new ProviderEnrollmentResult(nodeId, false);
     }
 
-    private static String sha256(String value) {
+    static String sha256(String value) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.US_ASCII)));

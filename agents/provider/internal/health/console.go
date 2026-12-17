@@ -34,6 +34,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/setup/runtime/install", s.localOnly(s.runtimeInstallStatus))
 	mux.HandleFunc("POST /api/setup/runtime/install", s.localOnly(s.startRuntimeInstall))
 	mux.HandleFunc("POST /api/setup/identity", s.localOnly(s.identityRequest))
+	mux.HandleFunc("POST /api/setup/pair", s.localOnly(s.pair))
 	mux.HandleFunc("POST /api/setup/activate", s.localOnly(s.activateConnection))
 	return mux
 }
@@ -245,11 +246,48 @@ func sameOrigin(request *http.Request) bool {
 	return request.Header.Get("Origin") == "http://"+request.Host
 }
 
+func (s *Server) pair(writer http.ResponseWriter, request *http.Request) {
+	if !sameOrigin(request) || request.Header.Get("X-Hyperlooms-Action") != "pair" {
+		http.Error(writer, "same-origin pairing required", http.StatusForbidden)
+		return
+	}
+	if runtime.GOOS != "windows" || s.onActivated == nil || s.state.Get().NodeID != "" {
+		http.Error(writer, "Pairing requires an unpaired Windows agent.", http.StatusConflict)
+		return
+	}
+	if !s.pairingBusy.CompareAndSwap(false, true) {
+		http.Error(writer, "Pairing already in progress.", http.StatusConflict)
+		return
+	}
+	defer s.pairingBusy.Store(false)
+	request.Body = http.MaxBytesReader(writer, request.Body, 256)
+	var input struct {
+		Code string `json:"code"`
+	}
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+		http.Error(writer, "Invalid pairing request.", http.StatusBadRequest)
+		return
+	}
+	profile, err := enrollment.Pair(request.Context(), input.Code)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.connectionConfigured(writer, profile.NodeID)
+}
+
 func (s *Server) activateConnection(writer http.ResponseWriter, request *http.Request) {
 	if !sameOrigin(request) {
 		http.Error(writer, "same-origin setup request required", http.StatusForbidden)
 		return
 	}
+	if !s.pairingBusy.CompareAndSwap(false, true) {
+		http.Error(writer, "Pairing already in progress.", http.StatusConflict)
+		return
+	}
+	defer s.pairingBusy.Store(false)
 	request.Body = http.MaxBytesReader(writer, request.Body, 36*1024)
 	decoder := json.NewDecoder(request.Body)
 	decoder.DisallowUnknownFields()
@@ -263,6 +301,10 @@ func (s *Server) activateConnection(writer http.ResponseWriter, request *http.Re
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.connectionConfigured(writer, profile.NodeID)
+}
+
+func (s *Server) connectionConfigured(writer http.ResponseWriter, nodeID string) {
 	if s.onActivated != nil {
 		s.onActivated()
 	}
@@ -271,7 +313,7 @@ func (s *Server) activateConnection(writer http.ResponseWriter, request *http.Re
 	_ = json.NewEncoder(writer).Encode(struct {
 		NodeID string `json:"nodeId"`
 		State  string `json:"state"`
-	}{NodeID: profile.NodeID, State: "configured"})
+	}{NodeID: nodeID, State: "configured"})
 }
 
 func serveConsoleFile(writer http.ResponseWriter, name string) {

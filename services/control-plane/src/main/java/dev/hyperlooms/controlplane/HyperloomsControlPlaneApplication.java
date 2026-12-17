@@ -21,6 +21,7 @@ public class HyperloomsControlPlaneApplication {
                     HyperloomsControlPlaneApplication.class)
                     .web(WebApplicationType.NONE)
                     .run("--hyperlooms.agent-grpc.enabled=false",
+                            "--hyperlooms.lan-pairing.enabled=false",
                             "--hyperlooms.lease-expiry.enabled=false",
                             "--hyperlooms.scheduler.enabled=false",
                             "--spring.main.banner-mode=off")) {

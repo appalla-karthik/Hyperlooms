@@ -35,23 +35,28 @@ public final class OperatorCertificateVerifier {
     }
 
     public X509Certificate verifyClientCertificate(Path certificatePath) {
+        try (InputStream input = Files.newInputStream(certificatePath)) {
+            return verifyClientCertificate(input);
+        } catch (IOException exception) {
+            throw new IllegalArgumentException("client certificate is unreadable", exception);
+        }
+    }
+
+    X509Certificate verifyClientCertificate(InputStream input) {
         if (clientCaPath.isBlank()) {
             throw new IllegalStateException("HYPERLOOMS_AGENT_GRPC_CLIENT_CA is required for certificate binding");
         }
         try {
             CertificateFactory factory = CertificateFactory.getInstance("X.509");
             X509Certificate ca;
-            try (InputStream input = Files.newInputStream(Path.of(clientCaPath))) {
-                ca = (X509Certificate) factory.generateCertificate(input);
+            try (InputStream caInput = Files.newInputStream(Path.of(clientCaPath))) {
+                ca = (X509Certificate) factory.generateCertificate(caInput);
             }
             ca.checkValidity();
             if (ca.getBasicConstraints() < 0) {
                 throw new IllegalArgumentException("configured trust anchor is not a CA certificate");
             }
-            Collection<? extends java.security.cert.Certificate> parsed;
-            try (InputStream input = Files.newInputStream(certificatePath)) {
-                parsed = factory.generateCertificates(input);
-            }
+            Collection<? extends java.security.cert.Certificate> parsed = factory.generateCertificates(input);
             if (parsed.isEmpty()) {
                 throw new IllegalArgumentException("client certificate file is empty");
             }

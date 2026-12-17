@@ -18,8 +18,8 @@
       <div class="sidebar-label">ON THIS PC</div>
       <nav aria-label="Sections">
         <a class="nav-link active" href="#overview">Overview</a>
-        <a class="nav-link" href="#setup">Compatibility</a>
         <a class="nav-link" href="#pairing">Pairing</a>
+        <a class="nav-link" href="#setup">Compatibility</a>
         <a class="nav-link" href="#hardware">Hardware</a>
         <a class="nav-link" href="#activity">Activity</a>
       </nav>
@@ -46,6 +46,41 @@
           </div>
         </section>
 
+        <section id="pairing" class="panel pairing-panel" aria-labelledby="pairing-title">
+          <div class="panel-topline"><span>SETUP / PRIVATE PREVIEW</span><span>DEVICE IDENTITY</span></div>
+          <h2 id="pairing-title">Connect this PC<span class="heading-period">.</span></h2>
+          <form id="pair-form" class="identity-form">
+            <p class="pairing-intro">Use a code from a trusted owner on the same private network. The owner will see this PC’s connection status. GPU sharing stays off.</p>
+            <label for="pair-code">Pairing code</label>
+            <div class="identity-row"><input id="pair-code" type="password" required autocomplete="off" spellcheck="false" maxlength="100" placeholder="Paste HL1- code"><button id="pair-button" class="setup-check-button" type="submit">Connect this PC</button></div>
+          </form>
+          <div id="pair-status" class="setup-check-status" role="status">Ready to pair. No GPU check required.</div>
+          <details class="activation-details" id="manual-setup">
+            <summary>Manual certificate setup</summary>
+            <form id="identity-form" class="identity-form">
+              <label for="identity-node-id">Pending node ID</label>
+              <div class="identity-row"><input id="identity-node-id" name="nodeId" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000"><button id="identity-button" class="setup-check-button" type="submit">Create request</button></div>
+            </form>
+            <div id="identity-status" class="setup-check-status" role="status">No device identity created in this session.</div>
+            <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><div class="identity-actions"><button id="download-csr-button" class="refresh-button" type="button">Download public request</button><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div></div>
+            <details class="activation-details">
+              <summary>Have the signed certificates? Activate connection</summary>
+              <p>Only continue after the operator has signed and bound this device certificate. Load the public-only activation file from the trusted operator, review the details, then activate. The file never contains a private key. Sharing and execution remain off.</p>
+              <label class="activation-file-label" for="activation-file">Operator activation file (.json)</label>
+              <input id="activation-file" type="file" accept=".json,application/json">
+              <div id="activation-file-status" class="setup-check-status" role="status">No activation file loaded. Manual entry is also available below.</div>
+              <form id="activation-form" class="activation-form">
+                <label for="activation-node-id">Pending node ID</label><input id="activation-node-id" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000">
+                <label for="activation-address">Control plane address</label><input id="activation-address" type="text" required autocomplete="off" spellcheck="false" placeholder="192.168.1.10:9090">
+                <label for="activation-cert">Signed provider certificate (PEM)</label><textarea id="activation-cert" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+                <label for="activation-ca">Server CA certificate (PEM)</label><textarea id="activation-ca" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
+                <button id="activation-button" class="setup-check-button" type="submit">Activate connection</button>
+              </form>
+              <div id="activation-status" class="setup-check-status" role="status">Not activated in this session.</div>
+            </details>
+          </details>
+        </section>
+
         <section class="summary" aria-label="Agent identity and control plane">
           <article class="summary-item"><div class="summary-index">AGENT</div><div id="agent-id" class="summary-value">-</div><div id="agent-version" class="summary-detail">Version -</div></article>
           <article class="summary-item"><div class="summary-index">NODE IDENTITY</div><div id="node-id" class="summary-value mono">Not enrolled</div><div class="summary-detail">Certificate-bound identity</div></article>
@@ -57,7 +92,7 @@
           <ol class="setup-progress-steps" aria-live="polite">
             <li id="progress-software" data-state="complete"><span class="progress-index">01</span><span class="progress-copy"><strong>Agent running</strong><small>The local provider agent and console are running on this PC.</small></span><span class="progress-state">COMPLETE</span></li>
             <li id="progress-compute" data-state="pending"><span class="progress-index">02</span><span class="progress-copy"><strong>Local GPU check</strong><small>Run a local hardware and workload check. This does not approve a GPU.</small></span><span class="progress-state">PENDING</span></li>
-            <li id="progress-identity" data-state="pending"><span class="progress-index">03</span><span class="progress-copy"><strong>Device identity</strong><small>Create a device request and import the operator-signed activation file.</small></span><span class="progress-state">PENDING</span></li>
+            <li id="progress-identity" data-state="pending"><span class="progress-index">03</span><span class="progress-copy"><strong>Device identity</strong><small>Paste the code from the owner dashboard.</small></span><span class="progress-state">PENDING</span></li>
             <li id="progress-network" data-state="pending"><span class="progress-index">04</span><span class="progress-copy"><strong>Secure connection</strong><small>An authenticated session has not been established.</small></span><span class="progress-state">PENDING</span></li>
           </ol>
         </section>
@@ -84,33 +119,6 @@
           <div id="python-status" class="setup-check-status" role="status">Checking selected runtime.</div>
           <div id="setup-check-status" class="setup-check-status" role="status">Not run on this session.</div>
           <div id="setup-check-details" class="setup-check-details" aria-live="polite"></div>
-        </section>
-
-        <section id="pairing" class="panel pairing-panel" aria-labelledby="pairing-title">
-          <div class="panel-topline"><span>SETUP / PRIVATE PREVIEW</span><span>DEVICE IDENTITY</span></div>
-          <h2 id="pairing-title">Connect this PC<span class="heading-period">.</span></h2>
-          <p class="pairing-intro">After a trusted operator redeems your invitation, enter the pending node ID here. This PC creates its own private key and a public certificate request. The key never leaves this machine. Certificate signing and automatic pairing are not available in this preview.</p>
-          <form id="identity-form" class="identity-form">
-            <label for="identity-node-id">Pending node ID</label>
-            <div class="identity-row"><input id="identity-node-id" name="nodeId" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000"><button id="identity-button" class="setup-check-button" type="submit">Create request</button></div>
-          </form>
-          <div id="identity-status" class="setup-check-status" role="status">No device identity created in this session.</div>
-          <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><div class="identity-actions"><button id="download-csr-button" class="refresh-button" type="button">Download public request</button><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div></div>
-          <details class="activation-details">
-            <summary>Have the signed certificates? Activate connection</summary>
-            <p>Only continue after the operator has signed and bound this device certificate. Load the public-only activation file from the trusted operator, review the details, then activate. The file never contains a private key. Sharing and execution remain off.</p>
-            <label class="activation-file-label" for="activation-file">Operator activation file (.json)</label>
-            <input id="activation-file" type="file" accept=".json,application/json">
-            <div id="activation-file-status" class="setup-check-status" role="status">No activation file loaded. Manual entry is also available below.</div>
-            <form id="activation-form" class="activation-form">
-              <label for="activation-node-id">Pending node ID</label><input id="activation-node-id" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000">
-              <label for="activation-address">Control plane address</label><input id="activation-address" type="text" required autocomplete="off" spellcheck="false" placeholder="192.168.1.10:9090">
-              <label for="activation-cert">Signed provider certificate (PEM)</label><textarea id="activation-cert" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-              <label for="activation-ca">Server CA certificate (PEM)</label><textarea id="activation-ca" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-              <button id="activation-button" class="setup-check-button" type="submit">Activate connection</button>
-            </form>
-            <div id="activation-status" class="setup-check-status" role="status">Not activated in this session.</div>
-          </details>
         </section>
 
         <div class="content-grid">

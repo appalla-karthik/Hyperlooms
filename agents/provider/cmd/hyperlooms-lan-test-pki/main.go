@@ -1,6 +1,6 @@
 // hyperlooms-lan-test-pki is an operator-side, short-lived LAN test issuer.
-// It is deliberately not bundled in the provider installer or used by the
-// control plane. Production enrollment needs an audited external PKI.
+// The private workspace can invoke its bounded stdin signer. It is never
+// bundled in the provider installer.
 package main
 
 import (
@@ -27,6 +27,13 @@ type bundle struct {
 }
 
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "sign-stdin" {
+		if err := signStdin(os.Args[2], os.Args[3]); err != nil {
+			fmt.Fprintln(os.Stderr, "LAN device signing failed")
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && (os.Args[1] == "bootstrap" || os.Args[1] == "sign-client" || os.Args[1] == "verify-issuer") {
 		if err := runPersistentCommand(os.Args[1], os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "LAN test PKI:", err)

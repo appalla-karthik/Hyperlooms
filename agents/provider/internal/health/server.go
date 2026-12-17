@@ -25,6 +25,7 @@ type Server struct {
 	ready             atomic.Bool
 	state             *status.Store
 	setupBusy         atomic.Bool
+	pairingBusy       atomic.Bool
 	setupOpMu         sync.Mutex
 	setupMu           sync.RWMutex
 	setupResult       *windowsdirectml.SetupReport

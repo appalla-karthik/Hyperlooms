@@ -27,7 +27,7 @@ func buildSetupProgress(snapshot status.Snapshot, report *windowsdirectml.SetupR
 		{ID: "compute", State: "pending", Title: "Local GPU check",
 			Detail: "Run a local hardware and workload check. This does not approve a GPU."},
 		{ID: "identity", State: "pending", Title: "Device identity",
-			Detail: "Create a device request and import the operator-signed activation file."},
+			Detail: "Paste the pairing code from the owner dashboard."},
 		{ID: "network", State: "pending", Title: "Secure connection",
 			Detail: "An authenticated session has not been established."},
 	}}
