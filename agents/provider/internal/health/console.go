@@ -14,7 +14,7 @@ import (
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
-//go:embed console.html console.css console.js
+//go:embed console.html console.css console.js dm-sans.woff2 dm-sans-LICENSE.txt
 var consoleFiles embed.FS
 
 func (s *Server) handler() http.Handler {
@@ -24,6 +24,14 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.localOnly(s.console))
 	mux.HandleFunc("GET /console.css", s.localOnly(s.consoleCSS))
 	mux.HandleFunc("GET /console.js", s.localOnly(s.consoleJS))
+	mux.HandleFunc("GET /dm-sans.woff2", s.localOnly(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "font/woff2")
+		serveConsoleFile(w, "dm-sans.woff2")
+	}))
+	mux.HandleFunc("GET /dm-sans-LICENSE.txt", s.localOnly(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		serveConsoleFile(w, "dm-sans-LICENSE.txt")
+	}))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
 	mux.HandleFunc("POST /api/agent/stop", s.localOnly(s.stopAgent))
 	mux.HandleFunc("GET /api/setup/progress", s.localOnly(s.setupProgress))
@@ -119,7 +127,7 @@ func (s *Server) localOnly(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) console(writer http.ResponseWriter, _ *http.Request) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	writer.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+	writer.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 	serveConsoleFile(writer, "console.html")
 }
 

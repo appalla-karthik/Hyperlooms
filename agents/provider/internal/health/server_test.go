@@ -90,7 +90,7 @@ func TestConsoleIsLoopbackOnlyAndReportsLiveState(t *testing.T) {
 
 func TestConsoleAssetsAreEmbedded(t *testing.T) {
 	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
-	for _, path := range []string{"/", "/console.css", "/console.js"} {
+	for _, path := range []string{"/", "/console.css", "/console.js", "/dm-sans.woff2", "/dm-sans-LICENSE.txt"} {
 		request := httptest.NewRequest(http.MethodGet, "http://localhost:9091"+path, nil)
 		request.RemoteAddr = "127.0.0.1:50000"
 		response := httptest.NewRecorder()

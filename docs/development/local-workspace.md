@@ -36,7 +36,7 @@ Use `-Build` on the first run after updating the workspace. The launcher checks 
 
 1. Keep both machines on the same trusted LAN. Restrict inbound TCP 9092 (HTTPS pairing) and 9090 (mTLS agent) on the operator PC to the test laptop. The launcher leaves firewall rules unchanged.
 2. Sign in to `/console`. Under **Provider machines**, select **Create pairing code** and **Copy code**. Send the entire `HL1-` code privately to one intended provider. It expires after 15 minutes. Revoke an unused code if it leaks. Avoid screenshots, logs and public chat.
-3. In the Windows 0.2.0 preview, paste it under **Pairing** and click **Connect this PC**. No GPU check, address, certificate file or command is required on that PC. The owner can rename the new machine. Only verified sessions with a fresh hello or heartbeat show **Online**. GPU sharing stays off.
+3. In the Windows preview (0.2.0 or later), paste it under **Pairing** and click **Connect this PC**. No GPU check, address, certificate file or command is required on that PC. The owner can rename the new machine. Only verified sessions with a fresh hello or heartbeat show **Online**. GPU sharing stays off.
 4. Stop the provider and wait 90 seconds plus a refresh for **Offline**. Restart from the shortcut while the certificates are valid. The same machine should return **Online** without a second code.
 
 An ordinary manual invitation has no `HL1-` prefix and requires the [operator handoff](lan-test-pki.md#guided-operator-handoff-windows-private-rehearsal). If you expected one-code pairing, check the launcher flags, helper version, and that the latest JAR and web build are running.

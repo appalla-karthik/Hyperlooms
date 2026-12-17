@@ -1,6 +1,8 @@
 const byId = (id) => document.getElementById(id);
-const set = (id, value) => { byId(id).textContent = value; };
-const date = (value) => value ? new Date(value).toLocaleString() : "Never";
+const set = (id, value) => {
+  byId(id).textContent = value;
+};
+const date = (value) => (value ? new Date(value).toLocaleString() : "Never");
 
 function renderGPU(gpu) {
   const row = document.createElement("div");
@@ -14,9 +16,10 @@ function renderGPU(gpu) {
   id.textContent = gpu.uuid;
   const spec = document.createElement("div");
   spec.className = "gpu-spec";
-  spec.textContent = gpu.executionBackend === "EXECUTION_BACKEND_WINDOWS_DIRECTML"
-    ? `${(gpu.vramBytes / 1073741824).toFixed(1)} GiB claimed VRAM / Driver ${gpu.driverVersion} / DirectML ${gpu.runtimeVersion}`
-    : `${(gpu.vramBytes / 1073741824).toFixed(1)} GiB VRAM / Driver ${gpu.driverVersion} / CUDA ${gpu.cudaVersion}`;
+  spec.textContent =
+    gpu.executionBackend === "EXECUTION_BACKEND_WINDOWS_DIRECTML"
+      ? `${(gpu.vramBytes / 1073741824).toFixed(1)} GiB claimed VRAM / Driver ${gpu.driverVersion} / DirectML ${gpu.runtimeVersion}`
+      : `${(gpu.vramBytes / 1073741824).toFixed(1)} GiB VRAM / Driver ${gpu.driverVersion} / CUDA ${gpu.cudaVersion}`;
   info.append(name, id, spec);
   const badge = document.createElement("span");
   badge.className = "gpu-status";
@@ -43,40 +46,144 @@ function renderExperimentalGPU(gpu) {
   return row;
 }
 
+let latestEvents = [];
+function renderEvents() {
+  const list = byId("event-list");
+  const overview = document.body.dataset.view === "overview";
+  const query = overview ? "" : byId("filter-events").value.trim().toLowerCase();
+  const events = overview
+    ? latestEvents.slice(0, 3)
+    : latestEvents.filter((e) => (e.kind + " " + e.message).toLowerCase().includes(query));
+  list.replaceChildren();
+  if (!events.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = query ? "No matching events." : "No events yet.";
+    list.append(empty);
+  }
+  for (const event of events) {
+    const row = document.createElement("div");
+    row.className = "event";
+    const kind = document.createElement("span");
+    kind.className = "event-kind";
+    kind.textContent = event.kind;
+    const message = document.createElement("span");
+    message.className = "event-message";
+    message.textContent = event.message;
+    const when = document.createElement("time");
+    when.className = "event-time";
+    when.dateTime = event.at;
+    when.textContent = date(event.at);
+    row.append(kind, message, when);
+    list.append(row);
+  }
+}
+function ask(title, info, action) {
+  drawer.close();
+  const dialog = byId("confirm");
+  set("confirm-title", title);
+  set("confirm-info", info);
+  set("proceed", action);
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) =>
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true }),
+  );
+}
+byId("dismiss").addEventListener("click", () => byId("confirm").close("cancel"));
+byId("proceed").addEventListener("click", () => byId("confirm").close("ok"));
+
+function showOffline(message) {
+  byId("agent-health").dataset.state = "error";
+  set("agent-health-text", stopping ? "Stopping" : "Agent offline");
+  set("connection-label", "Offline");
+  byId("connection-badge").className = "status-badge disconnected";
+  set("readiness", "Unknown");
+  if (byId("manual-setup").hidden) {
+    byId("pair-status").className = "setup-check-status";
+    set("pair-status", "Connection status unavailable while the local agent is offline.");
+  }
+  set("offline", message);
+  byId("offline").hidden = false;
+  set("last-updated", "Live status paused");
+  set("progress-count", "Unavailable");
+  set("gpu-total", "—");
+  set("compute-label", "—");
+  set("last-heartbeat", "—");
+  for (const row of document.querySelectorAll(".steps li")) {
+    row.dataset.state = "pending";
+    row.querySelector(".progress-state").textContent = "Unknown";
+  }
+}
+
 function render(data) {
+  byId("offline").hidden = true;
+  byId("agent-health").dataset.state = "ready";
+  set("agent-health-text", "Agent running");
+  set("pair-link-text", data.nodeId ? "Connection details" : "Pair this PC");
+  set("pairing-title", data.nodeId ? "Workspace connection" : "Connect this PC");
+
   if (data.nodeId) {
     byId("pair-form").hidden = true;
     byId("manual-setup").hidden = true;
     byId("pair-code").value = "";
-    set("pair-status", data.connection === "connected"
-      ? "Online. This PC is connected to the owner dashboard."
-      : "Paired. Waiting for a secure connection to the owner dashboard.");
+    byId("pair-status").className =
+      data.connection === "connected" ? "setup-check-status passed" : "setup-check-status";
+    set(
+      "pair-status",
+      data.connection === "connected"
+        ? "Online. This PC is connected to the owner dashboard."
+        : "Paired. Waiting for a secure connection to the owner dashboard.",
+    );
   }
   const connection = data.connection.replaceAll("_", " ");
-  set("connection-label", connection === "not configured" ? "Not configured" : connection.charAt(0).toUpperCase() + connection.slice(1));
-  byId("connection-badge").className = `status-badge ${data.connection === "disconnected" ? "disconnected" : data.connection === "not_configured" ? "not-configured" : data.connection === "connected" ? "connected" : ""}`;
+  set(
+    "connection-label",
+    connection === "not configured"
+      ? "Not paired"
+      : connection.charAt(0).toUpperCase() + connection.slice(1),
+  );
+  byId("connection-badge").className =
+    `status-badge ${data.connection === "disconnected" ? "disconnected" : data.connection === "not_configured" ? "not-configured" : data.connection === "connected" ? "connected" : ""}`;
   set("agent-id", data.agentId);
   set("agent-version", `Version ${data.version}`);
   set("node-id", data.nodeId || "Not enrolled");
   set("control-plane", data.controlPlane || "Not configured");
-  set("readiness", data.connection === "not_configured" ? "Local service only" : data.ready && data.connection === "connected" ? "Connected" : "Not ready");
+  set(
+    "readiness",
+    data.connection === "not_configured"
+      ? "Local service only"
+      : data.ready && data.connection === "connected"
+        ? "Connected"
+        : "Not ready",
+  );
   set("last-connected", date(data.lastConnected));
   set("heartbeat-detail", date(data.lastHeartbeat));
-  set("last-heartbeat", data.lastHeartbeat ? `Heartbeat ${date(data.lastHeartbeat)}` : "No heartbeat yet");
-  set("certificate-expiry", data.certificateExpiresAt ? date(data.certificateExpiresAt) : "Not installed");
+  set(
+    "last-heartbeat",
+    data.lastHeartbeat ? new Date(data.lastHeartbeat).toLocaleTimeString() : "Never",
+  );
+  set(
+    "certificate-expiry",
+    data.certificateExpiresAt ? date(data.certificateExpiresAt) : "Not installed",
+  );
   const certificateWarning = byId("certificate-warning");
   const expiry = data.certificateExpiresAt ? new Date(data.certificateExpiresAt).getTime() : NaN;
   const hoursRemaining = (expiry - Date.now()) / 3_600_000;
   certificateWarning.hidden = !Number.isFinite(hoursRemaining) || hoursRemaining > 24;
   if (!certificateWarning.hidden) {
-    set("certificate-warning-message", hoursRemaining <= 0
-      ? "This device certificate has expired. The operator must stage a replacement before this PC can authenticate again. Do not delete the device identity."
-      : "This device certificate expires within 24 hours. Arrange a trusted operator rotation before it expires; connection alone will not renew it.");
+    set(
+      "certificate-warning-message",
+      hoursRemaining <= 0
+        ? "This device certificate has expired. The operator must stage a replacement before this PC can authenticate again. Do not delete the device identity."
+        : "This device certificate expires within 24 hours. Arrange a trusted operator rotation before it expires; connection alone will not renew it.",
+    );
   }
 
   const list = byId("gpu-list");
   list.replaceChildren();
   const gpus = Array.isArray(data.gpus) ? data.gpus : [];
+  set("gpu-total", String(gpus.length));
   set("gpu-count", `${gpus.length} detected`);
   if (gpus.length) {
     gpus.forEach((gpu) => list.append(renderGPU(gpu)));
@@ -96,43 +203,22 @@ function render(data) {
   const diagnostic = byId("diagnostic");
   diagnostic.hidden = !data.lastError && !data.hardwareError;
   set("diagnostic-message", [data.lastError, data.hardwareError].filter(Boolean).join(" / "));
-  const events = byId("event-list");
-  events.replaceChildren();
-  const recent = Array.isArray(data.events) ? data.events.slice(-8).reverse() : [];
-  if (!recent.length) {
-    const empty = document.createElement("p");
-    empty.className = "empty";
-    empty.textContent = "No events yet.";
-    events.append(empty);
-  } else {
-    recent.forEach((event) => {
-      const row = document.createElement("div");
-      row.className = "event";
-      const kind = document.createElement("span");
-      kind.className = "event-kind";
-      kind.textContent = event.kind;
-      const message = document.createElement("span");
-      message.className = "event-message";
-      message.textContent = event.message;
-      const when = document.createElement("time");
-      when.className = "event-time";
-      when.dateTime = event.at;
-      when.textContent = date(event.at);
-      row.append(kind, message, when);
-      events.append(row);
-    });
-  }
-  set("next-message", data.connection === "not_configured"
-    ? "Open Pairing and paste the code from the owner dashboard to connect this PC."
-    : data.connection === "connected"
-      ? "Secure reporting is active. Connection alone does not approve a GPU or enable jobs; check your owner dashboard for review and availability."
-      : "The agent is retrying its outbound secure connection. Check the diagnostic above, certificate trust, and control-plane LAN reachability. GPU qualification is a separate step.");
+  latestEvents = Array.isArray(data.events) ? [...data.events].reverse() : [];
+  renderEvents();
+  set(
+    "next-message",
+    data.connection === "not_configured"
+      ? "You can pair this PC before running a GPU check. Pairing creates a local key and starts an encrypted connection."
+      : data.connection === "connected"
+        ? "Secure reporting is active. Connection alone does not approve a GPU or enable jobs; check your owner dashboard for review and availability."
+        : "The agent is retrying its outbound secure connection. Check the diagnostic, certificate trust and LAN access. GPU qualification is a separate step.",
+  );
 }
 
 function experimentalText(data) {
   return Array.isArray(data.experimentalGpus) && data.experimentalGpus.length
-    ? "No execution-qualified GPU detected. Experimental AMD adapters are listed below."
-    : "No supported NVIDIA GPU detected. The agent needs a compatible driver and nvidia-smi on PATH.";
+    ? "No GPU reported to the owner. Local AMD adapters are listed below."
+    : "No supported GPU reported. You can still pair this PC and verify the connection.";
 }
 
 let refreshing = false;
@@ -142,16 +228,34 @@ async function loadSetupProgress() {
     const response = await fetch("/api/setup/progress", { cache: "no-store" });
     if (!response.ok) throw new Error("Setup progress unavailable");
     const progress = await response.json();
-    for (const step of progress.steps || []) {
+    if (stopping || !byId("offline").hidden) return;
+    const steps = progress.steps || [];
+    const labels = {
+      complete: "Passed",
+      pending: "Not run",
+      attention: "Needs review",
+      observed: "Detected",
+      running: "Running",
+    };
+    const compute = steps.find((step) => step.id === "compute");
+    set("compute-label", labels[compute?.state] || "Unknown");
+    set(
+      "progress-count",
+      steps.filter((step) => step.state === "complete").length + " of " + steps.length + " complete",
+    );
+    for (const step of steps) {
       const row = byId(`progress-${step.id}`);
       if (!row) continue;
       row.dataset.state = step.state;
       row.querySelector("strong").textContent = step.title;
-      row.querySelector("small").textContent = step.detail;
-      row.querySelector(".progress-state").textContent = step.state.toUpperCase();
+      row.querySelector("a").title = step.detail;
+      row.querySelector(".progress-state").textContent =
+        step.state === "attention" ? "Check" : step.state;
     }
   } catch {
-    // The network badge already reports a console outage. Keep the last known steps.
+    if (stopping || !byId("offline").hidden) return;
+    set("compute-label", "Unknown");
+    set("progress-count", "Last known state");
   }
 }
 async function refresh() {
@@ -161,22 +265,34 @@ async function refresh() {
   try {
     const response = await fetch("/api/status", { cache: "no-store" });
     if (!response.ok) throw new Error(`Status request failed (${response.status})`);
-    render(await response.json());
+    const snapshot = await response.json();
+    if (stopping) return;
+    render(snapshot);
     await loadSetupProgress();
+    if (stopping) return;
     set("last-updated", `Updated ${new Date().toLocaleTimeString()}`);
   } catch {
-    set("connection-label", "Console offline");
-    byId("connection-badge").className = "status-badge disconnected";
-    set("last-updated", "Status could not be refreshed");
+    if (!stopping)
+      showOffline(
+        "The local agent is unreachable. Details shown below may be stale. Restart Hyperlooms Provider to reconnect.",
+      );
   } finally {
     refreshing = false;
-    byId("refresh-button").disabled = false;
+    byId("refresh-button").disabled = stopping;
   }
 }
 
 byId("refresh-button").addEventListener("click", refresh);
 byId("stop-button").addEventListener("click", async () => {
-  if (stopping || !window.confirm("Stop the provider agent on this PC? Any running job will be canceled. Restart it from the Hyperlooms Provider shortcut.")) return;
+  if (
+    stopping ||
+    !(await ask(
+      "Stop agent?",
+      "Any running job on this PC will be canceled. Use the Hyperlooms Provider shortcut to restart the agent.",
+      "Stop agent",
+    ))
+  )
+    return;
   const button = byId("stop-button");
   button.disabled = true;
   try {
@@ -185,12 +301,13 @@ byId("stop-button").addEventListener("click", async () => {
       headers: { "X-Hyperlooms-Action": "stop-agent" },
       cache: "no-store",
     });
-    if (!response.ok) throw new Error(`Agent stop was rejected (${response.status}). Check the local log.`);
+    if (!response.ok)
+      throw new Error(`Agent stop was rejected (${response.status}). Check the local log.`);
     stopping = true;
     byId("refresh-button").disabled = true;
-    set("connection-label", "Stopping on this PC");
-    set("last-updated", "Restart from the Hyperlooms Provider shortcut");
-    set("next-message", "The local agent is stopping. Any running lease must expire or reconcile on the control plane. Open Hyperlooms Provider again to restart it.");
+    showOffline(
+      "Agent stopping. Open Hyperlooms Provider again to restart it. The owner dashboard may take up to 90 seconds to show this PC offline.",
+    );
   } catch (error) {
     button.disabled = false;
     set("last-updated", error instanceof Error ? error.message : "Could not stop the agent.");
@@ -202,12 +319,18 @@ function renderSetupReport(report) {
   status.className = `setup-check-status ${report.localGpuSmokePass ? "passed" : "failed"}`;
   status.textContent = report.localGpuSmokePass
     ? `Local GPU check passed on ${report.adapterName}. Enrollment and operator approval are still required.`
-    : "Local GPU check did not pass. This machine cannot join the Windows test lane yet.";
+    : "Local GPU check did not pass. Review the checks below. You can still pair this PC.";
   details.replaceChildren();
-  const labels = { host_platform: "Host platform", amd_discovery: "AMD adapter", directml_smoke: "GPU compute", adapter_match: "Adapter match" };
+  const labels = {
+    host_platform: "Host platform",
+    amd_discovery: "AMD adapter",
+    directml_smoke: "GPU compute",
+    adapter_match: "Adapter match",
+  };
   (Array.isArray(report.checks) ? report.checks : []).forEach((check) => {
     const item = document.createElement("div");
     item.className = "setup-check-item";
+    item.dataset.passed = String(check.passed);
     const heading = document.createElement("strong");
     heading.textContent = `${check.passed ? "PASS" : "CHECK"} / ${labels[check.name] || check.name}`;
     const detail = document.createElement("span");
@@ -246,6 +369,8 @@ async function performSetupCheck() {
   const details = byId("setup-check-details");
   button.disabled = true;
   setupState = "running";
+  byId("quick-check").disabled = true;
+  set("compute-label", "Running");
   status.className = "setup-check-status";
   status.textContent = "Running a bounded local GPU calculation. This can take about a minute.";
   details.replaceChildren();
@@ -269,6 +394,8 @@ async function performSetupCheck() {
     status.textContent = error instanceof Error ? error.message : "Compatibility check unavailable.";
   } finally {
     button.disabled = false;
+    byId("quick-check").disabled = false;
+    await loadSetupProgress();
   }
 }
 let setupCheckTask = Promise.resolve();
@@ -281,6 +408,20 @@ async function loadPythonSelection() {
   try {
     const response = await fetch("/api/setup/runtime", { cache: "no-store" });
     if (response.status === 404) {
+      byId("runtime-panel").hidden = true;
+      byId("quick-check").hidden = true;
+      byId("setup-check-button").hidden = true;
+      byId("pair-form").hidden = true;
+      if (!byId("manual-setup").hidden) {
+        set(
+          "pair-status",
+          "One-code pairing requires Windows. Open Pairing for manual certificate setup.",
+        );
+      }
+      set(
+        "setup-intro",
+        "The DirectML check is available on Windows. See Hardware for locally detected GPUs.",
+      );
       byId("python-form").hidden = true;
       byId("python-status").hidden = true;
       byId("managed-runtime").hidden = true;
@@ -290,9 +431,12 @@ async function loadPythonSelection() {
     if (!response.ok) throw new Error("Runtime selection unavailable");
     const selection = await response.json();
     byId("python-path").value = selection.pythonPath || "";
-    set("python-status", selection.pythonPath
-      ? "Python runtime selected. Run the GPU check to verify it."
-      : "No Python runtime selected. Local check will try python.exe on PATH.");
+    set(
+      "python-status",
+      selection.pythonPath
+        ? "Python runtime selected. Run the GPU check to verify it."
+        : "No Python runtime selected. Local check will try python.exe on PATH.",
+    );
     return true;
   } catch {
     set("python-status", "Could not read runtime selection. Check the local agent log.");
@@ -317,8 +461,10 @@ async function loadRuntimeInstallStatus() {
     status.textContent = result.detail;
     const button = byId("runtime-install-button");
     button.disabled = result.state === "running" || result.state === "unavailable";
-    button.firstChild.textContent = result.state === "selected" || result.state === "complete"
-      ? "Verify runtime " : "Install runtime ";
+    button.firstChild.textContent =
+      result.state === "selected" || result.state === "complete"
+        ? "Verify runtime "
+        : "Install runtime ";
     if (result.state === "complete" && previous === "running") {
       await loadPythonSelection();
       void runSetupCheck();
@@ -332,7 +478,14 @@ byId("runtime-install-button").addEventListener("click", async () => {
   const confirmation = alreadySelected
     ? "Verify the selected managed DirectML runtime? This does not enroll this PC or enable jobs."
     : "Install the private-preview DirectML runtime? This downloads about 230 MiB of pinned packages into your user profile and requires Python 3.11 x64. It does not enroll this PC or enable jobs.";
-  if (!window.confirm(confirmation)) return;
+  if (
+    !(await ask(
+      alreadySelected ? "Verify runtime?" : "Install DirectML runtime?",
+      confirmation,
+      alreadySelected ? "Verify runtime" : "Install runtime",
+    ))
+  )
+    return;
   const button = byId("runtime-install-button");
   button.disabled = true;
   set("runtime-install-status", "Starting managed runtime setup.");
@@ -342,12 +495,18 @@ byId("runtime-install-button").addEventListener("click", async () => {
       headers: { "X-Hyperlooms-Setup": "runtime-install" },
       cache: "no-store",
     });
-    if (!response.ok) throw new Error(`Runtime setup could not start (${response.status}). Check whether another setup action is running.`);
+    if (!response.ok)
+      throw new Error(
+        `Runtime setup could not start (${response.status}). Check whether another setup action is running.`,
+      );
     runtimeInstallState = "running";
     await loadRuntimeInstallStatus();
   } catch (error) {
     byId("runtime-install-status").className = "setup-check-status failed";
-    set("runtime-install-status", error instanceof Error ? error.message : "Runtime setup could not start.");
+    set(
+      "runtime-install-status",
+      error instanceof Error ? error.message : "Runtime setup could not start.",
+    );
     button.disabled = false;
   }
 });
@@ -363,7 +522,10 @@ byId("python-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ pythonPath: byId("python-path").value.trim() }),
       cache: "no-store",
     });
-    if (!response.ok) throw new Error(`Python selection rejected (${response.status}). Use an existing absolute path to python.exe.`);
+    if (!response.ok)
+      throw new Error(
+        `Python selection rejected (${response.status}). Use an existing absolute path to python.exe.`,
+      );
     set("python-status", "Python path saved locally. Running a GPU check now.");
     await runSetupCheck();
   } catch (error) {
@@ -377,6 +539,15 @@ byId("pair-form").addEventListener("submit", async (event) => {
   const input = byId("pair-code");
   const button = byId("pair-button");
   if (button.disabled) return;
+  byId("pair-status").className = "setup-check-status";
+  if (/^[A-Za-z0-9_-]{43}$/.test(input.value.trim())) {
+    set(
+      "pair-status",
+      "This is a manual invitation token. Ask the owner for an HL1- code from a LAN workspace. Do not enter this token as a node ID.",
+    );
+    byId("pair-status").classList.add("failed");
+    return;
+  }
   button.disabled = true;
   input.disabled = true;
   set("pair-status", "Verifying the owner and creating a local device key…");
@@ -388,6 +559,7 @@ byId("pair-form").addEventListener("submit", async (event) => {
     });
     if (!response.ok) {
       set("pair-status", await response.text());
+      byId("pair-status").classList.add("failed");
       return;
     }
     input.value = "";
@@ -420,13 +592,17 @@ byId("identity-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ nodeId }),
       cache: "no-store",
     });
-    if (!response.ok) throw new Error(`Device request failed (${response.status}). Check the pending node ID and local agent log.`);
+    if (!response.ok)
+      throw new Error(
+        `Device request failed (${response.status}). Check the pending node ID and local agent log.`,
+      );
     const result = await response.json();
     byId("identity-csr").value = result.csrPem;
     byId("download-csr-button").dataset.nodeId = result.nodeId;
     output.hidden = false;
     status.classList.add("passed");
-    status.textContent = "Device request ready. Only the public request is shown; the private key remains on this PC. The operator must sign and bind it before connection.";
+    status.textContent =
+      "Device request ready. Only the public request is shown; the private key remains on this PC. The operator must sign and bind it before connection.";
   } catch (error) {
     status.classList.add("failed");
     status.textContent = error instanceof Error ? error.message : "Device request failed.";
@@ -437,8 +613,10 @@ byId("identity-form").addEventListener("submit", async (event) => {
 byId("download-csr-button").addEventListener("click", () => {
   const nodeId = byId("download-csr-button").dataset.nodeId;
   const csr = byId("identity-csr").value;
-  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(nodeId || "") ||
-      !csr.startsWith("-----BEGIN CERTIFICATE REQUEST-----")) {
+  if (
+    !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(nodeId || "") ||
+    !csr.startsWith("-----BEGIN CERTIFICATE REQUEST-----")
+  ) {
     set("identity-status", "Create a valid public device request before downloading it.");
     return;
   }
@@ -453,9 +631,12 @@ byId("copy-csr-button").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(byId("identity-csr").value);
     byId("copy-csr-button").textContent = "Copied";
-    setTimeout(() => { byId("copy-csr-button").textContent = "Copy request"; }, 2000);
+    setTimeout(() => {
+      byId("copy-csr-button").textContent = "Copy request";
+    }, 2000);
   } catch {
-    byId("identity-status").textContent = "Clipboard unavailable. Select and copy the public request manually.";
+    byId("identity-status").textContent =
+      "Clipboard unavailable. Select and copy the public request manually.";
   }
 });
 byId("activation-file").addEventListener("change", async (event) => {
@@ -464,23 +645,33 @@ byId("activation-file").addEventListener("change", async (event) => {
   const status = byId("activation-file-status");
   status.className = "setup-check-status";
   try {
-    if (file.size < 1 || file.size > 48 * 1024) throw new Error("Activation file must be a nonempty JSON file under 48 KiB.");
+    if (file.size < 1 || file.size > 48 * 1024)
+      throw new Error("Activation file must be a nonempty JSON file under 48 KiB.");
     const bundle = JSON.parse(await file.text());
     const keys = Object.keys(bundle).sort().join(",");
-    if (keys !== ["schemaVersion", "nodeId", "grpcAddress", "clientCertPem", "serverCaPem"].sort().join(",") ||
+    if (
+      keys !==
+        ["schemaVersion", "nodeId", "grpcAddress", "clientCertPem", "serverCaPem"].sort().join(",") ||
       bundle.schemaVersion !== 1 ||
       !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(bundle.nodeId) ||
-      typeof bundle.grpcAddress !== "string" || bundle.grpcAddress.length > 255 ||
-      typeof bundle.clientCertPem !== "string" || !bundle.clientCertPem.startsWith("-----BEGIN CERTIFICATE-----") ||
-      typeof bundle.serverCaPem !== "string" || !bundle.serverCaPem.startsWith("-----BEGIN CERTIFICATE-----")) {
-      throw new Error("Activation file format is invalid. Ask the trusted operator for a new provider-activation.json.");
+      typeof bundle.grpcAddress !== "string" ||
+      bundle.grpcAddress.length > 255 ||
+      typeof bundle.clientCertPem !== "string" ||
+      !bundle.clientCertPem.startsWith("-----BEGIN CERTIFICATE-----") ||
+      typeof bundle.serverCaPem !== "string" ||
+      !bundle.serverCaPem.startsWith("-----BEGIN CERTIFICATE-----")
+    ) {
+      throw new Error(
+        "Activation file format is invalid. Ask the trusted operator for a new provider-activation.json.",
+      );
     }
     byId("activation-node-id").value = bundle.nodeId;
     byId("activation-address").value = bundle.grpcAddress;
     byId("activation-cert").value = bundle.clientCertPem;
     byId("activation-ca").value = bundle.serverCaPem;
     status.classList.add("passed");
-    status.textContent = "Public activation details loaded. Review the node ID and control-plane address, then select Activate connection. This PC verifies the certificate against its device key.";
+    status.textContent =
+      "Public activation details loaded. Review the node ID and control-plane address, then select Activate connection. This PC verifies the certificate against its device key.";
   } catch (error) {
     status.classList.add("failed");
     status.textContent = error instanceof Error ? error.message : "Could not read the activation file.";
@@ -507,9 +698,13 @@ byId("activation-form").addEventListener("submit", async (event) => {
       }),
       cache: "no-store",
     });
-    if (!response.ok) throw new Error(`Connection setup rejected (${response.status}). Check the signed certificate, server CA, and node ID.`);
+    if (!response.ok)
+      throw new Error(
+        `Connection setup rejected (${response.status}). Check the signed certificate, server CA, and node ID.`,
+      );
     status.classList.add("passed");
-    status.textContent = "Connection configured. Waiting for an authenticated mTLS session; watch Network Session above. Jobs remain off.";
+    status.textContent =
+      "Connection configured. Waiting for an authenticated mTLS session; watch Session details. Jobs remain off.";
     byId("activation-cert").value = "";
     byId("activation-ca").value = "";
     await refresh();
@@ -520,13 +715,69 @@ byId("activation-form").addEventListener("submit", async (event) => {
     button.disabled = false;
   }
 });
-const navLinks = [...document.querySelectorAll(".nav-link")];
-function updateActiveLink() {
-  const selected = navLinks.find((link) => link.hash === window.location.hash) || navLinks[0];
-  navLinks.forEach((link) => link.classList.toggle("active", link === selected));
+// Keep one instance of each form when changing views, including on mobile.
+const drawer = byId("drawer");
+const sidebar = byId("sidebar");
+const mobile = window.matchMedia("(max-width: 1080px)");
+function placeSidebar() {
+  if (mobile.matches) drawer.append(sidebar);
+  else {
+    drawer.close();
+    document.querySelector(".app-shell").prepend(sidebar);
+  }
 }
+placeSidebar();
+mobile.addEventListener("change", placeSidebar);
+byId("open-nav").addEventListener("click", () => drawer.showModal());
+byId("close-nav").addEventListener("click", () => drawer.close());
+drawer.addEventListener("click", (event) => {
+  if (event.target === drawer || event.target.closest("a")) drawer.close();
+});
+byId("collapse").addEventListener("click", (event) => {
+  const collapsed = document.body.classList.toggle("collapsed");
+  event.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+  event.currentTarget.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+});
+function updateActiveLink() {
+  const links = [...sidebar.querySelectorAll("a:not(.brand)")];
+  const selected = links.find((link) => link.hash === window.location.hash) || links[0];
+  const view = selected.hash.slice(1);
+  const title = selected.getAttribute("aria-label");
+  document.body.dataset.view = view;
+  links.forEach((link) => {
+    if (link === selected) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  document.querySelectorAll("[data-views]").forEach((element) => {
+    element.hidden = !element.dataset.views.split(" ").includes(view);
+  });
+  byId("view-title").hidden = view === "overview";
+  set("view-title", title);
+  set("page-name", title);
+  document.title = "Hyperlooms - Provider · " + title;
+  renderEvents();
+  window.scrollTo(0, 0);
+}
+byId("filter-events").addEventListener("input", renderEvents);
+byId("quick-check").addEventListener("click", () => {
+  window.location.hash = "setup";
+  if (!byId("setup-check-button").disabled && setupState !== "running") void runSetupCheck();
+});
 window.addEventListener("hashchange", updateActiveLink);
 updateActiveLink();
+
+// Match the dashboard's copper ribbon using only local SVG primitives.
+for (let i = 0; i < 68; i++) {
+  const t = i / 67;
+  const thread = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  thread.setAttribute(
+    "d",
+    `M-10 ${146 + t * 102} C116 ${20 + t * 194} 174 ${75 + t * 202} 291 ${143 + t * 9} S440 ${258 - t * 282} 560 ${128 - t * 80} S705 ${-35 + t * 226} 790 ${49 + t * 102}`,
+  );
+  thread.setAttribute("opacity", String(0.52 + 0.36 * t));
+  byId("threads").append(thread);
+  if (i % 7 === 0) byId("tracers").append(thread.cloneNode());
+}
 refresh();
 void (async () => {
   const windowsSetup = await loadPythonSelection();
@@ -535,5 +786,9 @@ void (async () => {
   if (windowsSetup && state === "not_run") void runSetupCheck();
 })();
 setInterval(refresh, 3000);
-setInterval(() => { if (setupState === "running") void loadSetupCheck(); }, 3000);
-setInterval(() => { if (runtimeInstallState === "running") void loadRuntimeInstallStatus(); }, 3000);
+setInterval(() => {
+  if (setupState === "running") void loadSetupCheck();
+}, 3000);
+setInterval(() => {
+  if (runtimeInstallState === "running") void loadRuntimeInstallStatus();
+}, 3000);

@@ -1,168 +1,606 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#171717">
-  <meta name="description" content="Local status console for the Hyperlooms provider agent.">
-  <title>Hyperlooms - Provider console</title>
-  <link rel="stylesheet" href="/console.css">
-  <script src="/console.js" defer></script>
-</head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar" aria-label="Console navigation">
-      <a class="wordmark" href="#overview" aria-label="Hyperlooms, overview">Hyperlooms<span class="wordmark-period">.</span></a>
-      <div class="sidebar-rule"></div>
-      <div class="sidebar-label">ON THIS PC</div>
-      <nav aria-label="Sections">
-        <a class="nav-link active" href="#overview">Overview</a>
-        <a class="nav-link" href="#pairing">Pairing</a>
-        <a class="nav-link" href="#setup">Compatibility</a>
-        <a class="nav-link" href="#hardware">Hardware</a>
-        <a class="nav-link" href="#activity">Activity</a>
-      </nav>
-      <div class="sidebar-bottom">Local provider console<br><small>Not a public dashboard</small></div>
-    </aside>
-
-    <div class="workspace">
-      <header class="topbar">
-        <div class="topbar-title">Provider workspace <span class="topbar-separator">/</span> This machine</div>
-        <div class="topbar-right"><span class="topbar-local">Private preview</span><button id="refresh-button" class="refresh-button" type="button" aria-label="Refresh status now">Refresh</button><button id="stop-button" class="refresh-button stop-button" type="button">Stop agent</button></div>
-      </header>
-
-      <main id="overview">
-        <section class="intro" aria-labelledby="page-title">
-          <div class="intro-copy">
-            <div class="section-number">PROVIDER STATUS</div>
-            <h1 id="page-title">This machine</h1>
-            <p>Review this PC's connection, hardware check, and activity. A connection does not approve its GPU or enable jobs.</p>
-          </div>
-          <div class="connection-card">
-            <div class="connection-card-label">NETWORK SESSION</div>
-            <div id="connection-badge" class="status-badge" aria-live="polite"><span class="status-dot" aria-hidden="true"></span><span id="connection-label">Checking connection</span></div>
-            <div id="last-updated" class="sync-time">Waiting for first update</div>
-          </div>
-        </section>
-
-        <section id="pairing" class="panel pairing-panel" aria-labelledby="pairing-title">
-          <div class="panel-topline"><span>SETUP / PRIVATE PREVIEW</span><span>DEVICE IDENTITY</span></div>
-          <h2 id="pairing-title">Connect this PC<span class="heading-period">.</span></h2>
-          <form id="pair-form" class="identity-form">
-            <p class="pairing-intro">Use a code from a trusted owner on the same private network. The owner will see this PC’s connection status. GPU sharing stays off.</p>
-            <label for="pair-code">Pairing code</label>
-            <div class="identity-row"><input id="pair-code" type="password" required autocomplete="off" spellcheck="false" maxlength="100" placeholder="Paste HL1- code"><button id="pair-button" class="setup-check-button" type="submit">Connect this PC</button></div>
-          </form>
-          <div id="pair-status" class="setup-check-status" role="status">Ready to pair. No GPU check required.</div>
-          <details class="activation-details" id="manual-setup">
-            <summary>Manual certificate setup</summary>
-            <form id="identity-form" class="identity-form">
-              <label for="identity-node-id">Pending node ID</label>
-              <div class="identity-row"><input id="identity-node-id" name="nodeId" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000"><button id="identity-button" class="setup-check-button" type="submit">Create request</button></div>
-            </form>
-            <div id="identity-status" class="setup-check-status" role="status">No device identity created in this session.</div>
-            <div id="identity-output" class="identity-output" hidden><label for="identity-csr">Public certificate request (send only this to your trusted operator)</label><textarea id="identity-csr" readonly spellcheck="false"></textarea><div class="identity-actions"><button id="download-csr-button" class="refresh-button" type="button">Download public request</button><button id="copy-csr-button" class="refresh-button" type="button">Copy request</button></div></div>
-            <details class="activation-details">
-              <summary>Have the signed certificates? Activate connection</summary>
-              <p>Only continue after the operator has signed and bound this device certificate. Load the public-only activation file from the trusted operator, review the details, then activate. The file never contains a private key. Sharing and execution remain off.</p>
-              <label class="activation-file-label" for="activation-file">Operator activation file (.json)</label>
-              <input id="activation-file" type="file" accept=".json,application/json">
-              <div id="activation-file-status" class="setup-check-status" role="status">No activation file loaded. Manual entry is also available below.</div>
-              <form id="activation-form" class="activation-form">
-                <label for="activation-node-id">Pending node ID</label><input id="activation-node-id" type="text" required autocomplete="off" spellcheck="false" maxlength="36" placeholder="00000000-0000-0000-0000-000000000000">
-                <label for="activation-address">Control plane address</label><input id="activation-address" type="text" required autocomplete="off" spellcheck="false" placeholder="192.168.1.10:9090">
-                <label for="activation-cert">Signed provider certificate (PEM)</label><textarea id="activation-cert" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-                <label for="activation-ca">Server CA certificate (PEM)</label><textarea id="activation-ca" required spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea>
-                <button id="activation-button" class="setup-check-button" type="submit">Activate connection</button>
-              </form>
-              <div id="activation-status" class="setup-check-status" role="status">Not activated in this session.</div>
-            </details>
-          </details>
-        </section>
-
-        <section class="summary" aria-label="Agent identity and control plane">
-          <article class="summary-item"><div class="summary-index">AGENT</div><div id="agent-id" class="summary-value">-</div><div id="agent-version" class="summary-detail">Version -</div></article>
-          <article class="summary-item"><div class="summary-index">NODE IDENTITY</div><div id="node-id" class="summary-value mono">Not enrolled</div><div class="summary-detail">Certificate-bound identity</div></article>
-          <article class="summary-item"><div class="summary-index">CONTROL PLANE</div><div id="control-plane" class="summary-value mono">Not configured</div><div id="last-heartbeat" class="summary-detail">No heartbeat yet</div></article>
-        </section>
-
-        <section class="setup-progress" aria-labelledby="progress-title">
-          <div class="setup-progress-heading"><div><div class="section-number">FIRST-RUN SETUP</div><h2 id="progress-title">From install to online</h2></div><p>Each check is independent. A connected PC is not automatically approved to share its GPU.</p></div>
-          <ol class="setup-progress-steps" aria-live="polite">
-            <li id="progress-software" data-state="complete"><span class="progress-index">01</span><span class="progress-copy"><strong>Agent running</strong><small>The local provider agent and console are running on this PC.</small></span><span class="progress-state">COMPLETE</span></li>
-            <li id="progress-compute" data-state="pending"><span class="progress-index">02</span><span class="progress-copy"><strong>Local GPU check</strong><small>Run a local hardware and workload check. This does not approve a GPU.</small></span><span class="progress-state">PENDING</span></li>
-            <li id="progress-identity" data-state="pending"><span class="progress-index">03</span><span class="progress-copy"><strong>Device identity</strong><small>Paste the code from the owner dashboard.</small></span><span class="progress-state">PENDING</span></li>
-            <li id="progress-network" data-state="pending"><span class="progress-index">04</span><span class="progress-copy"><strong>Secure connection</strong><small>An authenticated session has not been established.</small></span><span class="progress-state">PENDING</span></li>
-          </ol>
-        </section>
-
-        <section id="setup" class="panel setup-panel" aria-labelledby="setup-title">
-          <div class="panel-topline"><span>SETUP / PRIVATE PREVIEW</span><span>LOCAL CHECK</span></div>
-          <div class="setup-content">
-            <div>
-              <h2 id="setup-title">Windows AMD compatibility<span class="heading-period">.</span></h2>
-              <p>On first launch, this console checks the Windows GPU and attempts a small PyTorch/DirectML calculation. If the runtime is missing, install it below, then rerun the GPU check. A pass confirms local GPU compute; it does not enroll the machine or enable jobs.</p>
-            </div>
-            <button id="setup-check-button" class="setup-check-button" type="button">Run GPU check</button>
-          </div>
-          <div id="managed-runtime" class="managed-runtime">
-            <div><strong>Install the DirectML runtime on this PC</strong><p>Optional private-preview setup. Uses an existing Python 3.11 x64 installation to create an isolated Hyperlooms environment. Downloads about 230 MiB of pinned, SHA-256-checked PyTorch wheels and requires at least 2 GiB free. No GPU is shared or enrolled.</p></div>
-            <button id="runtime-install-button" class="setup-check-button" type="button">Install runtime</button>
-          </div>
-          <div id="runtime-install-status" class="setup-check-status" role="status">Managed runtime setup has not started.</div>
-          <form id="python-form" class="identity-form">
-            <label for="python-path">PyTorch/DirectML Python executable</label>
-            <div class="identity-row"><input id="python-path" name="pythonPath" type="text" autocomplete="off" spellcheck="false" maxlength="1024" placeholder="C:\Users\you\...\.venv-directml\Scripts\python.exe"><button id="python-save-button" class="setup-check-button" type="submit">Use this Python</button></div>
-            <p class="panel-note">Advanced option: select an existing python.exe with torch and torch-directml instead of using the managed installer. The path stays on this PC; saving it does not enable jobs.</p>
-          </form>
-          <div id="python-status" class="setup-check-status" role="status">Checking selected runtime.</div>
-          <div id="setup-check-status" class="setup-check-status" role="status">Not run on this session.</div>
-          <div id="setup-check-details" class="setup-check-details" aria-live="polite"></div>
-        </section>
-
-        <div class="content-grid">
-          <section id="hardware" class="panel hardware-panel" aria-labelledby="gpu-title">
-            <div class="panel-topline"><span>HARDWARE INVENTORY</span><span>LOCAL REPORT</span></div>
-            <div class="panel-heading"><h2 id="gpu-title">Detected GPUs<span class="heading-period">.</span></h2><span id="gpu-count" class="counter">0 detected</span></div>
-            <div id="gpu-list" class="gpu-list"><p class="empty">Waiting for hardware discovery.</p></div>
-            <p class="panel-note">Discovery reads the local NVIDIA driver. A detected GPU is only a claim; it is not verified or available for jobs until the control plane approves it.</p>
-            <div id="experimental-hardware" hidden>
-              <div class="panel-topline"><span>EXPERIMENTAL WINDOWS / AMD</span><span>DIAGNOSTIC ONLY</span></div>
-              <div id="experimental-gpu-list" class="gpu-list"></div>
-              <p class="panel-note">This diagnostic list alone does not report a GPU or make it eligible for jobs. A separately enrolled, opt-in test session may report one smoke-tested adapter. WMI memory is not qualified VRAM.</p>
-            </div>
-          </section>
-
-          <section class="panel session-panel" aria-labelledby="details-title">
-            <div class="panel-topline"><span>CONNECTION</span><span>SESSION DETAILS</span></div>
-            <h2 id="details-title">Session details<span class="heading-period">.</span></h2>
-            <dl class="details">
-              <div><dt>Readiness</dt><dd id="readiness">Checking</dd></div>
-              <div><dt>Last authenticated</dt><dd id="last-connected">Never</dd></div>
-              <div><dt>Last heartbeat</dt><dd id="heartbeat-detail">Never</dd></div>
-              <div><dt>Device certificate</dt><dd id="certificate-expiry">Not installed</dd></div>
-              <div><dt>Transport</dt><dd>Outbound gRPC / mTLS</dd></div>
-            </dl>
-            <div id="certificate-warning" class="diagnostic" role="status" hidden><div class="diagnostic-label"><span class="diagnostic-icon" aria-hidden="true">!</span> CERTIFICATE RENEWAL</div><p id="certificate-warning-message"></p></div>
-            <div id="diagnostic" class="diagnostic" hidden><div class="diagnostic-label"><span class="diagnostic-icon" aria-hidden="true">!</span> DIAGNOSTIC</div><p id="diagnostic-message"></p></div>
-          </section>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#101012" />
+    <meta name="description" content="Manage the local Hyperlooms provider agent." />
+    <title>Hyperlooms - Provider console</title>
+    <link rel="stylesheet" href="/console.css" />
+    <script src="/console.js" defer></script>
+  </head>
+  <body data-view="overview">
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="i-home" viewBox="0 0 24 24">
+        <path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z" />
+      </symbol>
+      <symbol id="i-link" viewBox="0 0 24 24">
+        <path d="M10 14l4-4 M8 11l-3 3a4 4 0 0 0 5.7 5.7l3-3 M16 13l3-3a4 4 0 0 0-5.7-5.7l-3 3" />
+      </symbol>
+      <symbol id="i-gpu" viewBox="0 0 24 24">
+        <path d="M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" />
+      </symbol>
+      <symbol id="i-machines" viewBox="0 0 24 24"><path d="M3 4h18v12H3z M8 20h8 M12 16v4" /></symbol>
+      <symbol id="i-jobs" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4" /></symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24">
+        <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M9 4v16" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" /></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6 M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6" />
+      </symbol>
+      <symbol id="i-help" viewBox="0 0 24 24">
+        <path
+          d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 5 2.3c-1.3 1-2 1.3-2 2.7 M12 17h.01"
+        />
+      </symbol>
+      <symbol id="i-guide" viewBox="0 0 24 24">
+        <path d="M3 4h5a4 4 0 0 1 4 4v13a4 4 0 0 0-4-4H3z M21 4h-5a4 4 0 0 0-4 4v13a4 4 0 0 1 4-4h5z" />
+      </symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 6l6 6-6 6m9 0h7" /></symbol>
+      <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10 M6.5 5.5a9 9 0 1 0 11 0" /></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5z M8 12l3 3 5-6" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2" />
+      </symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24">
+        <path d="M15 14a6 6 0 1 0-5-5L2 17v5h5v-4h4z M16 7h.01" />
+      </symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5 11-11" /></symbol>
+    </svg>
+    <dialog id="drawer" aria-label="Provider navigation"></dialog>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand-row">
+          <a class="brand" href="#overview" aria-label="Hyperlooms home">
+            <svg width="30" height="30" viewBox="0 0 30 30" fill="currentColor" aria-hidden="true">
+              <path
+                d="M0 23 7 3h5L5 23z M7 27l7-20h5l-7 20z M15 23l7-20h5l-7 20z M22 27l4-11h4l-4 11z"
+              />
+            </svg>
+            <span>Hyperlooms</span></a
+          >
+          <button class="icon-button mobile" id="close-nav" aria-label="Close navigation">
+            <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
+          </button>
         </div>
-
-        <section id="activity" class="panel activity-panel" aria-labelledby="events-title">
-          <div class="panel-topline"><span>LOCAL ACTIVITY</span><span>RECENT EVENTS</span></div>
-          <h2 id="events-title">Event log<span class="heading-period">.</span></h2>
-          <div id="event-list" class="event-list"><p class="empty">No events yet.</p></div>
-        </section>
-
-        <section class="next-step" aria-labelledby="next-title">
-          <div class="next-step-mark" aria-hidden="true">i</div>
-          <div><div class="next-step-label">CURRENT STAGE / WHAT COMES NEXT</div><h2 id="next-title">Setup guidance</h2><p id="next-message">Checking this agent's configuration.</p></div>
-        </section>
-      </main>
-
-      <footer><span>HYPERLOOMS / PROVIDER AGENT</span><span>Local status only. Execution requires independent qualification.</span></footer>
+        <nav aria-label="Provider sections">
+          <span class="eyebrow">This PC</span>
+          <a class="nav-link" href="#overview" title="Overview" aria-label="Overview"
+            ><svg class="icon" aria-hidden="true"><use href="#i-home" /></svg><span>Overview</span></a
+          >
+          <a class="nav-link" href="#pairing" title="Pairing" aria-label="Pairing"
+            ><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg><span>Pairing</span></a
+          >
+          <a class="nav-link" href="#setup" title="Compatibility" aria-label="Compatibility"
+            ><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg
+            ><span>Compatibility</span></a
+          >
+          <a class="nav-link" href="#hardware" title="Hardware" aria-label="Hardware"
+            ><svg class="icon" aria-hidden="true"><use href="#i-gpu" /></svg><span>Hardware</span></a
+          >
+          <a class="nav-link" href="#activity" title="Activity" aria-label="Activity"
+            ><svg class="icon" aria-hidden="true"><use href="#i-jobs" /></svg><span>Activity</span></a
+          >
+          <span class="eyebrow">Agent controls</span>
+          <button id="refresh-button" aria-label="Refresh status now" title="Refresh status now">
+            <svg class="icon" aria-hidden="true"><use href="#i-refresh" /></svg
+            ><span>Refresh status</span>
+          </button>
+          <button id="stop-button" aria-label="Stop agent" title="Stop agent">
+            <svg class="icon" aria-hidden="true"><use href="#i-power" /></svg><span>Stop agent</span>
+          </button>
+        </nav>
+        <div class="foot">
+          <a href="#guide" title="Quick guide" aria-label="Quick guide"
+            ><svg class="icon" aria-hidden="true"><use href="#i-guide" /></svg
+            ><span>Quick guide</span></a
+          >
+          <div class="account">
+            <span class="avatar"
+              ><svg class="icon" aria-hidden="true"><use href="#i-terminal" /></svg
+            ></span>
+            <div><strong>Provider agent</strong><small id="agent-version">Private preview</small></div>
+          </div>
+        </div>
+      </aside>
+      <div class="workspace">
+        <header class="topbar">
+          <button
+            class="icon-button desktop"
+            id="collapse"
+            aria-expanded="true"
+            aria-controls="sidebar"
+            aria-label="Collapse sidebar"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-panel" /></svg>
+          </button>
+          <button
+            class="icon-button mobile"
+            id="open-nav"
+            aria-controls="drawer"
+            aria-label="Open navigation"
+          >
+            <svg class="icon" aria-hidden="true"><use href="#i-menu" /></svg>
+          </button>
+          <div class="crumb">
+            <span>Provider</span><svg class="icon" aria-hidden="true"><use href="#i-right" /></svg
+            ><strong id="page-name">Overview</strong>
+          </div>
+          <div class="health" id="agent-health" role="status">
+            <i></i><span id="agent-health-text">Checking agent</span>
+          </div>
+          <a class="icon-button" href="#guide" aria-label="Provider help" title="Provider help"
+            ><svg class="icon" aria-hidden="true"><use href="#i-help" /></svg
+          ></a>
+        </header>
+        <main>
+          <section class="hero" data-views="overview">
+            <div class="loom" aria-hidden="true">
+              <svg viewBox="0 0 760 250" preserveAspectRatio="none" fill="none">
+                <defs>
+                  <linearGradient id="copper" x1="0" x2="1" y1="0" y2="0">
+                    <stop stop-color="#ff4b0b" stop-opacity="0" />
+                    <stop offset=".28" stop-color="#fa480d" stop-opacity=".52" />
+                    <stop offset=".42" stop-color="#ff8842" />
+                    <stop offset=".61" stop-color="#ff5311" />
+                    <stop offset=".76" stop-color="#ffae64" />
+                    <stop offset=".98" stop-color="#ff5100" />
+                  </linearGradient>
+                </defs>
+                <g stroke="url(#copper)" stroke-width=".95" id="threads"></g>
+                <g
+                  stroke="#ffb37c"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-dasharray=".1 24"
+                  id="tracers"
+                ></g>
+                <path
+                  stroke="#b9967b"
+                  opacity=".66"
+                  d="M207 51h10m-5-5v10M398 196h10m-5-5v10M666 170h10m-5-5v10M482 33h10m-5-5v10"
+                />
+              </svg>
+            </div>
+            <div>
+              <h1>This machine<span aria-hidden="true">.</span></h1>
+              <p>Manage your connection and check GPU readiness.</p>
+              <div class="actions">
+                <a id="pair-link" class="primary" href="#pairing"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg
+                  ><span id="pair-link-text">Pair this PC</span></a
+                >
+                <button class="secondary" id="quick-check">
+                  <svg class="icon" aria-hidden="true"><use href="#i-gpu" /></svg
+                  ><span>Run GPU check</span>
+                </button>
+              </div>
+            </div>
+          </section>
+          <h1 id="view-title" hidden></h1>
+          <p id="offline" role="alert" class="diagnostic" hidden></p>
+          <div id="certificate-warning" class="diagnostic" role="status" hidden>
+            <strong>Certificate renewal</strong>
+            <p id="certificate-warning-message"></p>
+          </div>
+          <div class="metrics" data-views="overview" aria-label="Local machine status" role="group">
+            <a href="#pairing"
+              ><span
+                ><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg>Connection</span
+              ><strong id="connection-badge"
+                ><i></i><span id="connection-label">Checking</span></strong
+              ></a
+            >
+            <a href="#hardware"
+              ><span
+                ><svg class="icon" aria-hidden="true"><use href="#i-gpu" /></svg>Reported GPUs</span
+              ><strong id="gpu-total">—</strong></a
+            >
+            <a href="#setup"
+              ><span
+                ><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>GPU check</span
+              ><strong id="compute-label">Checking</strong></a
+            >
+            <a href="#activity"
+              ><span
+                ><svg class="icon" aria-hidden="true"><use href="#i-jobs" /></svg>Last heartbeat</span
+              ><strong id="last-heartbeat">—</strong></a
+            >
+          </div>
+          <div class="grid" data-views="overview pairing">
+            <section class="panel" aria-labelledby="pairing-title">
+              <div class="heading">
+                <h2 id="pairing-title">Connect this PC</h2>
+                <span class="subtle"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg> Private LAN</span
+                >
+              </div>
+              <div class="inside">
+                <form id="pair-form" class="identity-form">
+                  <p>
+                    Paste the code from <strong>Link a machine</strong> in the owner dashboard. Both PCs
+                    must be on the same private network.
+                  </p>
+                  <label for="pair-code">Pairing code</label>
+                  <div class="identity-row">
+                    <input
+                      id="pair-code"
+                      type="password"
+                      required
+                      autocomplete="off"
+                      spellcheck="false"
+                      maxlength="100"
+                      placeholder="Paste HL1- code"
+                      aria-describedby="pair-status"
+                    /><button id="pair-button" class="primary" type="submit">
+                      Connect this PC <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
+                    </button>
+                  </div>
+                </form>
+                <div id="pair-status" class="setup-check-status" role="status">
+                  Codes expire in 15 minutes. GPU sharing stays off.
+                </div>
+                <div data-views="pairing">
+                  <details class="activation-details" id="manual-setup">
+                    <summary>Manual certificate setup</summary>
+                    <p>
+                      For manual invitations, ask the operator to redeem the token first. Enter the
+                      resulting node ID below. Never paste a pairing code or invitation token here.
+                    </p>
+                    <form id="identity-form" class="identity-form">
+                      <label for="identity-node-id">Pending node ID</label>
+                      <div class="identity-row">
+                        <input
+                          id="identity-node-id"
+                          name="nodeId"
+                          type="text"
+                          required
+                          autocomplete="off"
+                          spellcheck="false"
+                          maxlength="36"
+                          placeholder="00000000-0000-0000-0000-000000000000"
+                        /><button id="identity-button" class="setup-check-button" type="submit">
+                          Create request
+                        </button>
+                      </div>
+                    </form>
+                    <div id="identity-status" class="setup-check-status" role="status">
+                      No device identity created in this session.
+                    </div>
+                    <div id="identity-output" class="identity-output" hidden>
+                      <label for="identity-csr"
+                        >Public certificate request (send only this to your trusted operator)</label
+                      ><textarea id="identity-csr" readonly spellcheck="false"></textarea>
+                      <div class="identity-actions">
+                        <button id="download-csr-button" class="refresh-button" type="button">
+                          Download public request</button
+                        ><button id="copy-csr-button" class="refresh-button" type="button">
+                          Copy request
+                        </button>
+                      </div>
+                    </div>
+                    <details class="activation-details">
+                      <summary>Import signed credentials</summary>
+                      <p>
+                        Only continue after the operator has signed and bound this device certificate.
+                        Load the public-only activation file from the trusted operator, review the
+                        details, then activate. The file never contains a private key. Sharing and
+                        execution remain off.
+                      </p>
+                      <label class="activation-file-label" for="activation-file"
+                        >Operator activation file (.json)</label
+                      >
+                      <input id="activation-file" type="file" accept=".json,application/json" />
+                      <div id="activation-file-status" class="setup-check-status" role="status">
+                        No activation file loaded. Manual entry is also available below.
+                      </div>
+                      <form id="activation-form" class="activation-form">
+                        <label for="activation-node-id">Pending node ID</label
+                        ><input
+                          id="activation-node-id"
+                          type="text"
+                          required
+                          autocomplete="off"
+                          spellcheck="false"
+                          maxlength="36"
+                          placeholder="00000000-0000-0000-0000-000000000000"
+                        />
+                        <label for="activation-address">Control plane address</label
+                        ><input
+                          id="activation-address"
+                          type="text"
+                          required
+                          autocomplete="off"
+                          spellcheck="false"
+                          placeholder="192.168.1.10:9090"
+                        />
+                        <label for="activation-cert">Signed provider certificate (PEM)</label
+                        ><textarea
+                          id="activation-cert"
+                          required
+                          spellcheck="false"
+                          placeholder="-----BEGIN CERTIFICATE-----"
+                        ></textarea>
+                        <label for="activation-ca">Server CA certificate (PEM)</label
+                        ><textarea
+                          id="activation-ca"
+                          required
+                          spellcheck="false"
+                          placeholder="-----BEGIN CERTIFICATE-----"
+                        ></textarea>
+                        <button id="activation-button" class="setup-check-button" type="submit">
+                          Activate connection
+                        </button>
+                      </form>
+                      <div id="activation-status" class="setup-check-status" role="status">
+                        Not activated in this session.
+                      </div>
+                    </details>
+                  </details>
+                </div>
+                <a href="#pairing" class="text-link" data-views="overview"
+                  >Connection details <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg
+                ></a>
+              </div>
+            </section>
+            <section class="panel" data-views="overview" aria-labelledby="progress-title">
+              <div class="heading">
+                <h2 id="progress-title">Setup progress</h2>
+                <span id="progress-count" class="subtle">Checking</span>
+              </div>
+              <ol class="steps">
+                <li id="progress-software" data-state="pending">
+                  <a href="#activity"
+                    ><span class="step-icon"
+                      ><svg class="icon" aria-hidden="true"><use href="#i-terminal" /></svg></span
+                    ><strong>Agent running</strong><span class="progress-state">Pending</span
+                    ><svg class="icon" aria-hidden="true"><use href="#i-right" /></svg
+                  ></a>
+                </li>
+                <li id="progress-identity" data-state="pending">
+                  <a href="#pairing"
+                    ><span class="step-icon"
+                      ><svg class="icon" aria-hidden="true"><use href="#i-key" /></svg></span
+                    ><strong>Device identity</strong><span class="progress-state">Pending</span
+                    ><svg class="icon" aria-hidden="true"><use href="#i-right" /></svg
+                  ></a>
+                </li>
+                <li id="progress-network" data-state="pending">
+                  <a href="#pairing"
+                    ><span class="step-icon"
+                      ><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg></span
+                    ><strong>Secure connection</strong><span class="progress-state">Pending</span
+                    ><svg class="icon" aria-hidden="true"><use href="#i-right" /></svg
+                  ></a>
+                </li>
+                <li id="progress-compute" data-state="pending">
+                  <a href="#setup"
+                    ><span class="step-icon"
+                      ><svg class="icon" aria-hidden="true"><use href="#i-gpu" /></svg></span
+                    ><strong>Local GPU check</strong><span class="progress-state">Pending</span
+                    ><svg class="icon" aria-hidden="true"><use href="#i-right" /></svg
+                  ></a>
+                </li>
+              </ol>
+            </section>
+            <section class="panel" data-views="pairing" aria-labelledby="details-title">
+              <div class="heading">
+                <h2 id="details-title">Session details</h2>
+                <svg class="icon" aria-hidden="true"><use href="#i-key" /></svg>
+              </div>
+              <dl class="details">
+                <div>
+                  <dt>Agent ID</dt>
+                  <dd id="agent-id">—</dd>
+                </div>
+                <div>
+                  <dt>Node ID</dt>
+                  <dd id="node-id">Not enrolled</dd>
+                </div>
+                <div>
+                  <dt>Control plane</dt>
+                  <dd id="control-plane">Not configured</dd>
+                </div>
+                <div>
+                  <dt>Readiness</dt>
+                  <dd id="readiness">Checking</dd>
+                </div>
+                <div>
+                  <dt>Authenticated</dt>
+                  <dd id="last-connected">Never</dd>
+                </div>
+                <div>
+                  <dt>Last heartbeat</dt>
+                  <dd id="heartbeat-detail">Never</dd>
+                </div>
+                <div>
+                  <dt>Certificate expires</dt>
+                  <dd id="certificate-expiry">Not installed</dd>
+                </div>
+                <div>
+                  <dt>Transport</dt>
+                  <dd>Outbound gRPC / mTLS</dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+          <div data-views="pairing">
+            <p id="next-message" class="notice">Checking this agent’s configuration.</p>
+          </div>
+          <div data-views="setup" class="grid">
+            <section class="panel" aria-labelledby="setup-title">
+              <div class="heading">
+                <h2 id="setup-title">GPU compatibility</h2>
+                <svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg>
+              </div>
+              <div class="inside">
+                <p id="setup-intro">
+                  Test a discrete AMD adapter with a small local PyTorch calculation on Windows. This
+                  check does not enable remote jobs.
+                </p>
+                <button id="setup-check-button" class="primary" type="button">Run GPU check</button>
+                <div id="setup-check-status" class="setup-check-status" role="status">
+                  Checking this session…
+                </div>
+                <div id="setup-check-details" aria-live="polite"></div>
+              </div>
+            </section>
+            <section class="panel" id="runtime-panel" aria-labelledby="runtime-title">
+              <div class="heading">
+                <h2 id="runtime-title">Compute runtime</h2>
+                <svg class="icon" aria-hidden="true"><use href="#i-terminal" /></svg>
+              </div>
+              <div class="inside">
+                <div id="managed-runtime" class="managed-runtime">
+                  <div>
+                    <strong>Managed DirectML runtime</strong>
+                    <p>
+                      Optional private-preview setup. Uses an existing Python 3.11 x64 installation to
+                      create an isolated Hyperlooms environment. Downloads about 230 MiB of pinned,
+                      SHA-256-checked PyTorch wheels and requires at least 2 GiB free. No GPU is shared
+                      or enrolled.
+                    </p>
+                  </div>
+                  <button id="runtime-install-button" class="setup-check-button" type="button">
+                    Install runtime
+                  </button>
+                </div>
+                <div id="runtime-install-status" class="setup-check-status" role="status">
+                  Managed runtime setup has not started.
+                </div>
+                <details class="activation-details" id="custom-runtime">
+                  <summary>Use an existing Python installation</summary>
+                  <form id="python-form" class="identity-form">
+                    <label for="python-path">PyTorch/DirectML Python executable</label>
+                    <div class="identity-row">
+                      <input
+                        id="python-path"
+                        name="pythonPath"
+                        type="text"
+                        autocomplete="off"
+                        spellcheck="false"
+                        maxlength="1024"
+                        placeholder="C:\Users\you\...\.venv-directml\Scripts\python.exe"
+                      /><button id="python-save-button" class="setup-check-button" type="submit">
+                        Use this Python
+                      </button>
+                    </div>
+                    <p class="panel-note">
+                      Select a local python.exe with torch and torch-directml. The path stays on this PC.
+                    </p>
+                  </form>
+                  <div id="python-status" class="setup-check-status" role="status">
+                    Checking selected runtime.
+                  </div>
+                </details>
+              </div>
+            </section>
+          </div>
+          <section class="panel" data-views="hardware" aria-labelledby="gpu-title">
+            <div class="heading">
+              <h2 id="gpu-title">Reported GPUs</h2>
+              <span id="gpu-count" class="subtle">Checking</span>
+            </div>
+            <div class="inside">
+              <div id="gpu-list" class="gpu-list">
+                <p class="empty">Waiting for hardware discovery.</p>
+              </div>
+              <p class="panel-note">
+                Detection alone does not qualify a GPU for jobs. The operator must verify it separately.
+              </p>
+              <div id="experimental-hardware" hidden>
+                <h3>Windows AMD adapters</h3>
+                <div id="experimental-gpu-list" class="gpu-list"></div>
+                <p class="panel-note">
+                  Diagnostic inventory only. Shared memory and driver estimates do not establish usable
+                  GPU memory.
+                </p>
+              </div>
+            </div>
+          </section>
+          <div id="diagnostic" class="diagnostic" hidden>
+            <strong>Agent diagnostic</strong>
+            <p id="diagnostic-message"></p>
+          </div>
+          <section
+            class="panel activity-panel"
+            data-views="overview activity"
+            aria-labelledby="events-title"
+          >
+            <div class="heading">
+              <h2 id="events-title">Recent activity</h2>
+              <a class="text-link" href="#activity" data-views="overview"
+                >View all <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg
+              ></a>
+              <label class="filter" data-views="activity"
+                ><svg class="icon" aria-hidden="true"><use href="#i-search" /></svg
+                ><input
+                  type="search"
+                  aria-label="Filter events"
+                  placeholder="Filter events"
+                  id="filter-events"
+              /></label>
+            </div>
+            <div id="event-list" class="event-list"><p class="empty">No events yet.</p></div>
+          </section>
+          <section class="panel" data-views="guide" aria-label="Quick guide">
+            <div class="inside guide">
+              <h2>Connect to a workspace</h2>
+              <p>
+                Ask the owner to create a private LAN pairing code under Link a machine. Paste the entire
+                HL1- code in Pairing. A GPU is optional for connecting. The owner sees this PC online
+                after the agent authenticates.
+              </p>
+              <p>
+                If the owner receives a manual invitation instead, the operator redeems it and gives you
+                a pending node ID. Open Manual certificate setup to create the public request. Keep the
+                private key on this PC.
+              </p>
+              <a class="text-link" href="#pairing"
+                >Open pairing <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg
+              ></a>
+              <h2>Check your GPU</h2>
+              <p>
+                Hardware lists devices the agent can see. Compatibility checks the local Windows DirectML
+                runtime. Passing a check does not turn on GPU sharing.
+              </p>
+              <a class="text-link" href="#setup"
+                >Review compatibility <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg
+              ></a>
+              <h2>Stop or restart</h2>
+              <p>
+                Closing this tab leaves the agent running. Stop agent ends the local process and cancels
+                active work. Open Hyperlooms Provider from the Windows Start menu to restart it.
+              </p>
+              <a class="text-link" href="/dm-sans-LICENSE.txt"
+                >DM Sans license <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg
+              ></a>
+            </div>
+          </section>
+          <footer>
+            <span>Local console · Private preview</span
+            ><span id="last-updated">Waiting for first update</span>
+          </footer>
+        </main>
+      </div>
     </div>
-  </div>
-</body>
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-info"></p>
+      <div class="actions">
+        <button id="dismiss" class="secondary" autofocus>Cancel</button>
+        <button id="proceed" class="primary">Continue</button>
+      </div>
+    </dialog>
+  </body>
 </html>
