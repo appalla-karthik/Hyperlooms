@@ -69,11 +69,14 @@ try {
     throw new Error("Console data shape is invalid");
 
   if (process.env.HYPERLOOMS_SMOKE_EXPECT_JOB === "true") {
-    const recipe = data.recipes.find(
+    const privateRecipe = data.recipes.find(
       (candidate) =>
         candidate.name === "windows-directml-linear-regression-v1-test",
     );
-    if (!recipe || machines.length !== 0)
+    const recipe = data.recipes.find(
+      (candidate) => candidate.name === "ci-intake-only",
+    );
+    if (!privateRecipe || !recipe || machines.length !== 0)
       throw new Error(
         "Private intake fixture or provider isolation is invalid",
       );
@@ -81,13 +84,24 @@ try {
       .getByRole("button", { name: "New workload", exact: true })
       .last()
       .click();
+    await page.locator("#recipe").selectOption(privateRecipe.recipeId);
+    const queueButton = page.getByRole("button", { name: "Queue workload" });
+    await page.getByText("Choose a reviewed PC in Machines").waitFor();
+    if (!(await queueButton.isDisabled()))
+      throw new Error("DirectML submission requires a selected machine");
+    const unpinned = await page.request.post(`${origin}/api/console`, {
+      headers: { Origin: origin },
+      data: { recipeId: privateRecipe.recipeId, input: { epochs: 20 } },
+    });
+    if (unpinned.status() !== 404)
+      throw new Error(`Untargeted DirectML job returned ${unpinned.status()}`);
     await page.locator("#recipe").selectOption(recipe.recipeId);
     const submitted = page.waitForResponse(
       (response) =>
         response.url() === `${origin}/api/console` &&
         response.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "Queue workload" }).click();
+    await queueButton.click();
     const submission = await submitted;
     if (submission.status() !== 201)
       throw new Error(
