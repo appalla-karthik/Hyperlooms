@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { summarizeProviders, type ProviderOverview } from "./workspace-summary";
+import { Icon, MachineArt, Modal } from "./ui";
+import type { View, PairingMode } from "./workspace-client";
 import styles from "./console.module.css";
 
 type Provider = {
@@ -26,7 +28,17 @@ type InviteStatus = {
 
 export function ProviderConsole({
   onOverview,
+  view,
+  mode,
+  pairing,
+  onPair,
+  onClose,
 }: {
+  view: View;
+  mode: PairingMode;
+  pairing: boolean;
+  onPair: () => void;
+  onClose: () => void;
   onOverview?: (overview: ProviderOverview | null) => void;
 }) {
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -143,7 +155,7 @@ export function ProviderConsole({
       }
       if (response.status === 429) {
         setInviteError(
-          "Two invitations are already active. Wait for one to expire.",
+          "Two invitations are active. Revoke an unused invitation or wait for one to expire.",
         );
         return;
       }
@@ -201,234 +213,279 @@ export function ProviderConsole({
     };
   }, [refresh, loadInvitations, waiting]);
 
+  const overview = view === "overview";
+  const recent = overview ? providers.slice(0, 3) : providers;
+  const manual = mode === "manual";
+  const pending = inviteHistory.filter(
+    (entry) => entry.state === "AWAITING_OPERATOR",
+  ).length;
   return (
-    <section className={styles.providerPanel} aria-labelledby="my-providers">
-      <div className={styles.panelHead}>
-        <span className={styles.technical}>YOUR MACHINES</span>
-        <span className={styles.rule} />
-      </div>
-      <div className={styles.listHeading}>
-        <h2 id="my-providers">Provider machines</h2>
-        <button
-          type="button"
-          className={styles.refresh}
-          onClick={() => void refresh()}
+    <>
+      {pairing && (
+        <Modal
+          title="Link a machine"
+          onClose={() => {
+            setInvite(null);
+            setInviteError("");
+            onClose();
+          }}
         >
-          Refresh
-        </button>
-      </div>
-      <p className={styles.hint}>
-        Online means a certificate-authenticated agent connected or sent a
-        heartbeat within the last 90 seconds. It does not mean the GPU is
-        approved or accepting jobs.
-      </p>
-      <div className={styles.pairingCallout}>
-        <div>
-          <strong>Link a machine</strong>
-          <p>
-            On a private LAN, share a single-use code with the Windows provider.
-            Codes expire in 15 minutes. Other setups use manual enrollment.
+          <p className={styles.muted}>
+            {manual
+              ? "This workspace is in manual mode. To pair with one code, start the workspace in LAN mode on a trusted network."
+              : "On the same private network, open Pairing in the Windows provider app. Paste the HL1- code and select Connect this PC."}
           </p>
-        </div>
-        <button
-          type="button"
-          className={styles.pairingButton}
-          disabled={issuing}
-          onClick={() => void issueInvite()}
-        >
-          {issuing ? "Creating..." : "Create pairing code"}
-        </button>
-      </div>
-      {inviteError && (
-        <p className={styles.message} role="status">
-          {inviteError}
-        </p>
-      )}
-      {invite && (
-        <div className={styles.inviteResult} role="status">
-          <strong>
-            {oneCode
-              ? "Paste this code in the provider app under Pairing"
-              : "Manual invitation only"}
-          </strong>
-          <p>
-            {oneCode
-              ? "Select Connect this PC. The machine will appear here automatically. Keep the code private."
-              : "One-code pairing requires the managed LAN workspace. Give this token only to your trusted operator."}{" "}
-            Expires {new Date(invite.expiresAt).toLocaleString()}.
+          <p className={styles.note}>
+            <Icon name="clock" size={16} /> Invitations expire in 15 minutes.
+            Share privately.
           </p>
-          <code>{invite.token}</code>
-          {oneCode && (
+          {inviteError && (
+            <p className={styles.warning} role="status">
+              {inviteError}
+            </p>
+          )}
+          {!invite ? (
             <button
-              type="button"
-              className={styles.pairingButton}
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(invite.token);
-                  setCopyLabel("Copied");
-                } catch {
-                  setCopyLabel("Select and copy the code above");
-                }
-              }}
+              className={styles.primary}
+              disabled={issuing}
+              onClick={() => void issueInvite()}
             >
-              {copyLabel}
+              <Icon name="add" />
+              {issuing
+                ? "Creating…"
+                : manual
+                  ? "Create manual invitation"
+                  : "Create pairing code"}
+            </button>
+          ) : (
+            <div className={styles.inviteResult} role="status">
+              <strong>
+                {oneCode ? "Windows pairing code" : "Manual invitation token"}
+              </strong>
+              <p>
+                {oneCode
+                  ? "Paste into Pairing code in the provider app."
+                  : "Only the operator can redeem this token. Do not paste it into Pending node ID or Pairing code."}
+              </p>
+              <code>{invite.token}</code>
+              <small>
+                Expires {new Date(invite.expiresAt).toLocaleTimeString()}.
+                Hidden when you close this window.
+              </small>
+              <div className={styles.actions}>
+                <button
+                  className={styles.primary}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(invite.token);
+                      setCopyLabel("Copied");
+                    } catch {
+                      setCopyLabel("Select and copy above");
+                    }
+                  }}
+                >
+                  <Icon name="copy" size={16} />
+                  {oneCode || copyLabel !== "Copy code"
+                    ? copyLabel
+                    : "Copy token"}
+                </button>
+                <button
+                  className={styles.secondary}
+                  onClick={() => setInvite(null)}
+                >
+                  Hide
+                </button>
+              </div>
+            </div>
+          )}
+          {inviteHistoryError && (
+            <p className={styles.message} role="status">
+              {inviteHistoryError}
+            </p>
+          )}
+          {inviteHistory.length > 0 && (
+            <div
+              className={styles.inviteHistory}
+              aria-label="Recent pairing requests"
+            >
+              <div className={styles.inviteHistoryHead}>
+                <strong>Recent pairing requests</strong>
+                <span>Unused invitations can be revoked.</span>
+              </div>
+              <ul>
+                {inviteHistory.map((entry) => (
+                  <li key={entry.inviteId}>
+                    <div>
+                      <strong>
+                        {entry.state === "AWAITING_OPERATOR"
+                          ? "Pending"
+                          : entry.state === "OPERATOR_REDEEMED"
+                            ? "Redeemed"
+                            : entry.state === "EXPIRED"
+                              ? "Expired"
+                              : "Revoked"}
+                      </strong>
+                      <small>
+                        {entry.nodeId
+                          ? `Node ${entry.nodeId}`
+                          : `Expires ${new Date(entry.expiresAt).toLocaleString()}`}
+                      </small>
+                    </div>
+                    {entry.state === "AWAITING_OPERATOR" && (
+                      <button
+                        type="button"
+                        disabled={revokingId === entry.inviteId}
+                        onClick={() => void revokeInvitation(entry.inviteId)}
+                      >
+                        {revokingId === entry.inviteId
+                          ? "Revoking..."
+                          : "Revoke"}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Modal>
+      )}
+      {(overview || view === "machines") && (
+        <section className={styles.panel} aria-label="Provider machines">
+          <div className={styles.heading}>
+            <h2>{overview ? "Machines" : "Provider machines"}</h2>
+            <div className={styles.actions}>
+              <button
+                className={styles.iconButton}
+                title="Refresh machines"
+                aria-label="Refresh"
+                onClick={() => void refresh()}
+              >
+                <Icon name="refresh" size={16} />
+              </button>
+              {overview && (
+                <a href="#machines" className={styles.textButton}>
+                  View all <Icon name="arrow" size={16} />
+                </a>
+              )}
+            </div>
+          </div>
+          {!overview && (
+            <p className={styles.panelHint}>
+              Online means the agent authenticated within the last 90 seconds.
+              Only available machines can take jobs.
+            </p>
+          )}
+          {loading || error ? (
+            <p className={styles.empty}>{error || "Loading machines…"}</p>
+          ) : !recent.length ? (
+            <div className={styles.empty}>
+              <MachineArt />
+              <strong>No machines linked</strong>
+              <p>Connect a provider to see its status here.</p>
+              <button className={styles.secondary} onClick={onPair}>
+                <Icon name="link" size={16} />
+                Link a machine
+              </button>
+            </div>
+          ) : (
+            <ul className={styles.providers}>
+              {recent.map((provider) => (
+                <li key={provider.nodeId}>
+                  <div className={styles.jobTop}>
+                    <span className={styles.providerName}>
+                      <Icon name="machines" />
+                      {provider.displayName ||
+                        `Provider ${provider.nodeId.slice(0, 8)}`}
+                    </span>
+                    <span
+                      className={styles.badge}
+                      data-state={provider.connectionState}
+                    >
+                      <i />
+                      {provider.connectionState.toLowerCase()}
+                    </span>
+                  </div>
+                  <div className={styles.providerIdentity}>
+                    Node <code>{provider.nodeId}</code>
+                    {provider.gpuModel && ` · ${provider.gpuModel}`}
+                  </div>
+                  <p>
+                    {provider.enrollmentState === "VERIFIED"
+                      ? "Enrolled"
+                      : provider.enrollmentState}
+                    {" · GPU "}
+                    {provider.gpuVerificationState?.toLowerCase() ||
+                      "not reported"}
+                    {" · "}
+                    {provider.availabilityState === "AVAILABLE" &&
+                    provider.gpuVerificationState === "VERIFIED" &&
+                    provider.connectionState === "ONLINE" &&
+                    provider.enrollmentState === "VERIFIED"
+                      ? "Available for jobs"
+                      : "Unavailable for jobs"}
+                  </p>
+                  <small>
+                    {provider.lastSeenAt
+                      ? `Last contact: ${new Date(provider.lastSeenAt).toLocaleString()}`
+                      : "No contact received"}
+                  </small>
+                  {renameTarget === provider.nodeId ? (
+                    <form
+                      className={styles.renameForm}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void renameMachine(provider.nodeId);
+                      }}
+                    >
+                      <label htmlFor={`machine-name-${provider.nodeId}`}>
+                        Machine name
+                      </label>
+                      <input
+                        id={`machine-name-${provider.nodeId}`}
+                        value={draftName}
+                        maxLength={48}
+                        onChange={(event) => setDraftName(event.target.value)}
+                        autoComplete="off"
+                      />
+                      <button type="submit" disabled={renameBusy}>
+                        {renameBusy ? "Saving..." : "Save name"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={renameBusy}
+                        onClick={() => setRenameTarget(null)}
+                      >
+                        Cancel
+                      </button>
+                      {renameError && <span role="alert">{renameError}</span>}
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.renameTrigger}
+                      onClick={() => {
+                        setDraftName(provider.displayName || "");
+                        setRenameError("");
+                        setRenameTarget(provider.nodeId);
+                      }}
+                    >
+                      {provider.displayName ? "Rename" : "Name this machine"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {(pending > 0 || !overview) && (
+            <button className={styles.historyButton} onClick={onPair}>
+              {pending > 0
+                ? pending + " pending invitation" + (pending === 1 ? "" : "s")
+                : "Pairing history"}{" "}
+              <Icon name="right" size={15} />
             </button>
           )}
-          <button
-            type="button"
-            className={styles.refresh}
-            onClick={() => setInvite(null)}
-          >
-            Hide
-          </button>
-        </div>
+        </section>
       )}
-      {inviteHistoryError && (
-        <p className={styles.message} role="status">
-          {inviteHistoryError}
-        </p>
-      )}
-      {inviteHistory.length > 0 && (
-        <div
-          className={styles.inviteHistory}
-          aria-label="Recent pairing requests"
-        >
-          <div className={styles.inviteHistoryHead}>
-            <strong>Recent pairing requests</strong>
-            <span>
-              Requests are not provider PCs until redeemed and enrolled.
-            </span>
-          </div>
-          <ul>
-            {inviteHistory.map((entry) => (
-              <li key={entry.inviteId}>
-                <div>
-                  <strong>
-                    {entry.state === "AWAITING_OPERATOR"
-                      ? "Awaiting pairing"
-                      : entry.state === "OPERATOR_REDEEMED"
-                        ? "Redeemed"
-                        : entry.state === "EXPIRED"
-                          ? "Expired"
-                          : "Revoked"}
-                  </strong>
-                  <small>
-                    {entry.nodeId
-                      ? `Node ${entry.nodeId}`
-                      : `Expires ${new Date(entry.expiresAt).toLocaleString()}`}
-                  </small>
-                </div>
-                {entry.state === "AWAITING_OPERATOR" && (
-                  <button
-                    type="button"
-                    disabled={revokingId === entry.inviteId}
-                    onClick={() => void revokeInvitation(entry.inviteId)}
-                  >
-                    {revokingId === entry.inviteId ? "Revoking..." : "Revoke"}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {error && (
-        <p className={styles.message} role="status">
-          {error}
-        </p>
-      )}
-      {loading ? (
-        <p className={styles.empty}>Loading provider status...</p>
-      ) : error ? (
-        <p className={styles.empty}>
-          Machine status is unavailable. Refresh after the connection returns.
-        </p>
-      ) : providers.length === 0 ? (
-        <p className={styles.empty}>
-          No provider machine is linked to this account yet. Installation alone
-          does not register or connect a machine.
-        </p>
-      ) : (
-        <ul className={styles.providers}>
-          {providers.map((provider) => (
-            <li key={provider.nodeId}>
-              <div className={styles.jobTop}>
-                <span className={styles.providerName}>
-                  {provider.displayName ||
-                    `Provider ${provider.nodeId.slice(0, 8)}`}
-                </span>
-                <span
-                  className={styles.state}
-                  data-online={provider.connectionState === "ONLINE"}
-                >
-                  {provider.connectionState}
-                </span>
-              </div>
-              <div className={styles.providerIdentity}>
-                Node <code>{provider.nodeId}</code>
-                {provider.gpuModel && ` · ${provider.gpuModel}`}
-              </div>
-              <p>
-                {provider.enrollmentState === "VERIFIED"
-                  ? "Enrolled"
-                  : provider.enrollmentState}
-                {" · GPU "}
-                {provider.gpuVerificationState?.toLowerCase() || "not reported"}
-                {" · "}
-                {provider.availabilityState.toLowerCase()}
-              </p>
-              <small>
-                {provider.lastSeenAt
-                  ? `Last contact: ${new Date(provider.lastSeenAt).toLocaleString()}`
-                  : "No contact received"}
-              </small>
-              {renameTarget === provider.nodeId ? (
-                <form
-                  className={styles.renameForm}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void renameMachine(provider.nodeId);
-                  }}
-                >
-                  <label htmlFor={`machine-name-${provider.nodeId}`}>
-                    Machine name
-                  </label>
-                  <input
-                    id={`machine-name-${provider.nodeId}`}
-                    value={draftName}
-                    maxLength={48}
-                    onChange={(event) => setDraftName(event.target.value)}
-                    autoComplete="off"
-                  />
-                  <button type="submit" disabled={renameBusy}>
-                    {renameBusy ? "Saving..." : "Save name"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={renameBusy}
-                    onClick={() => setRenameTarget(null)}
-                  >
-                    Cancel
-                  </button>
-                  {renameError && <span role="alert">{renameError}</span>}
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  className={styles.renameTrigger}
-                  onClick={() => {
-                    setDraftName(provider.displayName || "");
-                    setRenameError("");
-                    setRenameTarget(provider.nodeId);
-                  }}
-                >
-                  Name this machine
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    </>
   );
 }

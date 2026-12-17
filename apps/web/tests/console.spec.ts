@@ -143,10 +143,19 @@ test("signed-in workspace separates provider presence from job availability", as
   await expect(
     metrics.getByText("Available machines").locator(".."),
   ).toContainText("1");
+  await page
+    .getByRole("button", { name: "New workload", exact: true })
+    .last()
+    .click();
   await expect(
     page.getByRole("heading", { name: "Prepare a job" }),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByText("Lab PC")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Link a machine", exact: true })
+    .last()
+    .click();
   await page.getByRole("button", { name: "Create pairing code" }).click();
   await expect(page.getByText(token)).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy code" })).toBeVisible();
@@ -155,6 +164,7 @@ test("signed-in workspace separates provider presence from job availability", as
     timeout: 10000,
   });
   await expect(page.getByText(token)).toHaveCount(0);
+  await page.keyboard.press("Escape");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -176,6 +186,32 @@ test("signed-in workspace separates provider presence from job availability", as
     path: testInfo.outputPath("workspace.png"),
     fullPage: true,
   });
+  const menu = page.getByRole("button", { name: "Open navigation" });
+  async function navigate(name: string) {
+    if (await menu.isVisible()) await menu.click();
+    await page
+      .getByRole("navigation", { name: "Workspace sections" })
+      .getByRole("link", { name, exact: true })
+      .click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      name === "Overview" ? "Workspace." : name,
+    );
+  }
+  await navigate("Job activity");
+  await page.getByRole("searchbox").fill("missing-job");
+  await expect(page.getByText("No matching jobs")).toBeVisible();
+  await page.getByRole("searchbox").clear();
+  await page.getByRole("button", { name: /Approved test recipe/ }).click();
+  await expect(page.getByRole("button", { name: "Cancel job" })).toBeVisible();
+  await navigate("Recipes");
+  await page.getByRole("button", { name: "Use recipe" }).click();
+  await expect(page.getByLabel("Approved recipe", { exact: true })).toHaveValue(
+    "r1",
+  );
+  await page.keyboard.press("Escape");
+  await navigate("Machines");
+  await expect(page.getByText("Lab PC")).toBeVisible();
+  await navigate("Overview");
   await page.route("**/api/console/providers", (route) =>
     route.fulfill({ status: 503 }),
   );

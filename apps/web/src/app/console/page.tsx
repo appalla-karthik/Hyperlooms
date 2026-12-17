@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { sessionToken, settings } from "@/lib/console-auth";
 import { WorkspaceClient } from "./workspace-client";
+import { Brand, Icon, Loom } from "./ui";
 import styles from "./console.module.css";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Workspace - Hyperlooms" };
 
 export default async function ConsolePage() {
   let configured = true;
@@ -12,48 +14,54 @@ export default async function ConsolePage() {
   } catch {
     configured = false;
   }
-  const signedIn = configured && !!(await sessionToken());
+  if (configured && (await sessionToken())) {
+    const pairing = process.env.HYPERLOOMS_LAN_PAIRING_ENABLED;
+    return (
+      <WorkspaceClient
+        pairingMode={
+          pairing === "true"
+            ? "lan"
+            : pairing === "false"
+              ? "manual"
+              : "unknown"
+        }
+      />
+    );
+  }
   return (
     <main className={styles.shell}>
-      <header className={styles.header}>
-        <Link href="/" className={styles.brand}>
-          Hyperlooms<span>.</span>
-        </Link>
-        <div className={styles.headerRight}>
-          <span className={styles.technical}>COMPUTE WORKSPACE</span>
-          {signedIn ? (
-            <form action="/auth/logout" method="post">
-              <button className={styles.quiet}>Sign out</button>
-            </form>
+      <div className={styles.login}>
+        <div className={styles.heading}>
+          <Brand />
+          <Link className={styles.textButton} href="/">
+            Back to site <Icon name="arrow" />
+          </Link>
+        </div>
+        <div className={styles.loginContent}>
+          <Loom />
+          {configured ? (
+            <div>
+              <h1>
+                Sign in to your workspace<span>.</span>
+              </h1>
+              <p>
+                Sign in through the configured identity provider to manage your
+                machines and AI jobs. Access is by invitation.
+              </p>
+              <a className={styles.primary} href="/auth/login">
+                Sign in to console <Icon name="arrow" />
+              </a>
+            </div>
           ) : (
-            <Link href="/" className={styles.quiet}>
-              Back to site
-            </Link>
+            <div role="status">
+              <h1>Workspace unavailable</h1>
+              <p>
+                Console configuration is incomplete. Check the identity
+                provider, API and session settings.
+              </p>
+            </div>
           )}
         </div>
-      </header>
-      <div className={signedIn ? styles.signedInContent : styles.content}>
-        {!configured ? (
-          <div className={styles.notice} role="status">
-            <h1>Workspace unavailable</h1>
-            Console configuration is incomplete. Set the server-only OIDC, API,
-            origin and session-key variables before using it.
-          </div>
-        ) : !signedIn ? (
-          <div className={styles.loginCard}>
-            <span className={styles.technical}>IDENTITY REQUIRED</span>
-            <h1>Sign in to your workspace.</h1>
-            <p>
-              Sign in through the configured identity provider to submit and
-              inspect only your jobs. Public signup is not open.
-            </p>
-            <a className={styles.primary} href="/auth/login">
-              Sign in to console
-            </a>
-          </div>
-        ) : (
-          <WorkspaceClient />
-        )}
       </div>
     </main>
   );

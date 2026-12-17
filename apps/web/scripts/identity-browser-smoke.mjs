@@ -77,6 +77,10 @@ try {
       throw new Error(
         "Private intake fixture or provider isolation is invalid",
       );
+    await page
+      .getByRole("button", { name: "New workload", exact: true })
+      .last()
+      .click();
     await page.locator("#recipe").selectOption(recipe.recipeId);
     const submitted = page.waitForResponse(
       (response) =>
@@ -90,6 +94,7 @@ try {
         `Browser job submission failed: HTTP ${submission.status()}`,
       );
     const createdJob = await submission.json();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     if (
       !/^[0-9a-f-]{36}$/.test(createdJob.jobId) ||
       createdJob.state !== "QUEUED"

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { summarizeJobs, type JobOverview } from "./workspace-summary";
+import { Icon, Modal } from "./ui";
+import type { View } from "./workspace-client";
 import styles from "./console.module.css";
 
 type Recipe = {
@@ -34,7 +36,17 @@ const example = JSON.stringify(
 
 export function JobConsole({
   onOverview,
+  view,
+  composing,
+  noCapacity,
+  onCompose,
+  onClose,
 }: {
+  view: View;
+  composing: boolean;
+  noCapacity: boolean;
+  onCompose: () => void;
+  onClose: () => void;
   onOverview?: (overview: JobOverview | null) => void;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>({ recipes: [], jobs: [] });
@@ -43,7 +55,11 @@ export function JobConsole({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [filter, setFilter] = useState("");
   const [message, setMessage] = useState("");
+  const [loadMessage, setLoadMessage] = useState("");
 
   const refresh = useCallback(async () => {
     try {
@@ -57,14 +73,19 @@ export function JobConsole({
       const next = (await response.json()) as Snapshot;
       setSnapshot(next);
       setLoadError(false);
+      setLoadMessage("");
       onOverview?.(summarizeJobs(next));
-      setRecipeId((current) => current || next.recipes[0]?.recipeId || "");
+      setRecipeId((current) =>
+        next.recipes.some((r) => r.recipeId === current)
+          ? current
+          : next.recipes[0]?.recipeId || "",
+      );
     } catch (error) {
       setSnapshot({ recipes: [], jobs: [] });
       setRecipeId("");
       setLoadError(true);
       onOverview?.(null);
-      setMessage(
+      setLoadMessage(
         error instanceof Error ? error.message : "Could not load jobs",
       );
     } finally {
@@ -145,145 +166,347 @@ export function JobConsole({
     }
   }
 
+  const overview = view === "overview";
+  const recipe = snapshot.recipes.find((r) => r.recipeId === recipeId);
+  function recipeName(job: Job) {
+    return (
+      snapshot.recipes.find((r) => r.recipeId === job.recipeId)?.name ||
+      job.recipeId
+    );
+  }
+  function specs(r: Recipe) {
+    return (
+      (r.minVramBytes / 1073741824).toLocaleString(undefined, {
+        maximumFractionDigits: 2,
+      }) +
+      " GiB min. VRAM · " +
+      r.maxRuntimeSeconds +
+      "s time limit"
+    );
+  }
+  const rows = overview
+    ? snapshot.jobs.slice(0, 5)
+    : snapshot.jobs.filter(
+        (job) =>
+          (!filter || job.state === filter) &&
+          (job.jobId + " " + recipeName(job))
+            .toLowerCase()
+            .includes(query.trim().toLowerCase()),
+      );
+
   return (
-    <div className={styles.grid}>
-      <section className={styles.panel} aria-labelledby="new-job">
-        <div className={styles.panelHead}>
-          <span className={styles.technical}>NEW WORKLOAD</span>
-          <span className={styles.rule} />
-        </div>
-        <h2 id="new-job">Prepare a job</h2>
-        <p className={styles.hint}>
-          Approved code only. Your JSON is privately staged and verified before
-          the scheduler sees this job.
-        </p>
-        <form onSubmit={submit}>
-          <label htmlFor="recipe" className={styles.label}>
-            Approved recipe
-          </label>
-          <select
-            id="recipe"
-            value={recipeId}
-            onChange={(event) => setRecipeId(event.target.value)}
-            disabled={!snapshot.recipes.length || busy}
-          >
-            {!snapshot.recipes.length && (
-              <option value="">No approved recipe available</option>
-            )}
-            {snapshot.recipes.map((recipe) => (
-              <option key={recipe.recipeId} value={recipe.recipeId}>
-                {recipe.name}
-              </option>
-            ))}
-          </select>
-          <label htmlFor="input" className={styles.label}>
-            Input / request.json
-          </label>
-          <textarea
-            id="input"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            spellCheck={false}
-            rows={11}
-            maxLength={32768}
-          />
-          <button
-            className={styles.primary}
-            disabled={!recipeId || busy || loading || loadError}
-          >
-            {busy ? "Submitting…" : "Queue workload"}
-          </button>
-        </form>
-        {!snapshot.recipes.length && !loading && !loadError && (
-          <p className={styles.caveat}>
-            No operator-approved image is currently enabled. Submission stays
-            disabled until the recipe passes its qualification gate.
+    <>
+      {composing && (
+        <Modal
+          title="Prepare a job"
+          onClose={() => {
+            setMessage("");
+            onClose();
+          }}
+        >
+          <p className={styles.muted}>
+            Choose an approved recipe and review its input before queuing.
           </p>
-        )}
-        {message && (
-          <p className={styles.message} role="status">
-            {message}
-          </p>
-        )}
-      </section>
-      <section className={styles.panel} aria-labelledby="job-list">
-        <div className={styles.panelHead}>
-          <span className={styles.technical}>YOUR JOBS</span>
-          <span className={styles.rule} />
-        </div>
-        <div className={styles.listHeading}>
-          <h2 id="job-list">Activity</h2>
-          <button
-            type="button"
-            className={styles.refresh}
-            onClick={() => void refresh()}
-          >
-            Refresh
-          </button>
-        </div>
-        <p className={styles.hint}>
-          Owner-scoped status from the control plane. Updates every 10 seconds.
-        </p>
-        {loading ? (
-          <p className={styles.empty}>Loading jobs…</p>
-        ) : loadError ? (
-          <p className={styles.empty}>
-            Job activity is unavailable. Refresh after the connection returns.
-          </p>
-        ) : snapshot.jobs.length === 0 ? (
-          <div className={styles.empty}>
-            No jobs yet. An approved recipe will appear when the operator makes
-            it available.
+          <form onSubmit={submit} className={styles.form}>
+            <label htmlFor="recipe">Approved recipe</label>
+            <select
+              id="recipe"
+              value={recipeId}
+              onChange={(event) => setRecipeId(event.target.value)}
+              disabled={!snapshot.recipes.length || busy}
+            >
+              {!snapshot.recipes.length && (
+                <option value="">No approved recipe available</option>
+              )}
+              {snapshot.recipes.map((r) => (
+                <option key={r.recipeId} value={r.recipeId}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+            {recipe && <small>{specs(recipe)}</small>}
+            <div className={styles.heading}>
+              <label htmlFor="input">Input · request.json</label>
+              <button
+                type="button"
+                className={styles.textButton}
+                onClick={() => {
+                  try {
+                    const formatted = JSON.stringify(
+                      JSON.parse(input),
+                      null,
+                      2,
+                    );
+                    if (formatted.length > 32768) {
+                      setMessage("Formatted input exceeds the length limit.");
+                      return;
+                    }
+                    setInput(formatted);
+                    setMessage("");
+                  } catch {
+                    setMessage("Input must be valid JSON.");
+                  }
+                }}
+              >
+                Format JSON
+              </button>
+            </div>
+            <textarea
+              id="input"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              spellCheck={false}
+              rows={10}
+              maxLength={32768}
+            />
+            <button
+              className={styles.primary}
+              disabled={!recipe || busy || loading || loadError}
+            >
+              {busy ? "Submitting…" : "Queue workload"}
+              <Icon name="arrow" />
+            </button>
+          </form>
+          {loadMessage && (
+            <p className={styles.warning} role="alert">
+              {loadMessage}
+            </p>
+          )}
+          {message && (
+            <p className={styles.message} role="status">
+              {message}
+            </p>
+          )}
+        </Modal>
+      )}
+
+      {view === "recipes" && (
+        <section className={styles.panel} aria-label="Approved recipes">
+          <div className={styles.heading}>
+            <h2>Approved recipes</h2>
+            <button
+              className={styles.iconButton}
+              aria-label="Refresh"
+              onClick={() => void refresh()}
+            >
+              <Icon name="refresh" />
+            </button>
           </div>
-        ) : (
-          <ul className={styles.jobs}>
-            {snapshot.jobs.map((job) => (
-              <li key={job.jobId}>
-                <div className={styles.jobTop}>
-                  <span className={styles.jobId}>{job.jobId.slice(0, 8)}</span>
-                  <span className={styles.state}>
-                    {job.state.replaceAll("_", " ")}
-                  </span>
-                </div>
-                <p>
-                  {snapshot.recipes.find(
-                    (recipe) => recipe.recipeId === job.recipeId,
-                  )?.name || "Approved recipe"}
-                </p>
-                <time dateTime={job.createdAt}>
-                  {new Date(job.createdAt).toLocaleString()}
-                </time>
-                <div className={styles.jobActions}>
-                  {job.stopRequested && <span>Stop requested</span>}
-                  {job.state === "SUCCEEDED" && (
-                    <a href={`/api/console/jobs/${job.jobId}/result`}>
-                      Download verified artifact
-                    </a>
-                  )}
-                  {!job.stopRequested &&
-                    [
-                      "CREATED",
-                      "QUEUED",
-                      "RETRY_WAIT",
-                      "LEASED",
-                      "STARTING",
-                      "RUNNING",
-                      "UPLOADING_RESULTS",
-                    ].includes(job.state) && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void cancel(job.jobId)}
-                      >
-                        Cancel job
-                      </button>
+          {snapshot.recipes.map((r) => (
+            <div className={styles.recipe} key={r.recipeId}>
+              <Icon name="recipes" size={22} />
+              <div>
+                <strong>{r.name}</strong>
+                <small>{specs(r)}</small>
+              </div>
+              <button
+                className={styles.secondary}
+                onClick={() => {
+                  setRecipeId(r.recipeId);
+                  setMessage("");
+                  onCompose();
+                }}
+              >
+                Use recipe
+                <Icon name="arrow" size={15} />
+              </button>
+            </div>
+          ))}
+          {!snapshot.recipes.length && (
+            <div className={styles.empty}>
+              {loading
+                ? "Loading recipes…"
+                : loadError
+                  ? "Recipes unavailable."
+                  : "No approved recipes yet."}
+            </div>
+          )}
+        </section>
+      )}
+
+      {(overview || view === "jobs") && (
+        <section className={styles.panel} aria-label="Activity">
+          <div className={styles.heading}>
+            <h2>Job activity</h2>
+            <div className={styles.actions}>
+              <button
+                className={styles.iconButton}
+                title="Refresh jobs"
+                aria-label="Refresh"
+                onClick={() => void refresh()}
+              >
+                <Icon name="refresh" size={16} />
+              </button>
+              {overview && (
+                <a href="#jobs" className={styles.textButton}>
+                  View all <Icon name="arrow" size={16} />
+                </a>
+              )}
+            </div>
+          </div>
+          {!overview && (
+            <div className={styles.searchRow}>
+              <label className={styles.search}>
+                <Icon name="search" size={16} />
+                <input
+                  type="search"
+                  aria-label="Search jobs"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search recipe or job ID"
+                />
+              </label>
+              <select
+                aria-label="Filter by status"
+                value={filter}
+                onChange={(event) => setFilter(event.target.value)}
+              >
+                <option value="">All statuses</option>
+                {Array.from(
+                  new Set([...snapshot.jobs.map((j) => j.state), filter]),
+                )
+                  .filter(Boolean)
+                  .map((state) => (
+                    <option key={state}>{state}</option>
+                  ))}
+              </select>
+            </div>
+          )}
+          {loading || loadError || !rows.length ? (
+            <div className={styles.empty}>
+              <Icon name="box" size={30} />
+              <strong>
+                {loading
+                  ? "Loading jobs…"
+                  : loadError
+                    ? loadMessage
+                    : snapshot.jobs.length
+                      ? "No matching jobs"
+                      : "No jobs yet."}
+              </strong>
+              {!loading && !loadError && !snapshot.jobs.length && (
+                <button className={styles.secondary} onClick={onCompose}>
+                  <Icon name="add" size={16} />
+                  New workload
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className={styles.tableHead}>
+                <span>Workload</span>
+                <span>Status</span>
+                <span>Submitted</span>
+              </div>
+              {rows.map((job) => {
+                const open = expanded === job.jobId;
+                const state = job.state.toLowerCase().replaceAll("_", " ");
+                return (
+                  <div key={job.jobId} className={styles.job}>
+                    <button
+                      className={styles.jobRow}
+                      aria-expanded={open}
+                      onClick={() => setExpanded(open ? null : job.jobId)}
+                    >
+                      <span className={styles.jobName}>
+                        <span className={styles.cube}>
+                          <Icon name="box" />
+                        </span>
+                        <span>
+                          <strong title={recipeName(job)}>
+                            {recipeName(job)}
+                          </strong>
+                          <code>{job.jobId.slice(0, 8)}</code>
+                        </span>
+                      </span>
+                      <span className={styles.badge} data-state={job.state}>
+                        <i />
+                        {job.stopRequested ? "Stopping" : state}
+                      </span>
+                      <time dateTime={job.createdAt}>
+                        {new Date(job.createdAt).toLocaleDateString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                        })}
+                        <small>
+                          {new Date(job.createdAt).toLocaleTimeString(
+                            undefined,
+                            { hour: "2-digit", minute: "2-digit" },
+                          )}
+                        </small>
+                      </time>
+                      <Icon name={open ? "down" : "right"} size={15} />
+                    </button>
+                    {open && (
+                      <div className={styles.details}>
+                        <strong>{recipeName(job)}</strong>
+                        <code>Job ID · {job.jobId}</code>
+                        <small>
+                          Updated {new Date(job.updatedAt).toLocaleString()}
+                        </small>
+                        {job.state === "SUCCEEDED" && (
+                          <a
+                            className={styles.secondary}
+                            href={"/api/console/jobs/" + job.jobId + "/result"}
+                          >
+                            Download verified artifact <Icon name="arrow" />
+                          </a>
+                        )}
+                        {!job.stopRequested &&
+                          [
+                            "CREATED",
+                            "QUEUED",
+                            "RETRY_WAIT",
+                            "LEASED",
+                            "STARTING",
+                            "RUNNING",
+                            "UPLOADING_RESULTS",
+                          ].includes(job.state) && (
+                            <button
+                              className={styles.danger}
+                              disabled={busy}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    "Cancel job " + job.jobId + "?",
+                                  )
+                                )
+                                  void cancel(job.jobId);
+                              }}
+                            >
+                              Cancel job
+                            </button>
+                          )}
+                      </div>
                     )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
+                  </div>
+                );
+              })}
+              {overview &&
+                noCapacity &&
+                rows.some(
+                  (job) => job.state === "QUEUED" && !job.stopRequested,
+                ) && (
+                  <div className={styles.queueNote}>
+                    <Icon name="clock" size={17} />
+                    <div>
+                      <strong>No available machines</strong>
+                      <p>
+                        Queued jobs need an eligible GPU and an active
+                        scheduler.
+                      </p>
+                    </div>
+                  </div>
+                )}
+            </>
+          )}
+          {message && !composing && (
+            <p className={styles.message} role="status">
+              {message}
+            </p>
+          )}
+        </section>
+      )}
+    </>
   );
 }

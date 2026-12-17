@@ -1,86 +1,308 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { JobConsole } from "./job-console";
 import { ProviderConsole } from "./provider-console";
+import { Brand, Icon, Loom, Modal, type IconName } from "./ui";
 import type { JobOverview, ProviderOverview } from "./workspace-summary";
 import styles from "./console.module.css";
 
 type Observed<T> = T | null | undefined;
+const sections = {
+  overview: { name: "Overview", icon: "home" },
+  jobs: { name: "Job activity", icon: "jobs" },
+  machines: { name: "Machines", icon: "machines" },
+  recipes: { name: "Recipes", icon: "recipes" },
+} as const;
+export type View = keyof typeof sections;
+export type PairingMode = "lan" | "manual" | "unknown";
+type Tool = "pair" | "submit" | "help" | null;
+const views = Object.keys(sections) as View[];
 
-function value(count: number | undefined, unavailable: boolean) {
-  return unavailable ? "—" : count === undefined ? "…" : String(count);
-}
-
-export function WorkspaceClient() {
+export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
   const [jobs, setJobs] = useState<Observed<JobOverview>>(undefined);
   const [providers, setProviders] =
     useState<Observed<ProviderOverview>>(undefined);
+  const [view, setView] = useState<View>("overview");
+  const [tool, setTool] = useState<Tool>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileNav, setMobileNav] = useState(false);
   const unavailable = jobs === null || providers === null;
+  const ready = jobs && providers;
+  const overview = view === "overview";
+
+  useEffect(() => {
+    function navigate() {
+      const hash = window.location.hash.slice(1);
+      const next =
+        hash === "job-list"
+          ? "jobs"
+          : hash === "my-providers"
+            ? "machines"
+            : hash;
+      setView(views.find((v) => v === next) ?? "overview");
+      setTool(hash === "new-job" ? "submit" : null);
+      setMobileNav(false);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+    navigate();
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+
+  function open(next: Tool) {
+    setMobileNav(false);
+    setTool(next);
+  }
+
+  const counts: [View, IconName, string, number | string | undefined][] = [
+    ["jobs", "box", "Submitted jobs", jobs === null ? "—" : jobs?.submitted],
+    [
+      "recipes",
+      "recipes",
+      "Approved recipes",
+      jobs === null ? "—" : jobs?.recipes,
+    ],
+    [
+      "machines",
+      "machines",
+      "Online machines",
+      providers === null ? "—" : providers?.online,
+    ],
+    [
+      "machines",
+      "gpu",
+      "Available machines",
+      providers === null ? "—" : providers?.available,
+    ],
+  ];
+
+  const navigation = (
+    <>
+      <div className={styles.brandRow}>
+        <Brand />
+      </div>
+      <nav aria-label="Workspace sections" className={styles.nav}>
+        <span className={styles.eyebrow}>Workspace</span>
+        {views.map((key) => (
+          <a
+            key={key}
+            href={"#" + key}
+            title={sections[key].name}
+            aria-label={sections[key].name}
+            aria-current={view === key ? "page" : undefined}
+            onClick={() => setMobileNav(false)}
+          >
+            <Icon name={sections[key].icon} size={19} />
+            <span>{sections[key].name}</span>
+          </a>
+        ))}
+        <span className={styles.eyebrow}>Quick actions</span>
+        <button
+          onClick={() => open("submit")}
+          aria-label="New workload"
+          title="New workload"
+        >
+          <Icon name="add" size={19} />
+          <span>New workload</span>
+        </button>
+        <button
+          onClick={() => open("pair")}
+          aria-label="Link a machine"
+          title="Link a machine"
+        >
+          <Icon name="link" size={19} />
+          <span>Link a machine</span>
+        </button>
+      </nav>
+      <div className={styles.sideFoot}>
+        <button
+          className={styles.textButton}
+          onClick={() => open("help")}
+          aria-label="Quick guide"
+          title="Quick guide"
+        >
+          <Icon name="guide" />
+          <span>Quick guide</span>
+        </button>
+        <div className={styles.account}>
+          <div className={styles.avatar}>
+            <Icon name="terminal" />
+          </div>
+          <div>
+            <strong>Operator</strong>
+            <small>Private preview</small>
+          </div>
+          <form action="/auth/logout" method="post">
+            <button
+              aria-label="Sign out"
+              title="Sign out"
+              className={styles.iconButton}
+            >
+              <Icon name="exit" />
+            </button>
+          </form>
+        </div>
+      </div>
+    </>
+  );
 
   return (
-    <div className={styles.workspace}>
-      <nav className={styles.sidebar} aria-label="Workspace sections">
-        <span className={styles.sidebarLabel}>WORKSPACE</span>
-        <a href="#overview">Overview</a>
-        <a href="#new-job">New workload</a>
-        <a href="#job-list">Job activity</a>
-        <a href="#my-providers">Machines</a>
-        <p>Private preview · This account only</p>
-      </nav>
-      <div className={styles.workspaceMain}>
-        <section
-          id="overview"
-          className={styles.overview}
-          aria-labelledby="workspace-title"
-        >
-          <div className={styles.overviewHead}>
-            <div>
-              <span className={styles.technical}>LOCAL OPERATOR WORKSPACE</span>
-              <h1 id="workspace-title">Workspace</h1>
-              <p>
-                Submit approved AI work, follow its state, and see your
-                connected provider machines.
+    <main className={styles.shell}>
+      <div className={styles.workspace} data-collapsed={collapsed}>
+        <aside className={styles.sidebar}>{navigation}</aside>
+        {mobileNav && (
+          <Modal title="Navigation" onClose={() => setMobileNav(false)}>
+            <div className={styles.mobileNav}>{navigation}</div>
+          </Modal>
+        )}
+        <div className={styles.main}>
+          <header className={styles.topbar}>
+            <button
+              className={styles.desktopToggle}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              <Icon name="panel" />
+            </button>
+            <button
+              className={styles.mobileToggle}
+              aria-label="Open navigation"
+              onClick={() => setMobileNav(true)}
+            >
+              <Icon name="menu" size={21} />
+            </button>
+            <div className={styles.crumb}>
+              <span>Console</span>
+              <Icon name="right" size={14} />
+              {sections[view].name}
+            </div>
+            <div
+              className={styles.health}
+              data-state={unavailable ? "error" : ready ? "ready" : "loading"}
+            >
+              <i />
+              {unavailable
+                ? "Service issue"
+                : ready
+                  ? "API connected"
+                  : "Connecting"}
+            </div>
+            <button
+              className={styles.iconButton}
+              aria-label="Workspace help"
+              title="Workspace help"
+              onClick={() => open("help")}
+            >
+              <Icon name="help" size={19} />
+            </button>
+          </header>
+          <div className={styles.content}>
+            <section
+              className={overview ? styles.hero : styles.pageTitle}
+              aria-labelledby="workspace-title"
+            >
+              {overview && <Loom />}
+              <div>
+                <h1 id="workspace-title">
+                  {overview ? "Workspace" : sections[view].name}
+                  {overview && <span aria-hidden="true">.</span>}
+                </h1>
+                {overview && (
+                  <p>Run AI workloads and manage your GPU machines.</p>
+                )}
+                <div className={styles.actions}>
+                  {view !== "machines" && (
+                    <button
+                      className={styles.primary}
+                      onClick={() => open("submit")}
+                    >
+                      <Icon name="add" />
+                      New workload
+                    </button>
+                  )}
+                  {(overview || view === "machines") && (
+                    <button
+                      className={overview ? styles.secondary : styles.primary}
+                      onClick={() => open("pair")}
+                    >
+                      <Icon name="link" size={16} />
+                      Link a machine
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+            {unavailable && (
+              <p className={styles.warning} role="status">
+                Some data is unavailable. Check your connection or{" "}
+                <a href="/auth/login">sign in again</a>.
               </p>
+            )}
+            {overview && (
+              <div
+                className={styles.metrics}
+                role="group"
+                aria-label="Current workspace counts"
+              >
+                {counts.map(([section, icon, label, count]) => (
+                  <a href={"#" + section} key={label}>
+                    <span>
+                      <Icon name={icon} size={17} />
+                      {label}
+                    </span>
+                    <strong>{count ?? "…"}</strong>
+                  </a>
+                ))}
+              </div>
+            )}
+            <div className={overview ? styles.grid : styles.single}>
+              <JobConsole
+                view={view}
+                noCapacity={providers?.available === 0}
+                composing={tool === "submit"}
+                onCompose={() => open("submit")}
+                onClose={() => open(null)}
+                onOverview={setJobs}
+              />
+              <ProviderConsole
+                view={view}
+                pairing={tool === "pair"}
+                mode={pairingMode}
+                onPair={() => open("pair")}
+                onClose={() => open(null)}
+                onOverview={setProviders}
+              />
             </div>
-            <span className={styles.previewBadge}>Private preview</span>
           </div>
-          {unavailable && (
-            <p className={styles.overviewWarning} role="status">
-              Some workspace data is unavailable. Check the service connection
-              below; missing counts are not zero.
-            </p>
-          )}
-          <div
-            className={styles.metricGrid}
-            role="group"
-            aria-label="Current workspace counts"
-          >
-            <div>
-              <span>Submitted jobs</span>
-              <strong>{value(jobs?.submitted, jobs === null)}</strong>
-              <small>Your jobs in this workspace</small>
-            </div>
-            <div>
-              <span>Approved recipes</span>
-              <strong>{value(jobs?.recipes, jobs === null)}</strong>
-              <small>Eligible for submission</small>
-            </div>
-            <div>
-              <span>Online machines</span>
-              <strong>{value(providers?.online, providers === null)}</strong>
-              <small>Authenticated recent heartbeat</small>
-            </div>
-            <div>
-              <span>Available machines</span>
-              <strong>{value(providers?.available, providers === null)}</strong>
-              <small>Separately approved for jobs</small>
-            </div>
-          </div>
-        </section>
-        <JobConsole onOverview={setJobs} />
-        <ProviderConsole onOverview={setProviders} />
+        </div>
       </div>
-    </div>
+      {tool === "help" && (
+        <Modal title="Workspace guide" onClose={() => open(null)}>
+          <div className={styles.guide}>
+            <h3>Connect a provider</h3>
+            <p>
+              Choose Link a machine. In LAN mode, paste the full HL1- code into
+              Pairing in the Windows app. A manual invitation needs an operator
+              to issue a certificate.
+            </p>
+            <h3>Check GPU availability</h3>
+            <p>
+              API connected means this dashboard can reach the service. Online
+              machines have authenticated within 90 seconds. Available machines
+              also have a verified GPU and are accepting work.
+            </p>
+            <h3>Run a workload</h3>
+            <p>
+              Select an approved recipe, review its JSON input and queue it. A
+              job waits until scheduling is enabled and a compatible provider is
+              available. Open a job to cancel it or download its verified
+              result.
+            </p>
+          </div>
+        </Modal>
+      )}
+    </main>
   );
 }
