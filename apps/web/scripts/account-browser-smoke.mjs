@@ -17,7 +17,33 @@ const browser = await chromium.launch({
   headless: true,
 });
 let step = "open signup";
-let mailId;
+const mailIds = [];
+async function receiveLink(subject) {
+  let mailId;
+  for (let n = 0; n < 30 && !mailId; n++) {
+    const inbox = await (
+      await fetch(
+        mailbox + "/search?query=" + encodeURIComponent("to:" + email),
+      )
+    ).json();
+    mailId = inbox.messages.find(
+      (msg) =>
+        !mailIds.includes(msg.ID) &&
+        msg.To.some((recipient) => recipient.Address === email),
+    )?.ID;
+    if (!mailId) await pause(500);
+  }
+  if (!mailId) throw new Error();
+  mailIds.push(mailId);
+  const message = await (await fetch(mailbox + "/message/" + mailId)).json();
+  const link = message.Text.match(
+    /http:\/\/localhost:8180\/realms\/hyperlooms-dev\/login-actions\/action-token\?[^\s<>]+/,
+  )?.[0];
+  if (!link) throw new Error();
+  if (message.Subject !== subject || !message.HTML.includes("Hyperlooms"))
+    throw new Error();
+  return link;
+}
 try {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
@@ -30,14 +56,24 @@ try {
   const original = randomUUID();
   for (const [id, value] of Object.entries({
     username,
-    password: original,
-    "password-confirm": original,
     email,
     firstName: "Preview",
     lastName: "Tester",
   }))
     await page.locator("#" + id).fill(value);
   await page.locator('#kc-register-form [type="submit"]').click();
+  step = "require email ownership before granting access";
+  await page.getByRole("heading", { name: "Check your inbox" }).waitFor();
+  if ((await page.request.get(origin + "/api/console")).status() !== 401)
+    throw new Error();
+  step = "receive verification link in Mailpit";
+  const verification = await receiveLink("Verify your Hyperlooms email");
+  step = "verify and resume signup";
+  await page.goto(verification);
+  await page.locator("#password-new").fill(original);
+  await page.locator("#password-confirm").fill(original);
+  await page.locator("#kc-passwd-update-form #kc-submit").click();
+  console.log("PASS: unverified user blocked and verification email delivered");
   step = "registration callback and session";
   await page.waitForURL(origin + "/console");
   await page.getByRole("heading", { name: "Workspace", exact: true }).waitFor();
@@ -60,23 +96,7 @@ try {
   step = "submit recovery form";
   await page.locator("#kc-reset-password-form #kc-form-buttons").click();
   step = "receive password reset in Mailpit";
-  for (let n = 0; n < 30 && !mailId; n++) {
-    const inbox = await (
-      await fetch(
-        mailbox + "/search?query=" + encodeURIComponent("to:" + email),
-      )
-    ).json();
-    mailId = inbox.messages.find((msg) =>
-      msg.To.some((recipient) => recipient.Address === email),
-    )?.ID;
-    if (!mailId) await pause(500);
-  }
-  if (!mailId) throw new Error();
-  const message = await (await fetch(mailbox + "/message/" + mailId)).json();
-  const link = message.Text.match(
-    /http:\/\/localhost:8180\/realms\/hyperlooms-dev\/login-actions\/action-token\?[^\s<>]+/,
-  )?.[0];
-  if (!link) throw new Error();
+  const link = await receiveLink("Reset your Hyperlooms password");
   step = "choose new password";
   await page.goto(link);
   const updated = randomUUID();
@@ -101,10 +121,10 @@ try {
   throw new Error("Account smoke failed at " + step);
 } finally {
   await browser.close();
-  if (mailId)
+  if (mailIds.length)
     await fetch(mailbox + "/messages", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ IDs: [mailId] }),
+      body: JSON.stringify({ IDs: mailIds }),
     });
 }

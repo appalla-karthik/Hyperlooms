@@ -276,6 +276,49 @@ html {
 #keycloak-bg #kc-registration a {
   margin-left: 4px;
 }
+#keycloak-bg .instruction {
+  line-height: 1.6;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+#keycloak-bg .pf-v5-c-divider,
+#keycloak-bg .pf-v5-c-login__main-footer .pf-v5-u-color-200 {
+  color: var(--muted) !important;
+}
+#keycloak-bg #kc-social-providers ul {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+#keycloak-bg #kc-social-providers a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 16px;
+  min-height: 46px;
+  width: 100%;
+  background: #1a1a1d;
+  color: #fafafa;
+  border: 1px solid #3d3d44;
+  border-radius: 8px;
+  font-size: 15px;
+}
+#keycloak-bg #kc-social-providers a:hover {
+  background: #242427;
+  border-color: #777780;
+  text-decoration: none;
+}
+#keycloak-bg #kc-social-providers img {
+  width: 19px;
+  height: 19px;
+  margin: 0;
+}
+#keycloak-bg #social-github img {
+  filter: invert(1);
+}
 #keycloak-bg .pf-v5-c-form__label-required {
   color: #ff9b6d;
 }

@@ -10,7 +10,7 @@ import subprocess
 import sys
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
 
@@ -19,7 +19,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-OPENER = build_opener(NoRedirect())
+OPENER = build_opener(ProxyHandler({}), NoRedirect())
 
 
 def loopback_origin(value: str) -> str:
@@ -85,6 +85,11 @@ def main() -> None:
     if not keys.get("keys"):
         raise ValueError("empty JWKS")
     admin = admin_token(base, password)
+    if browser_base and os.environ.get("HYPERLOOMS_SMOKE_ACCOUNTS") == "true":
+        config = call("GET", base + "/admin/realms/hyperlooms-dev", token=admin)
+        smtp = config.get("smtpServer", {})
+        if not config.get("verifyEmail") or (smtp.get("host"), smtp.get("port")) != ("mailpit", "1025"):
+            raise SystemExit("Account smoke requires local Mailpit and email verification. No mail sent.")
     username = "hyperlooms-smoke-" + uuid4().hex[:12]
     user_password = uuid4().hex
     user = {"username": username, "firstName": "Smoke", "lastName": "Tester",

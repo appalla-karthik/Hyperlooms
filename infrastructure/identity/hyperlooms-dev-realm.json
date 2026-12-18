@@ -3,6 +3,8 @@
   "enabled": true,
   "displayName": "Hyperlooms",
   "loginTheme": "hyperlooms",
+  "emailTheme": "hyperlooms",
+  "verifyEmail": true,
   "sslRequired": "none",
   "registrationAllowed": true,
   "resetPasswordAllowed": true,

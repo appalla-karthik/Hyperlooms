@@ -10,15 +10,15 @@ docker compose -f infrastructure/compose/compose.yaml --profile identity up -d i
 
 ## Accounts and recovery
 
-Start the [local workspace](../../docs/development/local-workspace.md) and use [Get started](http://localhost:3000/auth/login?mode=signup) to create an account with a username, email, name and a password of at least 12 characters. [Sign in](http://localhost:3000/auth/login) accepts username or email. Keycloak hosts the branded forms and returns the browser to the console via OIDC. Signing out clears the app session and posts a logout request to Keycloak. If discovery fails, the app still signs out locally. Starting sign-in again requests fresh authentication.
+Start the [local workspace](../../docs/development/local-workspace.md) and use [Get started](http://localhost:3000/auth/login?mode=signup) to submit a username, email and name. Open the verification link in the same browser to set a password of at least 12 characters. Existing users with unverified addresses must also confirm their email. [Sign in](http://localhost:3000/auth/login) accepts username or email. Keycloak hosts the branded forms and returns the browser to the console via OIDC. Signing out clears the app session and posts a logout request to Keycloak. If discovery fails, the app still signs out locally. Starting sign-in again requests fresh authentication.
 
-**Existing development volumes** retain their realm settings. After starting the updated Compose services, run this once to apply the local login theme, registration, password policy, logout redirect and reset mail settings while retaining users and client IDs. It replaces any custom local SMTP configuration.
+**Existing development volumes** retain their realm settings. After starting the updated Compose services, run this once to apply the local login theme, registration, password policy, logout redirect and reset mail settings while retaining users and client IDs. It enables email verification and preserves an existing SMTP service.
 
 ```powershell
 docker compose -f infrastructure/compose/compose.yaml --profile identity exec -T identity-provider bash /opt/keycloak/configure-local-accounts.sh
 ```
 
-Use **Forgot password?** and open the message in [local Mailpit](http://127.0.0.1:8025). Messages stay on this machine. The shared inbox contains sensitive reset links. Use test identities on a trusted development machine only. This setup does not verify email ownership or deliver internet email.
+By default verification and **Forgot password?** messages stay in [local Mailpit](http://127.0.0.1:8025). The shared inbox contains sensitive links. Use disposable test identities on a trusted machine only. Follow [account setup](../../docs/development/account-setup.md) to configure real SMTP delivery, Google and GitHub. Buttons appear only for configured providers.
 
 ## Automated checks
 
@@ -31,11 +31,12 @@ py infrastructure/identity/smoke.py
 
 The smoke creates a short-lived local user with a random password, obtains a real Keycloak access token, checks issuer/audience/subject/scopes, and deletes the user in a `finally` block. It does not print credentials or token bytes. An optional `--api-base http://localhost:8080` also expects Spring to return `401` without a token and `404` for an authenticated read of a nonexistent job. Keycloak's imported realm is not re-imported over an existing realm; changing the JSON does not update an existing local volume automatically.
 
-With the full workspace running and Playwright installed, exercise signup, authenticated workspace access, sign out, password reset through Mailpit and mobile sign-in. The smoke removes its temporary users and reset message.
+With the full workspace running and Playwright installed, exercise signup, mandatory email verification, authenticated workspace access, sign out, password reset through Mailpit and mobile sign-in. The smoke requires Mailpit and removes its test users and messages. The broker test checks outbound redirects in an isolated realm without external consent.
 
 ```powershell
 $env:HYPERLOOMS_SMOKE_ACCOUNTS = 'true'
 py infrastructure/identity/smoke.py --api-base http://localhost:8080 --browser-base http://localhost:3000
+py infrastructure/identity/broker_smoke.py
 ```
 
 To run the control plane against this local issuer, set these values in the shell alongside the existing PostgreSQL/S3 settings:

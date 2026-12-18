@@ -293,6 +293,10 @@ jobs:
           HYPERLOOMS_IDENTITY_ADMIN_PASSWORD: local-development-only-change-me
           HYPERLOOMS_SMOKE_EXPECT_JOB: "true"
           HYPERLOOMS_SMOKE_ACCOUNTS: "true"
+      - name: Verify Google and GitHub redirects in a disposable realm
+        run: python infrastructure/identity/broker_smoke.py
+        env:
+          HYPERLOOMS_IDENTITY_ADMIN_PASSWORD: local-development-only-change-me
       - name: Stop browser console and control plane
         if: always()
         run: |
