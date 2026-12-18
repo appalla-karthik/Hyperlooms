@@ -62,6 +62,16 @@ try {
       assert.ok(!location.searchParams.has("client_secret"));
     }
     await page.setViewportSize({ width: 390, height: 844 });
+    const art = page.locator(".sculpture");
+    assert.equal(
+      await art.getAttribute("data-shape"),
+      prompt === "create" ? "bloom" : "knot",
+    );
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await art.getByRole("button", { name: "Pause animation" }).click();
+    await art.getByRole("button", { name: "Play animation" }).click();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await art.locator("button").waitFor({ state: "hidden" });
     assert.deepEqual(errors, []);
     assert.ok(
       await page.evaluate(() => document.body.scrollWidth <= innerWidth),
@@ -71,6 +81,7 @@ try {
         prompt +
         " Google and GitHub authorization redirects (no external consent)",
     );
+    await page.close();
   }
 } finally {
   await browser.close();

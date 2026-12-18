@@ -8,12 +8,75 @@
   background: #080706;
   padding: clamp(24px, 4.8vh, 56px) 5vw;
 }
-.page::before {
-  content: "";
+.landscape {
+  container-type: size;
+  --anchor: 75%;
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url("/gateway.webp") 75% center / cover no-repeat;
+  background: url("/gateway.webp") var(--anchor) center / cover no-repeat;
+}
+/* Match the portal's position in the cover-sized 1672 × 941 landscape. */
+.orbits {
+  --image-width: max(100cqw, 177.68cqh);
+  position: absolute;
+  width: calc(var(--image-width) * 0.5);
+  top: calc(50% - var(--image-width) * 0.0165);
+  left: calc(
+    var(--anchor) + (0.749 - var(--fraction, 0.75)) * var(--image-width)
+  );
+  transform: translate(-50%, -50%);
+  mask-image: linear-gradient(black 55%, transparent 85%);
+}
+.inner,
+.outer {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: orbit 40s linear infinite;
+}
+.inner {
+  animation-duration: 24s;
+  animation-direction: reverse;
+}
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.page:has(.pause:checked) :is(.outer, .inner) {
+  animation-play-state: paused;
+}
+.page .pause {
+  appearance: none;
+  padding: 0;
+  position: absolute;
+  right: 5vw;
+  bottom: 4vh;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 1px solid #ffe4c345;
+  background: linear-gradient(
+      90deg,
+      #ffe5d6 30%,
+      transparent 30% 70%,
+      #ffe5d6 70%
+    )
+    center / 10px 14px no-repeat #140f0db3;
+}
+.page .pause:checked {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23ffe5d6' d='M4 2l10 6-10 6z'/%3E%3C/svg%3E")
+    center / 16px 16px no-repeat #140f0db3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page .pause {
+    display: none;
+  }
+  .inner,
+  .outer {
+    animation: none;
+  }
 }
 .header,
 .back,
@@ -95,7 +158,7 @@
   background: #ffb587;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .page::before {
+  .landscape {
     animation: approach 2s cubic-bezier(0.22, 0.74, 0.23, 1);
   }
   @keyframes approach {
@@ -106,8 +169,9 @@
   }
 }
 @media (max-aspect-ratio: 4/3) and (min-width: 801px) {
-  .page::before {
-    background-position: 84% center;
+  .landscape {
+    --anchor: 84%;
+    --fraction: 0.84;
     mask-image: linear-gradient(90deg, transparent, #000 64%);
   }
 }
@@ -115,9 +179,10 @@
   .page {
     padding: 24px clamp(18px, 6vw, 50px) 36px;
   }
-  .page::before {
+  .landscape {
     height: clamp(310px, 53svh, 620px);
-    background-position: 75% center;
+    --fraction: 0.75;
+    --anchor: 75%;
     mask-image: linear-gradient(#0006, #000 22%, #000 73%, transparent);
   }
   .content {
@@ -136,14 +201,20 @@
     justify-content: center;
     margin-top: 24px;
   }
+  .page .pause {
+    right: 6vw;
+    top: 84px;
+    bottom: auto;
+  }
   .back {
     font-size: 13px;
   }
 }
 @media (max-width: 490px) {
-  .page::before {
+  .landscape {
     height: min(112vw, clamp(310px, 53svh, 620px));
-    background-position: right center;
+    --anchor: 100%;
+    --fraction: 1;
   }
   .actions a {
     width: 100%;

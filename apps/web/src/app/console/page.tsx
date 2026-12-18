@@ -37,6 +37,46 @@ export default async function ConsolePage({
   const signedOut = !auth && (await recentlySignedOut());
   return (
     <main className={`${styles.shell} ${gateway.page}`}>
+      <div className={gateway.landscape} aria-hidden="true">
+        {signedOut && (
+          <svg
+            className={gateway.orbits}
+            viewBox="-250 -250 500 500"
+            fill="none"
+          >
+            <g stroke="#ffd4a2" strokeWidth=".7">
+              <circle r="183" opacity=".42" />
+              <circle r="201" opacity=".42" strokeDasharray="1 6" />
+              <circle r="218" opacity=".22" />
+            </g>
+            <g className={gateway.outer}>
+              <circle
+                r="218"
+                stroke="#ffb67c"
+                strokeDasharray="24 500 90 756"
+              />
+              <circle cx="-218" r="3" fill="#ffd4a2" />
+              <circle cy="-218" r="5" stroke="#ffb67c" />
+            </g>
+            <g className={gateway.inner}>
+              <circle
+                r="183"
+                stroke="#ffe5bb"
+                strokeDasharray="74 390 12 674"
+              />
+              <circle cy="-183" r="3" fill="#fff5da" />
+              <circle cx="183" r="2" fill="#fff5da" />
+            </g>
+          </svg>
+        )}
+      </div>
+      {signedOut && (
+        <input
+          type="checkbox"
+          className={gateway.pause}
+          aria-label="Pause orbit animation"
+        />
+      )}
       <header className={gateway.header}>
         <Brand />
         <Link className={gateway.back} href="/">
