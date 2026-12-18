@@ -1,0 +1,155 @@
+.page {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #080706;
+  padding: clamp(24px, 4.8vh, 56px) 5vw;
+}
+.page::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/gateway.webp") 75% center / cover no-repeat;
+}
+.header,
+.back,
+.actions,
+.actions a {
+  display: flex;
+  align-items: center;
+}
+.header {
+  justify-content: space-between;
+}
+.back {
+  gap: 8px;
+  font-weight: 520;
+  font-size: 14px;
+  color: #f1e7dd;
+}
+.back svg {
+  transform: rotate(-45deg);
+}
+.back:hover {
+  color: #ffac79;
+}
+.content {
+  margin: auto 0 auto 2.5vw;
+  padding: 60px 0;
+  max-width: 48vw;
+}
+.content h1 {
+  font: 430 clamp(56px, 7vw, 132px)/1 var(--serif);
+  letter-spacing: -0.06em;
+  color: #fff9f3;
+  text-wrap: balance;
+}
+.content em {
+  display: block;
+  font-weight: 400;
+  color: #ffc299;
+}
+.content p {
+  color: #d1c9c3;
+  font-size: clamp(16px, 1.26vw, 21px);
+  line-height: 1.6;
+  max-width: 25em;
+  margin-top: 20px;
+  letter-spacing: -0.014em;
+  text-wrap: pretty;
+}
+.content .error {
+  color: #ffac96;
+}
+.actions {
+  flex-wrap: wrap;
+  margin-top: 32px;
+  gap: 12px;
+}
+.actions a {
+  justify-content: center;
+  gap: 14px;
+  padding: 0 23px;
+  min-height: 51px;
+  border-radius: 10px;
+  color: #fff7f1;
+  border: 1px solid #fff3e94d;
+  font-weight: 600;
+  font-size: 15px;
+  background: #110f0d8a;
+}
+.actions a:first-child {
+  border-color: transparent;
+  background: #ff9b61;
+  color: #21130d;
+}
+.actions a:hover {
+  background: #332821;
+  border-color: #ffbd93;
+}
+.actions a:first-child:hover {
+  background: #ffb587;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .page::before {
+    animation: approach 2s cubic-bezier(0.22, 0.74, 0.23, 1);
+  }
+  @keyframes approach {
+    from {
+      transform: scale(1.045);
+      opacity: 0.6;
+    }
+  }
+}
+@media (max-aspect-ratio: 4/3) and (min-width: 801px) {
+  .page::before {
+    background-position: 84% center;
+    mask-image: linear-gradient(90deg, transparent, #000 64%);
+  }
+}
+@media (max-width: 800px), (max-aspect-ratio: 1/1) {
+  .page {
+    padding: 24px clamp(18px, 6vw, 50px) 36px;
+  }
+  .page::before {
+    height: clamp(310px, 53svh, 620px);
+    background-position: 75% center;
+    mask-image: linear-gradient(#0006, #000 22%, #000 73%, transparent);
+  }
+  .content {
+    text-align: center;
+    margin: auto;
+    padding: clamp(221px, 37svh, 458px) 0 0;
+    max-width: 100%;
+  }
+  .content h1 {
+    font-size: clamp(43px, 11.7vw, 74px);
+  }
+  .content p {
+    margin: 15px auto 0;
+  }
+  .actions {
+    justify-content: center;
+    margin-top: 24px;
+  }
+  .back {
+    font-size: 13px;
+  }
+}
+@media (max-width: 490px) {
+  .page::before {
+    height: min(112vw, clamp(310px, 53svh, 620px));
+    background-position: right center;
+  }
+  .actions a {
+    width: 100%;
+  }
+  .page .header a:first-child {
+    font-size: 19px;
+    gap: 6px;
+  }
+}

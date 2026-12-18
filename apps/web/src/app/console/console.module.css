@@ -294,8 +294,7 @@
   padding: 0 var(--pad) 40px;
 }
 .hero,
-.pageTitle,
-.loginContent {
+.pageTitle {
   position: relative;
   isolation: isolate;
 }
@@ -306,7 +305,6 @@
   padding: 34px 0;
 }
 .hero p,
-.loginContent p,
 .muted,
 .guide p,
 .panelHint {
@@ -956,28 +954,6 @@ html:has(.modal[open]) {
 .inviteResult .actions {
   margin-top: 14px;
 }
-.login {
-  padding: 24px var(--pad);
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-}
-.loginContent {
-  display: flex;
-  align-items: center;
-  flex: 1;
-}
-.loginContent > div:last-child {
-  max-width: 485px;
-}
-.loginContent .loom {
-  height: clamp(240px, 30vw, 520px);
-  margin-block: auto;
-}
-.loginContent p {
-  max-width: 420px;
-  font-size: 16px;
-}
 @media (min-width: 1081px) and (max-width: 1200px) {
   .grid {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
@@ -1044,9 +1020,6 @@ html:has(.modal[open]) {
   }
   .hero p {
     max-width: 340px;
-  }
-  .loginContent .loom {
-    opacity: 0.55;
   }
 }
 @media (max-width: 700px) {
@@ -1179,23 +1152,6 @@ html:has(.modal[open]) {
   }
   .dialogBody {
     padding: 18px;
-  }
-  .loginContent {
-    flex-direction: column;
-    align-items: start;
-    justify-content: center;
-  }
-  .loginContent .loom {
-    opacity: 1;
-    position: relative;
-    width: 100%;
-    height: 160px;
-    order: 1;
-    inset: auto;
-    margin: 0;
-  }
-  .loginContent p {
-    font-size: 14px;
   }
 }
 @media (max-width: 370px) {

@@ -4,16 +4,23 @@
   font-weight: 100 1000;
   font-display: swap;
 }
+@font-face {
+  font-family: "Newsreader";
+  src: url("../newsreader.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
 html {
   color-scheme: dark;
   --pf-v5-global--FontFamily--text: "DM Sans", sans-serif;
   --pf-v5-global--FontFamily--heading: "DM Sans", sans-serif;
 }
 #keycloak-bg {
-  --orange: #ff793e;
-  --muted: #b8b8c1;
-  --split: 49%;
-  background: #101012;
+  --orange: #ff996a;
+  --muted: #bcb9b6;
+  --panel: 50%;
+  --scene: url("../eclipse.webp");
+  background: #0f0f10;
   font:
     15px/1.5 "DM Sans",
     sans-serif;
@@ -36,16 +43,15 @@ html {
   min-height: 100svh;
   max-width: none;
   width: auto;
-  margin: 0 0 0 var(--split);
-  padding: 48px 6vw;
+  margin: 0 var(--panel) 0 0;
+  padding: clamp(26px, 4.4vh, 60px) clamp(32px, 5vw, 104px) 48px;
 }
 #kc-header {
-  position: fixed;
-  top: 6vh;
-  left: 4.5vw;
-  z-index: 2;
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
   padding: 0;
-  margin: 0;
+  margin: 0 0 clamp(36px, 7vh, 100px);
 }
 #kc-header-wrapper {
   font-size: 25px;
@@ -70,44 +76,58 @@ html {
   height: 31px;
   background: center/contain no-repeat url("../brand.svg");
 }
-#keycloak-bg .loom {
+#keycloak-bg:is(
+  [data-page-id="login-register"],
+  [data-page-id="login-login-verify-email"],
+  [data-page-id="login-login-update-password"]
+) {
+  --scene: url("../orbit.webp");
+}
+.universe {
   position: fixed;
-  inset: 0 auto 0 0;
-  width: var(--split);
+  inset: 16px 16px 16px auto;
+  width: calc(var(--panel) - 16px);
+  border-radius: 22px;
   overflow: hidden;
-  background:
-    radial-gradient(ellipse at 60% 43%, #361e17, transparent 53%), #151416;
-  border-right: 1px solid #2c292a;
-  text-align: left;
+  pointer-events: none;
+  background: #0a0908;
 }
-.loom svg {
+.universe::before,
+.universe::after {
+  content: "";
   position: absolute;
-  inset: 8% 0 auto;
-  width: 100%;
-  height: 65%;
-  mask-image: linear-gradient(transparent, #000 16%, #000 85%, transparent);
+  inset: 0;
 }
-#keycloak-bg .loom p {
-  position: absolute;
-  bottom: 9vh;
-  left: 4.5vw;
-  color: #fafafa;
-  font-weight: 560;
-  letter-spacing: -0.06em;
-  font-size: clamp(48px, 5.5vw, 96px);
-  line-height: 1.04;
+.universe::before {
+  background: var(--scene) center 46% / cover no-repeat;
 }
-.loom p span {
-  color: #ff9261;
+.universe::after {
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #ffe7ca18;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .universe::before {
+    animation: arrive 2.4s cubic-bezier(0.22, 0.74, 0.23, 1) both;
+  }
+}
+@keyframes arrive {
+  from {
+    transform: scale(1.055);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 #keycloak-bg main {
   background: transparent;
   box-shadow: none;
   color: inherit;
   width: 100%;
-  max-width: 414px;
+  max-width: 420px;
   margin: auto;
-  padding: 0;
+  padding: 0 0 5vh;
   border: 0;
   min-width: 0;
 }
@@ -129,15 +149,34 @@ html {
 }
 #keycloak-bg #kc-page-title {
   font:
-    620 clamp(32px, 3.1vw, 48px)/1.1 "DM Sans",
-    sans-serif;
-  letter-spacing: -0.052em;
-  color: #fafafa;
-  margin-bottom: 30px;
+    430 clamp(43px, 4.6vw, 74px)/1.04 "Newsreader",
+    Georgia,
+    serif;
+  letter-spacing: -0.056em;
+  color: #fff8f1;
+  margin-bottom: 28px;
+  text-wrap: balance;
 }
 #kc-page-title::after {
   content: ".";
   color: var(--orange);
+}
+#keycloak-bg main:has(#kc-register-form) #kc-page-title {
+  font-size: clamp(39px, 3.8vw, 62px);
+  margin-bottom: 0;
+}
+#keycloak-bg .pf-v5-c-login__main-header {
+  display: block;
+}
+#keycloak-bg main:has(#kc-form-login) .pf-v5-c-login__main-header::after {
+  content: "Sign in to your Hyperlooms workspace.";
+  display: block;
+  color: var(--muted);
+  margin: -16px 0 31px;
+  font:
+    400 16px/1.45 "DM Sans",
+    sans-serif;
+  letter-spacing: -0.015em;
 }
 #keycloak-bg .pf-v5-c-form {
   gap: 19px;
@@ -155,10 +194,10 @@ html {
   padding: 0 0 7px !important;
 }
 #keycloak-bg .pf-v5-c-form-control {
-  background: #1a1a1d;
-  border: 1px solid #3d3d44;
-  border-radius: 8px;
-  min-height: 46px;
+  background: #19191b;
+  border: 1px solid #39393b;
+  border-radius: 10px;
+  min-height: 50px;
   color: inherit;
   box-shadow: none;
 }
@@ -196,7 +235,10 @@ html {
   border: 0;
 }
 #keycloak-bg #kc-page-title::after {
-  margin-left: -0.05em;
+  margin-left: -0.13em;
+}
+#keycloak-bg #kc-form-login .pf-v5-c-form__actions {
+  margin-inline: 0;
 }
 #keycloak-bg #kc-form-buttons {
   margin-inline: 0;
@@ -217,7 +259,7 @@ html {
 #keycloak-bg .pf-v5-c-button.pf-m-control {
   position: absolute;
   right: 2px;
-  top: 2px;
+  top: 4px;
   height: 42px;
   width: 42px;
   color: #bbbcc4;
@@ -225,10 +267,13 @@ html {
   border: none;
 }
 #keycloak-bg .pf-v5-c-button.pf-m-primary {
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 12px 20px;
-  min-height: 47px;
-  background: var(--orange);
+  min-height: 50px;
+  background: linear-gradient(105deg, #ffb083, #ff8d56);
+  box-shadow: inset 0 1px #ffdfc688;
+  transition: filter 0.2s;
+
   color: #160f0b;
   font-size: 15px;
   font-weight: 670;
@@ -236,10 +281,10 @@ html {
   margin: 4px 0 0;
 }
 #keycloak-bg .pf-v5-c-button.pf-m-primary:hover {
-  background: #ff925f;
+  filter: brightness(1.1);
 }
 #keycloak-bg main a {
-  color: #ff9564;
+  color: #ffab82;
   text-decoration: none;
   font-weight: 550;
 }
@@ -275,6 +320,9 @@ html {
 }
 #keycloak-bg #kc-registration a {
   margin-left: 4px;
+}
+#keycloak-bg #kc-register-form .instruction {
+  margin: 0 0 5px;
 }
 #keycloak-bg .instruction {
   line-height: 1.6;
@@ -361,26 +409,60 @@ html {
   :is(.pf-m-error .pf-v5-c-helper-text__item-text, .pf-m-error, #input-error) {
   color: #ff9f95;
 }
+@media (min-width: 901px) and (max-height: 800px) {
+  #kc-header {
+    margin-bottom: 32px;
+  }
+  #keycloak-bg main {
+    padding-bottom: 4vh;
+  }
+  #keycloak-bg .pf-v5-c-login__container {
+    padding-block: 28px;
+  }
+}
 @media (max-width: 900px) {
-  #keycloak-bg .loom {
-    display: none;
+  #keycloak-bg {
+    --sky: clamp(175px, 29svh, 290px);
+    position: relative;
+  }
+  #keycloak-bg .universe {
+    inset: 0 0 auto;
+    position: absolute;
+    width: 100%;
+    height: calc(var(--sky) + 48px);
+    border-radius: 0;
+    background: none;
+    mask-image: linear-gradient(black 54%, transparent 100%);
+  }
+  .universe::before {
+    background-position: center 41%;
+  }
+  .universe::after {
+    background: linear-gradient(165deg, #040406f0, transparent 51%);
+    box-shadow: none;
   }
   #keycloak-bg .pf-v5-c-login__container {
     margin: 0;
-    padding: 30px clamp(22px, 7vw, 64px) 48px;
+    padding: 0 clamp(22px, 7vw, 60px) 42px;
     justify-content: flex-start;
   }
   #kc-header {
-    position: static;
-    align-self: flex-start;
-    margin-bottom: 52px;
+    padding-top: 26px;
+    height: var(--sky);
+    margin: 0;
   }
   #kc-header-wrapper {
     font-size: 22px;
   }
   #keycloak-bg main {
-    margin: auto auto;
-    padding-bottom: 28px;
+    margin: 0 auto;
+    padding-bottom: 0;
+  }
+  #keycloak-bg
+    main
+    > :is(.pf-v5-c-login__main-header, .pf-v5-c-login__main-body) {
+    position: relative;
+    z-index: 1;
   }
 }
 @media (max-width: 520px) {

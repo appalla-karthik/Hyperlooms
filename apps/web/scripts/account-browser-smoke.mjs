@@ -83,6 +83,9 @@ try {
   await page.getByRole("link", { name: "Open workspace" }).first().click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("link", { name: "Sign in to console" }).waitFor();
+  await page
+    .getByText("You’ve signed out of your Hyperlooms workspace.")
+    .waitFor();
   if ((await page.request.get(origin + "/api/console")).status() !== 401)
     throw new Error();
   console.log("PASS: registration, workspace, owner API and sign out");

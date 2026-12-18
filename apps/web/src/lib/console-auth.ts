@@ -7,6 +7,11 @@ import * as oidc from "openid-client";
 const sessionCookie = "hl_session";
 const logoutCookie = "hl_logout";
 const logoutPath = "/auth/logout";
+const signedOutCookie = "hl_signed_out";
+
+export async function recentlySignedOut() {
+  return (await cookies()).get(signedOutCookie)?.value === "1";
+}
 export const transactionCookie = "hl_oidc";
 
 type Envelope = { accessToken: string; expiresAt: number };
@@ -125,6 +130,7 @@ export async function setSession(
   if (!age) throw new Error("Identity provider returned an expired token");
   const jar = await cookies();
   const secure = new URL(settings().origin).protocol === "https:";
+  jar.delete({ name: signedOutCookie, path: "/console" });
   jar.set(
     sessionCookie,
     seal({ accessToken, expiresAt: Date.now() + age * 1000 }),
@@ -151,6 +157,14 @@ export async function clearSession() {
   const hint = unseal<{ idToken: string }>(jar.get(logoutCookie)?.value);
   jar.delete(sessionCookie);
   jar.delete({ name: logoutCookie, path: logoutPath });
+  // Brief UI feedback after the provider redirects back to the fixed console URL.
+  jar.set(signedOutCookie, "1", {
+    path: "/console",
+    httpOnly: true,
+    secure: new URL(settings().origin).protocol === "https:",
+    sameSite: "lax",
+    maxAge: 90,
+  });
   return hint?.idToken;
 }
 
