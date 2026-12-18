@@ -16,9 +16,9 @@ private preview on one instance per service.
 | Web setting | Value |
 |---|---|
 | HYPERLOOMS_WEB_ORIGIN | https://hyperlooms.adrsk.com |
-| HYPERLOOMS_WEB_OIDC_ISSUER | https://auth.hyperlooms.adrsk.com/realms/hyperlooms |
+| HYPERLOOMS_WEB_OIDC_ISSUER | Stage 1 service HTTPS URL followed by `/realms/hyperlooms` |
 | HYPERLOOMS_WEB_OIDC_CLIENT_ID | hyperlooms-web |
-| HYPERLOOMS_WEB_API_ORIGIN | https://api.hyperlooms.adrsk.com |
+| HYPERLOOMS_WEB_API_ORIGIN | Stage 2 service HTTPS URL, no trailing slash. Keep the reserved `https://api.hyperlooms.adrsk.com` value until then. |
 | HYPERLOOMS_WEB_SESSION_KEY | A unique, random 32-byte key encoded as Base64 |
 
 3. Review the Render plan and region before syncing. Validate each file with
@@ -31,15 +31,14 @@ private preview on one instance per service.
   service and one free Postgres database with external access blocked. A workspace
   can have only one free database. [Free databases expire after 30 days](https://render.com/docs/free).
   Use a durable database with backups before onboarding real users.
-- Copy the **actual** service hostname shown in Render. In the DNS zone for
-  `adrsk.com`, add a CNAME named `auth.hyperlooms` targeting that hostname
-  without a protocol or path. Leave the web record alone. Verify the custom
-  domain in Render and wait for certificate issuance.
-- Open `https://auth.hyperlooms.adrsk.com/realms/hyperlooms/.well-known/openid-configuration`.
-  Check the exact issuer against the table above. Allow for a cold start after idle.
+- Use the assigned Render HTTPS URL for auth. No new DNS record is required.
+  The container uses Render's `RENDER_EXTERNAL_URL`. For a different host,
+  explicitly set `KC_HOSTNAME` to its verified HTTPS origin.
+- Open `/realms/hyperlooms/.well-known/openid-configuration` on the auth service.
+  Copy the exact issuer into the web host. Allow for a cold start after idle.
   The image expects TLS termination at a trusted proxy that overwrites forwarded
   headers. Never expose its HTTP port directly.
-- Visit `https://auth.hyperlooms.adrsk.com/admin/`. Retrieve both generated
+- Visit `/admin/` on the auth service. Retrieve both generated
   bootstrap credentials in the Render service environment. Set up a named admin
   with MFA, verify access, delete the temporary admin in the master realm and
   remove both bootstrap variables from the service and Blueprint before resyncing.
@@ -73,8 +72,10 @@ Render. Do not reuse the identity credentials.
   `HYPERLOOMS_S3_ENDPOINT` (HTTPS), `HYPERLOOMS_S3_ACCESS_KEY` and
   `HYPERLOOMS_S3_SECRET_KEY`. Scope credentials to this private bucket. Set
   `HYPERLOOMS_S3_PATH_STYLE=true` only if required by the storage provider.
-- Create a second CNAME named `api.hyperlooms` in the same zone pointing to the
-  API service hostname. Verify TLS. Check `/actuator/health` reports UP and
+- Set `HYPERLOOMS_REQUESTER_ISSUER_URI` and `HYPERLOOMS_REQUESTER_JWK_SET_URI`
+  to the exact `issuer` and `jwks_uri` in the stage 1 discovery document.
+- Set the API origin on the web host to the assigned API service HTTPS URL
+  and restart the website. Check `/actuator/health` reports UP and
   unauthenticated `/api/v1/jobs` returns 401. Sign in and check jobs and
   machines load. Test storage separately before accepting uploads. A healthy
   process does not prove a bucket is writable.

@@ -9,8 +9,6 @@ services:
     autoDeployTrigger: 'off'
     dockerfilePath: ./services/control-plane/Dockerfile
     dockerContext: .
-    domains:
-      - api.hyperlooms.adrsk.com
     healthCheckPath: /actuator/health
     envVars:
       - key: PORT
@@ -36,9 +34,9 @@ services:
       - key: HYPERLOOMS_REQUESTER_API_ENABLED
         value: 'true'
       - key: HYPERLOOMS_REQUESTER_ISSUER_URI
-        value: https://auth.hyperlooms.adrsk.com/realms/hyperlooms
+        sync: false
       - key: HYPERLOOMS_REQUESTER_JWK_SET_URI
-        value: https://auth.hyperlooms.adrsk.com/realms/hyperlooms/protocol/openid-connect/certs
+        sync: false
       - key: HYPERLOOMS_REQUESTER_AUDIENCE
         value: hyperlooms-api
       - key: HYPERLOOMS_ARTIFACT_BUCKET

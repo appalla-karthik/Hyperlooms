@@ -8,8 +8,6 @@ services:
     autoDeployTrigger: 'off'
     dockerfilePath: ./infrastructure/identity/hosted/Dockerfile
     dockerContext: ./infrastructure/identity
-    domains:
-      - auth.hyperlooms.adrsk.com
     healthCheckPath: /realms/hyperlooms/.well-known/openid-configuration
     envVars:
       - key: PORT
