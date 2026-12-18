@@ -17,7 +17,8 @@ python infrastructure/identity/hosted/smoke.py
 
 In PowerShell use `Get-Content -Raw infrastructure/identity/hosted/test-sshd.Dockerfile | docker build -t hl-sshd:test -` for the second command.
 The test starts disposable MariaDB, SSH and Keycloak containers. MariaDB listens
-on loopback only with native TLS disabled. The test restarts SSH and exercises
+on loopback only with native TLS disabled. The test stops the JVM after first
+startup, verifies automatic startup with the saved realm, restarts SSH and exercises
 the branded authorization page, account creation via the local admin API, login,
 PKCE exchange, audience and scopes. Only the local auth port is published.
 Use a trusted local Docker daemon. Never use real credentials in this test.
@@ -71,7 +72,10 @@ The supervisor checks a MariaDB greeting through a host-key-pinned loopback
 forward before launching Keycloak. It retries dropped SSH connections with
 bounded backoff and exits after repeated failures. Prior pooled connections
 are checked before reuse. The pool lifetime defaults to 45 seconds for a
-60-second MariaDB idle timeout. A request in flight may still fail during
+60-second host idle timeout. Keycloak requests a 300-second session timeout
+via JDBC because initial import can hold a migration connection for longer
+than a minute. This does not change any global database settings.
+A request in flight may still fail during
 an outage. If Keycloak exits, the supervisor checks the tunnel again and
 restarts Keycloak up to twice with backoff. It never clears schema locks or
 deletes data. Check with the host if SSH sessions keep getting terminated.

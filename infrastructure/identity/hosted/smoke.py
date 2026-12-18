@@ -24,7 +24,13 @@ env = dict(os.environ, KC_DB_PASSWORD=pw, KC_BOOTSTRAP_ADMIN_PASSWORD=secrets.to
 
 
 def docker(*args):
-    return subprocess.check_output(["docker", *args], env=env, text=True).strip()
+    # Docker preserves the supervisor's stderr stream when retrieving logs.
+    return subprocess.check_output(
+        ["docker", *args],
+        env=env,
+        text=True,
+        stderr=subprocess.STDOUT if args[0] == "logs" else None,
+    ).strip()
 
 
 with ExitStack() as stack:
@@ -155,7 +161,9 @@ chmod 600 /home/tunnel/.ssh/authorized_keys""",
         raise RuntimeError("Keycloak startup timed out")
 
     assert resp.json()["issuer"] == issuer
-    assert "wait_timeout=60" not in docker("logs", auth)
+    logs = docker("logs", auth)
+    assert "wait_timeout=60" not in logs and "Database error during release lock" not in logs
+    completed = logs.count("Bootstrap completed")
     # Simulate a failed JVM with a still-running tunnel, as seen after a
     # disconnect during first deployment. Never interrupt a schema migration.
     docker(
@@ -173,7 +181,7 @@ chmod 600 /home/tunnel/.ssh/authorized_keys""",
         exit 1""",
     )
     for _ in range(120):
-        if "restart 1/2" in docker("logs", auth):
+        if docker("logs", auth).count("Bootstrap completed") > completed:
             try:
                 if requests.get(base + path, headers=headers, timeout=4).ok:
                     break

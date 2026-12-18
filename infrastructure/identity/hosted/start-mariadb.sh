@@ -13,7 +13,9 @@ export KC_HOSTNAME="${KC_HOSTNAME:-${RENDER_EXTERNAL_URL:?Missing HTTPS origin}}
     echo 'Invalid MariaDB tunnel configuration' >&2
     exit 1
 }
-export KC_DB_URL="jdbc:mariadb://127.0.0.1:13306/$KC_DB_URL_DATABASE"
+# Bootstrap can hold the migration lock connection idle for over 60s.
+# Extend only this client's session, never the shared server's global timeout.
+export KC_DB_URL="jdbc:mariadb://127.0.0.1:13306/$KC_DB_URL_DATABASE?sessionVariables=wait_timeout=300"
 # The shared host expires idle sessions after 60s. Keep validation on borrow too.
 export KC_DB_POOL_MAX_LIFETIME="${KC_DB_POOL_MAX_LIFETIME:-45s}"
 dir=$(mktemp -d)
