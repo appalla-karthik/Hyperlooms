@@ -61,13 +61,35 @@ try {
       assert.ok(scopes.includes(name === "github" ? "user:email" : "email"));
       assert.ok(!location.searchParams.has("client_secret"));
     }
-    await page.setViewportSize({ width: 390, height: 844 });
-    const art = page.locator(".sculpture");
+    const art = page.locator(".tapestry");
     assert.equal(
-      await art.getAttribute("data-shape"),
-      prompt === "create" ? "bloom" : "knot",
+      await art.getAttribute("data-scene"),
+      prompt === "create" ? "dawn" : "dusk",
     );
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    const canvas = art.locator("canvas");
+    await art.getByRole("button", { name: "Pause animation" }).waitFor();
+    // The central mountains stay still until the pointer passes over them.
+    const initial = await canvas.evaluate((el) =>
+      Array.from(
+        el
+          .getContext("2d")
+          .getImageData(el.width / 2 - 10, el.height / 2 - 10, 20, 20).data,
+      ),
+    );
+    await canvas.hover();
+    await page.waitForFunction(
+      (pixels) => {
+        const el = document.querySelector(".tapestry canvas");
+        return el
+          .getContext("2d")
+          .getImageData(el.width / 2 - 10, el.height / 2 - 10, 20, 20)
+          .data.some((value, i) => value !== pixels[i]);
+      },
+      initial,
+      { timeout: 5000 },
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
     await art.getByRole("button", { name: "Pause animation" }).click();
     await art.getByRole("button", { name: "Play animation" }).click();
     await page.emulateMedia({ reducedMotion: "reduce" });
