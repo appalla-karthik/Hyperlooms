@@ -52,27 +52,31 @@ html {
   text-align: center;
 }
 #kc-header-wrapper {
-  font-size: 22px;
+  font-size: 28px;
   line-height: 1;
   letter-spacing: -1.4px;
   font-weight: 740;
-  text-transform: none;
+  text-transform: lowercase;
   color: white;
   padding: 0;
   white-space: nowrap;
 }
+#keycloak-bg:has(#kc-register-form) #kc-header-wrapper {
+  margin-bottom: 8px;
+}
 #kc-header-wrapper a {
-  display: inline-flex;
-  align-items: center;
-  gap: 11px;
+  display: inline-block;
   color: white;
   text-decoration: none;
 }
-#kc-header-wrapper a:before {
+#kc-header-wrapper a::after {
   content: "";
-  width: 31px;
-  height: 31px;
-  background: center/contain no-repeat url("../brand.svg");
+  display: inline-block;
+  width: 0.17em;
+  height: 0.17em;
+  margin-left: 0.06em;
+  border-radius: 50%;
+  background: #ff712f;
 }
 .tapestry {
   position: fixed;
@@ -406,6 +410,14 @@ html {
     padding-block: 32px;
   }
 }
+@media (width > 830px) {
+  #keycloak-bg:has(#kc-register-form) .pf-v5-c-login__container {
+    margin: 0 var(--panel) 0 0;
+  }
+  #keycloak-bg:has(#kc-register-form) .tapestry {
+    inset: 12px 12px 12px auto;
+  }
+}
 @media (max-width: 830px) {
   #keycloak-bg {
     --sky: clamp(140px, 24svh, 220px);
@@ -431,11 +443,7 @@ html {
     margin-bottom: 22px;
   }
   #kc-header-wrapper {
-    font-size: 20px;
-  }
-  #kc-header-wrapper a:before {
-    width: 25px;
-    height: 25px;
+    font-size: 24px;
   }
   #keycloak-bg main:has(#kc-form-login) .pf-v5-c-login__main-header::after {
     margin-bottom: 24px;

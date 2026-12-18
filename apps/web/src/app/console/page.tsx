@@ -122,13 +122,20 @@ export default async function ConsolePage({
             </div>
           </>
         ) : (
-          <div role="status">
-            <h1>Workspace unavailable</h1>
-            <p>
-              Console configuration is incomplete. Check the identity provider,
-              API and session settings.
-            </p>
-          </div>
+          <>
+            <div role="status">
+              <h1>Workspace preview</h1>
+              <p>
+                This preview isn’t connected to the account service yet. Sign-in
+                and account creation are unavailable.
+              </p>
+            </div>
+            <div className={gateway.actions}>
+              <Link href="/#network">
+                Explore Hyperlooms <Icon name="arrow" />
+              </Link>
+            </div>
+          </>
         )}
       </div>
     </main>

@@ -146,13 +146,21 @@ em {
   gap: 32px;
 }
 .brand {
-  display: inline-flex;
-  align-items: center;
-  font-size: 28px;
-  letter-spacing: -1.5px;
-  font-weight: 650;
+  display: inline-block;
+  font-size: clamp(30px, 3vw, 34px);
+  letter-spacing: -0.05em;
+  font-weight: 740;
   line-height: 1;
   flex-shrink: 0;
+}
+.brand::after {
+  content: "";
+  display: inline-block;
+  width: 0.17em;
+  height: 0.17em;
+  margin-left: 0.06em;
+  border-radius: 50%;
+  background: #ff712f;
 }
 .primary-navigation {
   display: flex;
@@ -947,8 +955,7 @@ h2 em {
   align-items: center;
 }
 .site-footer .brand {
-  font-size: 21px;
-  letter-spacing: -1px;
+  font-size: 25px;
 }
 .site-footer > p {
   font-size: 11px;
@@ -1021,6 +1028,10 @@ h2 em {
   }
 }
 @media (max-width: 900px) {
+  .header-inner,
+  .primary-navigation {
+    gap: 16px;
+  }
   .hero-vista h1 {
     font-size: clamp(70px, 10vw, 100px);
   }
@@ -1035,9 +1046,6 @@ h2 em {
   }
   .header-inner {
     height: 76px;
-  }
-  .brand {
-    font-size: 26px;
   }
   .menu-toggle {
     display: flex;

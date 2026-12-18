@@ -152,12 +152,12 @@ test("requester console explains its gated state without leaking a fake job", as
 }) => {
   await page.goto("/console");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    /Workspace unavailable|Sign in to your workspace/,
+    /Workspace preview|Sign in to your workspace/,
   );
   await expect(page.getByText("No jobs yet.")).toHaveCount(0);
   await expect(
     page.getByText(
-      /Console configuration is incomplete|Manage your machines, run approved AI jobs/,
+      /This preview isn’t connected|Manage your machines, run approved AI jobs/,
     ),
   ).toBeVisible();
 });

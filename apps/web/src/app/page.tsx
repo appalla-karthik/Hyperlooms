@@ -282,7 +282,7 @@ export default async function Home() {
       </main>
       <footer className="site-footer section-shell">
         <a className="brand" href="#main" aria-label="Hyperlooms, back to top">
-          Hyperlooms
+          hyperlooms
         </a>
         <p>Compute is better, together.</p>
         <div>

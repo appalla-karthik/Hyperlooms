@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import * as oidc from "openid-client";
+import { consoleError } from "../console-redirect";
 import {
   LoginTransaction,
   oidcConfig,
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
     !saved.nonce ||
     saved.expiresAt <= Date.now()
   ) {
-    return NextResponse.redirect(new URL("/console?auth=expired", request.url));
+    return consoleError("expired");
   }
   try {
     const config = settings();
@@ -59,6 +60,6 @@ export async function GET(request: Request) {
     await setSession(tokens.access_token, tokens.expires_in, tokens.id_token);
     return NextResponse.redirect(new URL("/console", config.origin));
   } catch {
-    return NextResponse.redirect(new URL("/console?auth=failed", request.url));
+    return consoleError("failed");
   }
 }

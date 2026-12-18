@@ -37,7 +37,7 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
           onClick={() => setOpen(false)}
           aria-label="Hyperlooms home"
         >
-          Hyperlooms
+          hyperlooms
         </a>
         <button
           ref={toggle}

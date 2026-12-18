@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import * as oidc from "openid-client";
+import { consoleError } from "../console-redirect";
 import {
   oidcConfig,
   seal,
@@ -41,8 +42,6 @@ export async function GET(request: Request) {
     );
     return NextResponse.redirect(authorization);
   } catch {
-    return NextResponse.redirect(
-      new URL("/console?auth=unavailable", request.url),
-    );
+    return consoleError("unavailable");
   }
 }

@@ -1,5 +1,5 @@
 // Paint one pixel per stitch, then weave the scene into a cached canvas.
-// Only the highlights, water and the local pointer trail need to change.
+// Only the sky, water highlights and the local pointer trail need to change.
 const panel = document.querySelector(".tapestry");
 const dawn = panel.dataset.scene === "dawn";
 const canvas = panel.querySelector("canvas");
@@ -18,8 +18,11 @@ let time = 0,
   frame = 0,
   visible = false,
   paused = false;
-const trail = new Map();
+const reverse = document.createElement("canvas");
+const span = 3;
+let tiles, cols, rows;
 let pointer = null;
+let moving = false;
 function random() {
   seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
   return seed / 4294967296;
@@ -43,7 +46,8 @@ function paintLandscape() {
   seed = dawn ? 754 : 1397;
   stars = [];
   glints = [];
-  trail.clear();
+  pointer = null;
+  moving = false;
   const scene = document.createElement("canvas");
   scene.width = w;
   scene.height = h;
@@ -256,9 +260,109 @@ function paintLandscape() {
         out.fillRect(left + (flip ? thread - 1 - i : i), top + i, 1, 1);
     }
   out.globalAlpha = 1;
+  // Cache a lighter, reversed weave for the backs of the squares.
+  reverse.width = cloth.width;
+  reverse.height = cloth.height;
+  const back = reverse.getContext("2d", { alpha: false });
+  back.translate(0, cloth.height);
+  back.scale(1, -1);
+  back.drawImage(cloth, 0, 0);
+  back.globalCompositeOperation = "screen";
+  back.drawImage(cloth, 0, 0);
+  back.fillStyle = "#ffffff38";
+  back.fillRect(0, 0, cloth.width, cloth.height);
+  cols = Math.ceil(w / span);
+  rows = Math.ceil(h / span);
+  tiles = Array.from({ length: cols * rows }, (_, i) => {
+    const col = i % cols,
+      row = floor(i / cols);
+    const x = col * span,
+      y = row * span;
+    return {
+      x,
+      y,
+      cx: x + span * (random() + 0.7 * sin(row * 0.8)),
+      cy: y + span * (random() + 0.7 * cos(col * 0.9)),
+      reach: 0.36 + 0.6 * random(),
+      weight: 0.75 + 0.25 * random(),
+      bend: ((col + row) % 2 ? 0.75 : 0.29) + 0.25 * random(),
+      lift: 0,
+      turn: 0,
+      hit: null,
+    };
+  });
 }
 
-function draw() {
+// Each new flock crosses in the opposite direction after the last bird exits.
+let flock = null;
+let nextEast = Math.random() < 0.5;
+let nextFlight = 1 + Math.random() * 1.5;
+function drawBirds() {
+  if (reduced.matches || time < nextFlight) return;
+  if (!flock) {
+    const count = 2 + floor(Math.random() * 4);
+    flock = {
+      start: time,
+      duration: 9 + Math.random() * 4,
+      east: nextEast,
+      altitude: 0.19 + Math.random() * 0.09,
+      slope: (Math.random() - 0.5) * 0.075,
+      birds: Array.from({ length: count }, (_, i) => ({
+        delay: i * (0.042 + Math.random() * 0.024),
+        offset: i % 2 ? (-0.024 * (i + 1)) / 2 : (0.018 * i) / 2,
+        size: i === 0 ? 1 : 0.62 + 0.32 * Math.random(),
+        phase: Math.random() * PI * 2,
+      })),
+    };
+  }
+  const progress = (time - flock.start) / flock.duration;
+  if (flock.birds.every((bird) => progress > 1 + bird.delay)) {
+    nextEast = !flock.east;
+    nextFlight = time + 1.5 + Math.random() * 2.5;
+    flock = null;
+    return;
+  }
+  ctx.save();
+  ctx.fillStyle = dawn ? "#142738" : "#211523";
+  for (const bird of flock.birds) {
+    const t = progress - bird.delay;
+    if (t < 0 || t > 1) continue;
+    const x = (w + 12) * t - 6;
+    const y =
+      h *
+      (flock.altitude +
+        bird.offset +
+        flock.slope * (t - 0.5) +
+        0.014 * sin(t * 6 + bird.phase * 0.35));
+    // Short bursts of wingbeats separated by glides.
+    const beat =
+      sin(time * 14 + bird.phase) * clamp(2 * sin(time * 1.65 + bird.phase));
+    const size = bird.size * min(1.1, w / 145);
+    ctx.save();
+    ctx.translate(flock.east ? x : w - x, y);
+    ctx.scale(size, size);
+    ctx.globalAlpha = 0.86;
+    ctx.fillRect(-0.52, -0.18, 1.04, 0.75);
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 4; k++) {
+        const rise =
+          round(
+            (beat * 1.95 - 0.85) * ((k + 1) / 4) - 0.6 * sin((k * PI) / 4),
+          ) * 0.75;
+        ctx.fillRect(
+          side * (0.62 + k * 0.62) - 0.36,
+          rise - 0.1,
+          0.75,
+          k === 3 ? 0.48 : 0.75,
+        );
+      }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function draw(delta = 0) {
   if (!stars) return;
   ctx.drawImage(cloth, 0, 0);
   ctx.save();
@@ -273,106 +377,155 @@ function draw() {
       ctx.fillRect(x + 0.35, y - 1, 0.3, 3);
     }
   }
+  const rippleTime = time * 1.12;
   for (const [x, y, p, length] of glints) {
-    ctx.globalAlpha = 0.5 + 0.45 * sin(time * 1.5 + p);
+    ctx.globalAlpha = 0.5 + 0.45 * sin(rippleTime * 1.5 + p);
     ctx.fillStyle = p > 3 ? "#fffbd1" : "#fd9140";
     ctx.fillRect(
-      x + round(1.7 * sin(time * 1.25 + p)) - floor(length / 2),
+      x + round(1.7 * sin(rippleTime * 1.25 + p)) - floor(length / 2),
       y,
       length,
       0.75,
     );
   }
-  // Ease each square up to the brush, then let it settle back into the cloth.
-  for (const [id, cell] of trail) {
-    const target = pointer ? weightAt(cell, pointer) : 0;
-    cell.lift += (target - cell.lift) * (target > cell.lift ? 0.46 : 0.16);
-    const strength = cell.lift;
-    if (strength < 0.01) {
-      trail.delete(id);
-      continue;
-    }
-    const { x, y, span } = cell;
-    ctx.globalAlpha = strength * 0.38;
-    ctx.fillStyle = "#120e24";
-    ctx.fillRect(x, y, span, span);
-    ctx.save();
-    ctx.translate(x + span / 2, y + span / 2);
-    ctx.rotate(strength * 0.22);
-    ctx.scale(1 + 0.12 * strength, cos(strength * PI));
-    ctx.globalAlpha = 1;
-    ctx.drawImage(
-      cloth,
-      x * thread,
-      y * thread,
-      span * thread,
-      span * thread,
-      -span / 2,
-      -span / 2,
-      span,
-      span,
-    );
-    ctx.globalAlpha = strength;
-    ctx.fillStyle =
-      cell.variation > 0.7 ? "#fff4cf" : dawn ? "#85eeff" : "#ff8848";
-    ctx.fillRect(-span / 2, -span / 2, span, span);
-    ctx.restore();
-    ctx.globalAlpha = strength * 0.85;
-    ctx.strokeStyle = "#fff5df";
-    ctx.lineWidth = 0.3;
-    ctx.strokeRect(x, y, span, span);
-  }
+  drawBirds();
+  drawFlips(delta);
   ctx.restore();
 }
-function weightAt(cell, point) {
-  const d =
-    Math.hypot(
-      cell.x + cell.span / 2 - point.x,
-      cell.y + cell.span / 2 - point.y,
-    ) / point.radius;
-  return clamp(1 - d * d * 1.25) * (0.18 + 0.82 * cell.variation);
-}
-function brush(event) {
-  if (paused || reduced.matches || !w) return;
-  const rect = canvas.getBoundingClientRect();
-  const px = ((event.clientX - rect.left) * w) / rect.width;
-  const py = ((event.clientY - rect.top) * h) / rect.height;
-  const span = 4;
-  const radius = min(24, min(w, h) * 0.27);
-  pointer = { x: px, y: py, radius };
-  for (
-    let x = floor((px - radius) / span) * span;
-    x <= px + radius;
-    x += span
-  ) {
-    for (
-      let y = floor((py - radius) / span) * span;
-      y <= py + radius;
-      y += span
-    ) {
-      const id = y * w + x;
-      if (x < 0 || y < 0 || x >= w || y >= h || trail.has(id)) continue;
-      const variation = abs(sin(x * 31 + y * 41 + x * y * 0.005));
-      const cell = { x, y, span, variation, lift: 0 };
-      const weight = weightAt(cell, pointer);
-      if (weight > 0.045) trail.set(id, { ...cell, lift: weight * 0.35 });
+
+// Each tile flips its own patch of the landscape. Unlike the fold angle,
+// the opacity follows the pointer's influence, so distant tiles fade away.
+function drawFlips(delta) {
+  if (!moving && !pointer) return;
+  const decay = Math.exp(-delta / 79);
+  const rise = 1 - Math.exp(-min(32, delta) / 42);
+  const settle = 1 - Math.exp(-min(32, delta) / 32);
+  const size = span * thread;
+  moving = false;
+  ctx.fillStyle = "#140e20";
+  for (const cell of tiles) {
+    if (!cell.lift) continue;
+    const target = pointer ? coverage(cell, pointer) : 0;
+    if (cell.hit === null) cell.hit = time;
+    if (time - cell.hit > 0.078) cell.lift = max(target, cell.lift * decay);
+    cell.turn +=
+      (cell.lift - cell.turn) * (cell.lift > cell.turn ? rise : settle);
+    if (cell.turn < 0.012 && cell.lift < 0.018) {
+      cell.lift = cell.turn = 0;
+      continue;
+    }
+    if (abs(cell.turn - target) > 0.002 || cell.lift > target) moving = true;
+    const { x, y, turn } = cell;
+    const angle = PI * turn * cell.bend;
+    const fold = cos(angle);
+    cell.back = fold < 0;
+    cell.height = max(1 / thread, span * abs(fold));
+    ctx.globalAlpha = turn * (0.17 + 0.46 * sin(angle));
+    ctx.fillRect(x, y, span, span);
+  }
+  // Batch by face so rapid swipes don't switch source textures per square.
+  ctx.imageSmoothingEnabled = false;
+  for (const back of [false, true]) {
+    const image = back ? reverse : cloth;
+    for (const cell of tiles) {
+      const { x, y, height, turn } = cell;
+      if (turn < 0.06 || cell.back !== back) continue;
+      ctx.globalAlpha = min(1, turn * 1.6);
+      ctx.drawImage(
+        image,
+        x * thread,
+        back ? cloth.height - y * thread - size : y * thread,
+        size,
+        size,
+        x,
+        y + (span - height) / 2,
+        span,
+        height,
+      );
     }
   }
+  ctx.strokeStyle = "#fff5df";
+  ctx.lineWidth = 1 / thread;
+  for (const cell of tiles) {
+    if (cell.turn < 0.08) continue;
+    ctx.globalAlpha = cell.turn * 0.55;
+    ctx.strokeRect(cell.x, cell.y, span, span);
+  }
+}
+
+function coverage(cell, point) {
+  // Fixed offsets give neighbouring squares different reach. No random
+  // changes per frame, so resting the cursor keeps the weave still.
+  const dx = abs(cell.cx - point.x) / point.radius;
+  const dy = abs(cell.cy - point.y) / point.radius;
+  const d = (max(dx, dy) + min(dx, dy) * 0.32) / cell.reach;
+  const influence = clamp(1 - d);
+  return influence * influence * (3 - 2 * influence) * cell.weight;
+}
+
+function stamp(point) {
+  const { x, y, radius } = point;
+  const left = max(0, floor((x - radius) / span));
+  const top = max(0, floor((y - radius) / span));
+  const right = min(cols, Math.ceil((x + radius) / span));
+  const bottom = min(rows, Math.ceil((y + radius) / span));
+  for (let row = top; row < bottom; row++) {
+    for (let col = left; col < right; col++) {
+      const cell = tiles[row * cols + col];
+      const weight = coverage(cell, point);
+      if (weight < 0.018 || weight <= cell.lift) continue;
+      cell.lift = weight;
+      cell.hit = null;
+      if (!cell.turn) cell.turn = weight * 0.28;
+    }
+  }
+}
+
+function brush(event) {
+  if (paused || reduced.matches || !w || !event.isPrimary) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = ((event.clientX - rect.left) * w) / rect.width;
+  const y = ((event.clientY - rect.top) * h) / rect.height;
+  const radius = min(32, min(w, h) * 0.4);
+  // Fill the gap between sparse input events, including fast diagonal flicks.
+  if (pointer) {
+    const dx = x - pointer.x,
+      dy = y - pointer.y;
+    const count = Math.ceil(Math.hypot(dx, dy) / (radius * 0.18));
+    for (let i = 1; i < count; i++) {
+      stamp({
+        x: pointer.x + (dx * i) / count,
+        y: pointer.y + (dy * i) / count,
+        radius,
+      });
+    }
+  }
+  pointer = { x, y, radius };
+  stamp(pointer);
+  moving = true;
+}
+function endBrush() {
+  if (pointer) moving = true;
+  pointer = null;
 }
 function tick(now) {
   frame = requestAnimationFrame(tick);
   const delta = now - previous;
-  if (delta < (trail.size ? 30 : 85)) return;
+  // Track input on every display refresh. Idle water and stars need only 10fps.
+  if (!moving && delta < (flock ? 30 : 95)) return;
   time += min(delta, 120) / 1000;
   previous = now;
-  draw();
+  draw(delta);
 }
 function sync() {
   cancelAnimationFrame(frame);
   button.hidden = reduced.matches;
-  if (reduced.matches || paused) {
-    pointer = null;
-    trail.clear();
+  if (reduced.matches || paused || !visible || document.hidden) {
+    endBrush();
+    moving = false;
+    if (tiles) {
+      for (const cell of tiles) cell.lift = cell.turn = 0;
+    }
     draw();
   }
   if (!button.hidden && !paused && visible && !document.hidden) {
@@ -385,10 +538,10 @@ if (ctx) {
     const width = panel.clientWidth,
       height = panel.clientHeight;
     if (!width || !height) return;
-    const step = max(3, max(width, height) / 205);
-    w = round(width / step);
-    h = round(height / step);
-    thread = min(8, max(4, round(step * devicePixelRatio)));
+    const stitch = max(3, max(width, height) / 205);
+    w = round(width / stitch);
+    h = round(height / stitch);
+    thread = min(8, max(4, round(stitch * devicePixelRatio)));
     canvas.width = cloth.width = w * thread;
     canvas.height = cloth.height = h * thread;
     paintLandscape();
@@ -400,11 +553,11 @@ if (ctx) {
   }).observe(panel);
   canvas.addEventListener("pointermove", brush);
   canvas.addEventListener("pointerdown", brush);
-  for (const event of ["pointerleave", "pointercancel", "pointerup"]) {
-    canvas.addEventListener(event, () => {
-      pointer = null;
-    });
-  }
+  canvas.addEventListener("pointerleave", endBrush);
+  canvas.addEventListener("pointercancel", endBrush);
+  canvas.addEventListener("pointerup", (event) => {
+    if (event.pointerType !== "mouse") endBrush();
+  });
   button.addEventListener("click", () => {
     paused = !paused;
     button.classList.toggle("paused", paused);
