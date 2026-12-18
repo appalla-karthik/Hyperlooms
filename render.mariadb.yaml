@@ -1,0 +1,34 @@
+# Alternative to render.yaml. No Render database or custom domain.
+services:
+  - type: web
+    name: hyperlooms-auth-mariadb
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeployTrigger: 'off'
+    dockerfilePath: ./infrastructure/identity/hosted/Dockerfile
+    dockerContext: ./infrastructure/identity
+    healthCheckPath: /realms/hyperlooms/.well-known/openid-configuration
+    envVars:
+      - key: PORT
+        value: '8080'
+      - key: KC_DB
+        value: mariadb
+      - key: KC_DB_URL_DATABASE
+        sync: false
+      - key: KC_DB_USERNAME
+        sync: false
+      - key: KC_DB_PASSWORD
+        sync: false
+      - key: HL_SSH_HOST
+        sync: false
+      - key: HL_SSH_USER
+        sync: false
+      - key: HL_SSH_HOST_KEY
+        sync: false
+      - key: HL_SSH_KEY_B64
+        sync: false
+      - key: KC_BOOTSTRAP_ADMIN_USERNAME
+        generateValue: true
+      - key: KC_BOOTSTRAP_ADMIN_PASSWORD
+        generateValue: true

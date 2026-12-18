@@ -4,3 +4,4 @@
 !themes/hyperlooms/**
 !hosted/
 !hosted/hyperlooms-realm.json
+!hosted/start-mariadb.sh
