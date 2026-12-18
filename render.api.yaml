@@ -1,0 +1,53 @@
+# Stage 2. Requires separate PostgreSQL and private S3 storage.
+# See docs/development/hosted-backend.md before syncing.
+services:
+  - type: web
+    name: hyperlooms-api
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeployTrigger: 'off'
+    dockerfilePath: ./services/control-plane/Dockerfile
+    dockerContext: .
+    domains:
+      - api.hyperlooms.adrsk.com
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: PORT
+        value: '8080'
+      - key: HYPERLOOMS_CONTROL_PLANE_PORT
+        value: '8080'
+      - key: HYPERLOOMS_CONTROL_PLANE_BIND_ADDRESS
+        value: 0.0.0.0
+      - key: JAVA_TOOL_OPTIONS
+        value: -Xmx220m -XX:ActiveProcessorCount=2 -XX:TieredStopAtLevel=1
+      - key: SPRINGDOC_API_DOCS_ENABLED
+        value: 'false'
+      - key: SPRINGDOC_SWAGGER_UI_ENABLED
+        value: 'false'
+      - key: HYPERLOOMS_DATABASE_POOL_SIZE
+        value: '4'
+      - key: HYPERLOOMS_DATABASE_URL
+        sync: false
+      - key: HYPERLOOMS_DATABASE_USER
+        sync: false
+      - key: HYPERLOOMS_DATABASE_PASSWORD
+        sync: false
+      - key: HYPERLOOMS_REQUESTER_API_ENABLED
+        value: 'true'
+      - key: HYPERLOOMS_REQUESTER_ISSUER_URI
+        value: https://auth.hyperlooms.adrsk.com/realms/hyperlooms
+      - key: HYPERLOOMS_REQUESTER_JWK_SET_URI
+        value: https://auth.hyperlooms.adrsk.com/realms/hyperlooms/protocol/openid-connect/certs
+      - key: HYPERLOOMS_REQUESTER_AUDIENCE
+        value: hyperlooms-api
+      - key: HYPERLOOMS_ARTIFACT_BUCKET
+        sync: false
+      - key: HYPERLOOMS_S3_REGION
+        sync: false
+      - key: HYPERLOOMS_S3_ENDPOINT
+        sync: false
+      - key: HYPERLOOMS_S3_ACCESS_KEY
+        sync: false
+      - key: HYPERLOOMS_S3_SECRET_KEY
+        sync: false

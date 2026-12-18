@@ -1,0 +1,45 @@
+# Stage 1. Single-instance preview only. See docs/development/hosted-backend.md.
+services:
+  - type: web
+    name: hyperlooms-auth
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeployTrigger: 'off'
+    dockerfilePath: ./infrastructure/identity/hosted/Dockerfile
+    dockerContext: ./infrastructure/identity
+    domains:
+      - auth.hyperlooms.adrsk.com
+    healthCheckPath: /realms/hyperlooms/.well-known/openid-configuration
+    envVars:
+      - key: PORT
+        value: '8080'
+      - key: KC_DB_URL_HOST
+        fromDatabase:
+          name: hyperlooms-identity
+          property: host
+      - key: KC_DB_URL_DATABASE
+        fromDatabase:
+          name: hyperlooms-identity
+          property: database
+      - key: KC_DB_USERNAME
+        fromDatabase:
+          name: hyperlooms-identity
+          property: user
+      - key: KC_DB_PASSWORD
+        fromDatabase:
+          name: hyperlooms-identity
+          property: password
+      - key: KC_BOOTSTRAP_ADMIN_USERNAME
+        generateValue: true
+      - key: KC_BOOTSTRAP_ADMIN_PASSWORD
+        generateValue: true
+
+databases:
+  - name: hyperlooms-identity
+    databaseName: hyperlooms_identity
+    user: hyperlooms_identity
+    plan: free
+    region: singapore
+    postgresMajorVersion: '17'
+    ipAllowList: []

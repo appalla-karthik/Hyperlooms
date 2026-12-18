@@ -1,0 +1,6 @@
+**
+!themes/
+!themes/hyperlooms/
+!themes/hyperlooms/**
+!hosted/
+!hosted/hyperlooms-realm.json
