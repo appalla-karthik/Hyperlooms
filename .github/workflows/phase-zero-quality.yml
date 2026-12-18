@@ -292,6 +292,7 @@ jobs:
         env:
           HYPERLOOMS_IDENTITY_ADMIN_PASSWORD: local-development-only-change-me
           HYPERLOOMS_SMOKE_EXPECT_JOB: "true"
+          HYPERLOOMS_SMOKE_ACCOUNTS: "true"
       - name: Stop browser console and control plane
         if: always()
         run: |

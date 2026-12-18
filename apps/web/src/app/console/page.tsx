@@ -7,7 +7,12 @@ import styles from "./console.module.css";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Workspace - Hyperlooms" };
 
-export default async function ConsolePage() {
+export default async function ConsolePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ auth?: string }>;
+}) {
+  const { auth } = await searchParams;
   let configured = true;
   try {
     settings();
@@ -45,12 +50,26 @@ export default async function ConsolePage() {
                 Sign in to your workspace<span>.</span>
               </h1>
               <p>
-                Sign in through the configured identity provider to manage your
-                machines and AI jobs. Access is by invitation.
+                Manage your machines, run approved AI jobs and view results.
               </p>
+              {auth && (
+                <p role="alert">
+                  {auth === "expired"
+                    ? "Your sign-in link expired. Please start again."
+                    : auth === "unavailable"
+                      ? "The sign-in service is unavailable. Please try again shortly."
+                      : "We couldn’t complete sign-in. Please try again."}
+                </p>
+              )}
               <a className={styles.primary} href="/auth/login">
                 Sign in to console <Icon name="arrow" />
               </a>
+              <p>
+                New here?{" "}
+                <a className={styles.textButton} href="/auth/login?mode=signup">
+                  Create an account
+                </a>
+              </p>
             </div>
           ) : (
             <div role="status">

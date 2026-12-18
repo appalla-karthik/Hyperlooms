@@ -1,45 +1,52 @@
 import { NetworkExperience } from "@/components/network-experience";
 import { SiteHeader } from "@/components/site-header";
 import { LoomMark } from "@/components/loom-artwork";
-import { foundationCapabilities } from "@/lib/foundation-capabilities";
+import { sessionToken } from "@/lib/console-auth";
+import { hardware } from "@/lib/foundation-capabilities";
 
 const repository = "https://github.com/appalla-karthik/Hyperlooms";
 const questions = [
   {
     question: "Can I use or contribute a GPU today?",
     answer:
-      "Not yet. Hyperlooms is in its foundation stage. The application scaffolding, local infrastructure and engineering checks are in place, but provider onboarding and remote workload execution are not available. Follow the repository for implementation progress.",
+      "You can create a workspace and link a PC on a trusted private network. GPU jobs are limited to a controlled Windows test. A public marketplace and verified two-PC GPU results are still ahead.",
   },
   {
-    question: "What are you building for first?",
+    question: "Do I need a GPU to sign up?",
     answer:
-      "Our first target is a supported AI workload running on one compatible provider GPU, with a clear job lifecycle and returned output artifacts. Multi-GPU training, arbitrary workloads and cloud gaming are not part of the first release.",
+      "Any laptop with a browser can manage jobs. Only the provider PC needs compatible hardware to execute a workload.",
   },
   {
-    question: "How will sharing work safely?",
+    question: "What can run on my PC?",
     answer:
-      "The planned design uses authenticated provider connections, approved workload images, restricted execution and expiring job leases. These controls still need to be implemented and validated. Containers alone are not a complete security boundary for untrusted code.",
+      "The Windows preview accepts a built-in linear regression recipe. It runs natively as your Windows user, so only pair with a workspace you trust. You can stop the agent at any time.",
   },
   {
-    question: "Is the network fully decentralized?",
+    question: "Who can see my results?",
     answer:
-      "The vision is community-supplied compute. The initial architecture uses a central control plane to coordinate distributed providers, schedule work and record outcomes. It is not a blockchain network or a fully decentralized scheduler.",
+      "Your signed-in workspace controls access to job results. The selected provider processes the input, so keep sensitive data out of private tests.",
+  },
+  {
+    question: "Is Hyperlooms fully decentralized?",
+    answer:
+      "GPU owners supply the hardware. A central service currently coordinates machine identities, job scheduling and results.",
   },
 ];
 
-export default function Home() {
+export default async function Home() {
+  const signedIn = Boolean(await sessionToken());
   return (
     <>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <SiteHeader />
+      <SiteHeader signedIn={signedIn} />
       <a
         className="development-label floating-development-label"
         href="#progress"
       >
         <span className="status-dot" /> BUILDING IN THE OPEN
-        <span className="label-divider" /> FOUNDATION STAGE
+        <span className="label-divider" /> PRIVATE PREVIEW
       </a>
       <main id="main">
         <section
@@ -134,48 +141,39 @@ export default function Home() {
           aria-labelledby="approach-title"
         >
           <div className="belief-heading">
-            <p className="eyebrow">THE WAY WE’RE BUILDING</p>
+            <p className="eyebrow">HOW IT WORKS</p>
             <h2 id="approach-title">
-              Open ambition.
+              From a paired PC
               <br />
-              <em>Grounded engineering.</em>
+              <em>to a training result.</em>
             </h2>
           </div>
           <div className="belief-grid">
             <article>
-              <span className="belief-number">01 / ACCESS</span>
-              <h3>
-                More possibility.
-                <br />
-                Less hardware.
-              </h3>
+              <span className="belief-number">01 / PAIR</span>
+              <h3>Link a machine.</h3>
               <p>
-                The idea is simple: help builders work with compatible GPU
-                capacity beyond the machine on their desk.
+                Create a short-lived code in your workspace. The provider enters
+                it in the Windows app. Once the secure connection is live, the
+                PC appears in Machines.
               </p>
             </article>
             <article>
-              <span className="belief-number">02 / TRUST</span>
-              <h3>
-                Sharing power
-                <br />
-                takes responsibility.
-              </h3>
+              <span className="belief-number">02 / AUTHORIZE</span>
+              <h3>Allow one job.</h3>
               <p>
-                Provider control, restricted workloads and traceable outcomes
-                are design requirements—not details to add later.
+                The provider checks the GPU and opts in for up to 15 minutes. An
+                operator reviews the hardware before you can send the approved
+                sample.
               </p>
             </article>
             <article>
-              <span className="belief-number">03 / FOCUS</span>
-              <h3>
-                One workload.
-                <br />
-                Done properly.
-              </h3>
+              <span className="belief-number">03 / INSPECT</span>
+              <h3>See the result.</h3>
               <p>
-                We’re starting with a single-GPU AI workflow. A small,
-                verifiable first step towards a much bigger network.
+                Follow the job in your browser. When training finishes, review
+                the weights, bias and prediction error, or download the full
+                JSON result.
               </p>
             </article>
           </div>
@@ -187,52 +185,49 @@ export default function Home() {
         >
           <div className="section-shell progress-inner">
             <div className="progress-copy">
-              <p className="eyebrow">FROM IDEA TO INFRASTRUCTURE</p>
+              <p className="eyebrow">HARDWARE SUPPORT</p>
               <h2 id="progress-title">
-                Not a promise of scale.
+                What can I run
                 <br />
-                <em>A foundation for it.</em>
+                <em>on my machine?</em>
               </h2>
               <p>
-                Good infrastructure earns trust one working piece at a time.
-                Here’s an honest look at where we stand.
+                You can use the workspace without a GPU. To contribute compute,
+                start with the provider’s local compatibility check.
               </p>
               <a
                 className="text-link"
-                href={repository}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={
+                  repository +
+                  "/blob/main/docs/development/windows-directml-remote-test.md"
+                }
               >
-                See the source on GitHub <span aria-hidden="true">↗</span>
-                <span className="sr-only"> (opens in a new tab)</span>
+                Windows setup guide <span aria-hidden="true">↗</span>
               </a>
               <div className="progress-note">
                 <span className="status-dot" />
-                <span>No live network or remote execution yet.</span>
+                Private testing only. Public GPU access is still closed.
               </div>
             </div>
             <div className="build-ledger">
               <div className="ledger-heading">
-                <span className="micro-label">CURRENT MILESTONE</span>
-                <span className="stage-tag">Phase 0</span>
+                <span className="micro-label">PROVIDER HARDWARE</span>
+                <span className="stage-tag">Private preview</span>
               </div>
-              <h3>Engineering foundation</h3>
               <ul>
-                {foundationCapabilities.map((capability) => (
-                  <li key={capability}>
-                    <span className="check-mark" aria-hidden="true">
-                      ✓
-                    </span>
-                    {capability}
+                {hardware.map(({ name, status }) => (
+                  <li key={name}>
+                    <strong>{name}</strong>
+                    <span>{status}</span>
                   </li>
                 ))}
               </ul>
               <div className="next-milestone">
-                <span className="micro-label">NEXT · NOT IMPLEMENTED</span>
+                <span className="micro-label">PROVIDER CONTROL</span>
                 <p>
-                  Connect a provider. Run a workload.
-                  <br />
-                  Return a verifiable result.
+                  Linking a PC leaves GPU sharing off. The Windows test runs
+                  without a sandbox. Use a trusted private network and
+                  non-sensitive sample data.
                 </p>
               </div>
             </div>
@@ -267,23 +262,21 @@ export default function Home() {
           aria-labelledby="closing-title"
         >
           <LoomMark className="closing-mark" />
-          <p className="eyebrow">THE FUTURE IS A SHARED EFFORT.</p>
+          <p className="eyebrow">YOUR WORKSPACE</p>
           <h2 id="closing-title">
-            Let’s make room
+            Start with
             <br />
-            for <em>what’s next.</em>
+            <em>one machine.</em>
           </h2>
           <a
             className="button button-primary"
-            href={repository}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={signedIn ? "/console" : "/auth/login?mode=signup"}
           >
-            Build with us on GitHub
-            <span className="sr-only"> (opens in a new tab)</span>
+            {signedIn ? "Open workspace" : "Create your account"}{" "}
+            <span aria-hidden="true">↗</span>
           </a>
           <p className="closing-note">
-            Follow the progress. Explore the code. Be part of the conversation.
+            Explore the console and connect a trusted PC when you’re ready.
           </p>
         </section>
       </main>
@@ -293,6 +286,10 @@ export default function Home() {
         </a>
         <p>Compute is better, together.</p>
         <div>
+          <a href="/console">Console</a>
+          <a href={repository + "/blob/main/agents/provider/README.md"}>
+            Provider guide
+          </a>
           <a
             href={`${repository}/blob/main/SECURITY.md`}
             target="_blank"

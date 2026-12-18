@@ -5,6 +5,8 @@ import { cookies } from "next/headers";
 import * as oidc from "openid-client";
 
 const sessionCookie = "hl_session";
+const logoutCookie = "hl_logout";
+const logoutPath = "/auth/logout";
 export const transactionCookie = "hl_oidc";
 
 type Envelope = { accessToken: string; expiresAt: number };
@@ -114,24 +116,42 @@ export async function sessionToken(): Promise<string | null> {
   return stored.accessToken;
 }
 
-export async function setSession(accessToken: string, expiresIn: number) {
+export async function setSession(
+  accessToken: string,
+  expiresIn: number,
+  idToken: string,
+) {
   const age = Math.min(Math.max(Math.floor(expiresIn) - 15, 0), 3600);
   if (!age) throw new Error("Identity provider returned an expired token");
-  (await cookies()).set(
+  const jar = await cookies();
+  const secure = new URL(settings().origin).protocol === "https:";
+  jar.set(
     sessionCookie,
     seal({ accessToken, expiresAt: Date.now() + age * 1000 }),
     {
       httpOnly: true,
-      secure: new URL(settings().origin).protocol === "https:",
+      secure,
       sameSite: "lax",
       path: "/",
       maxAge: age,
     },
   );
+  // Keep the ID token separate from the API cookie and only send it on sign-out.
+  jar.set(logoutCookie, seal({ idToken }), {
+    httpOnly: true,
+    secure,
+    sameSite: "lax",
+    path: logoutPath,
+    maxAge: age,
+  });
 }
 
 export async function clearSession() {
-  (await cookies()).delete(sessionCookie);
+  const jar = await cookies();
+  const hint = unseal<{ idToken: string }>(jar.get(logoutCookie)?.value);
+  jar.delete(sessionCookie);
+  jar.delete({ name: logoutCookie, path: logoutPath });
+  return hint?.idToken;
 }
 
 export function requireSameOrigin(request: Request): boolean {

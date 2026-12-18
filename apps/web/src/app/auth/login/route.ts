@@ -10,8 +10,10 @@ import {
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const registering =
+      new URL(request.url).searchParams.get("mode") === "signup";
     const config = settings();
     const verifier = oidc.randomPKCECodeVerifier();
     const state = oidc.randomState();
@@ -20,6 +22,7 @@ export async function GET() {
     const authorization = oidc.buildAuthorizationUrl(await oidcConfig(), {
       redirect_uri: `${config.origin}/auth/callback`,
       scope: "openid jobs:read jobs:write",
+      prompt: registering ? "create" : "login",
       code_challenge: challenge,
       code_challenge_method: "S256",
       state,
@@ -27,20 +30,19 @@ export async function GET() {
     });
     (await cookies()).set(
       transactionCookie,
-      seal({ verifier, state, nonce, expiresAt: Date.now() + 300000 }),
+      seal({ verifier, state, nonce, expiresAt: Date.now() + 900000 }),
       {
         httpOnly: true,
         secure: new URL(config.origin).protocol === "https:",
         sameSite: "lax",
         path: "/auth",
-        maxAge: 300,
+        maxAge: 900,
       },
     );
     return NextResponse.redirect(authorization);
   } catch {
-    return NextResponse.json(
-      { error: "Identity service is unavailable or not configured" },
-      { status: 503 },
+    return NextResponse.redirect(
+      new URL("/console?auth=unavailable", request.url),
     );
   }
 }

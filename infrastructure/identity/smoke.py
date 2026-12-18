@@ -124,6 +124,7 @@ def main() -> None:
             print("PASS: Spring rejects missing token and accepts Keycloak JWT")
         if browser_base:
             browser_env = os.environ.copy()
+            browser_env.pop("HYPERLOOMS_IDENTITY_ADMIN_PASSWORD", None)
             browser_env["HYPERLOOMS_SMOKE_BROWSER_BASE"] = browser_base
             browser_env["HYPERLOOMS_SMOKE_USERNAME"] = username
             browser_env["HYPERLOOMS_SMOKE_PASSWORD"] = user_password
@@ -132,15 +133,27 @@ def main() -> None:
                 cwd=os.path.join(os.path.dirname(__file__), "..", "..", "apps", "web"),
                 env=browser_env, check=True, timeout=120,
             )
+            if os.environ.get("HYPERLOOMS_SMOKE_ACCOUNTS") == "true":
+                browser_env.pop("HYPERLOOMS_SMOKE_PASSWORD", None)
+                browser_env["HYPERLOOMS_SMOKE_USERNAME"] = username + "-signup"
+                subprocess.run(
+                    ["node", "scripts/account-browser-smoke.mjs"],
+                    cwd=os.path.join(os.path.dirname(__file__), "..", "..", "apps", "web"),
+                    env=browser_env, check=True, timeout=150,
+                )
     finally:
         try:
             # Browser startup can outlive the short admin token on a slow host.
             # Refresh before cleanup, even if the browser subprocess timed out.
             cleanup_token = admin_token(base, password)
-            matches = call("GET", users_url + "?" + urlencode({"username": username,
-                                                                "exact": "true"}), token=cleanup_token)
-            for match in matches:
-                call("DELETE", users_url + "/" + match["id"], token=cleanup_token)
+            names = [username]
+            if browser_base and os.environ.get("HYPERLOOMS_SMOKE_ACCOUNTS") == "true":
+                names.append(username + "-signup")
+            for name in names:
+                matches = call("GET", users_url + "?" + urlencode({"username": name,
+                                                                    "exact": "true"}), token=cleanup_token)
+                for match in matches:
+                    call("DELETE", users_url + "/" + match["id"], token=cleanup_token)
         except Exception:
             print(f"Temporary smoke account may need cleanup: {username}", file=sys.stderr)
             raise

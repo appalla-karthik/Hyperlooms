@@ -12,10 +12,10 @@ test("renders the foundation honestly, without page errors or overflow", async (
     "Big ideas.Shared power.",
   );
   await expect(
-    page.getByText("No live network or remote execution yet."),
+    page.getByText("Private testing only. Public GPU access is still closed."),
   ).toBeVisible();
   await expect(
-    page.getByText("PLANNED EXPERIENCE", { exact: true }),
+    page.getByText("PRIVATE PREVIEW", { exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -29,6 +29,14 @@ test("renders the foundation honestly, without page errors or overflow", async (
         document.fonts.check('16px "Newsreader Variable"'),
     ),
   ).toBe(true);
+  await expect(page.locator(".header-login")).toHaveAttribute(
+    "href",
+    "/auth/login",
+  );
+  await expect(page.locator(".header-cta")).toHaveAttribute(
+    "href",
+    "/auth/login?mode=signup",
+  );
   const links = await page
     .locator('a[href^="#"]')
     .evaluateAll((elements) =>
@@ -90,10 +98,9 @@ test("FAQ answers expand and collapse", async ({ page }) => {
   const question = page
     .locator("summary")
     .filter({ hasText: "Can I use or contribute a GPU today?" });
-  const answer = page.getByText(
-    "Not yet. Hyperlooms is in its foundation stage.",
-    { exact: false },
-  );
+  const answer = page.getByText("You can create a workspace and link a PC", {
+    exact: false,
+  });
   await expect(answer).not.toBeVisible();
   await question.click();
   await expect(answer).toBeVisible();
@@ -116,7 +123,7 @@ test("mobile navigation closes on Escape and on section selection", async ({
   await toggle.click();
   await page
     .getByRole("navigation")
-    .getByRole("link", { name: "The network" })
+    .getByRole("link", { name: "Product" })
     .click();
   await expect(page).toHaveURL(/#network$/);
   await expect(page.getByRole("navigation")).not.toBeVisible();

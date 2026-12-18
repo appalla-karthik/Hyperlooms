@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
-export function SiteHeader() {
+export function SiteHeader({ signedIn }: { signedIn: boolean }) {
   const [open, setOpen] = useState(false);
   const [onLight, setOnLight] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -56,26 +56,36 @@ export function SiteHeader() {
           aria-label="Main navigation"
         >
           <a href="#network" onClick={() => setOpen(false)}>
-            The network
+            Product
           </a>
           <a href="#approach" onClick={() => setOpen(false)}>
-            Our approach
+            How it works
           </a>
           <a href="#progress" onClick={() => setOpen(false)}>
-            Build progress
-          </a>
-          <a href="/console" onClick={() => setOpen(false)}>
-            Console
+            Hardware
           </a>
           <a
-            className="header-cta"
-            href="https://github.com/appalla-karthik/Hyperlooms"
-            target="_blank"
-            rel="noopener noreferrer"
+            href="https://github.com/appalla-karthik/Hyperlooms/tree/main/docs"
             onClick={() => setOpen(false)}
           >
-            Explore GitHub <span aria-hidden="true">↗</span>
-            <span className="sr-only"> (opens in a new tab)</span>
+            Docs
+          </a>
+          {!signedIn && (
+            <a
+              className="header-login"
+              href="/auth/login"
+              onClick={() => setOpen(false)}
+            >
+              Sign in
+            </a>
+          )}
+          <a
+            className="header-cta"
+            href={signedIn ? "/console" : "/auth/login?mode=signup"}
+            onClick={() => setOpen(false)}
+          >
+            {signedIn ? "Open workspace" : "Get started"}{" "}
+            <span aria-hidden="true">↗</span>
           </a>
         </nav>
       </div>

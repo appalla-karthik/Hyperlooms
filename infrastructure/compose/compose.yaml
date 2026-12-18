@@ -23,9 +23,18 @@ services:
     networks:
       - hyperlooms-local
 
+  mailpit:
+    profiles: [identity]
+    image: axllent/mailpit:v1.22.3@sha256:f7f7c31de4de59540ad6515a0ca057a77525bca2069b6e747d873ca66c10fe08
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - hyperlooms-local
+
   identity-provider:
     # Local OIDC development only. Production needs HTTPS, durable DB and hardening.
     profiles: [identity]
+    depends_on: [mailpit]
     image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
     restart: "no"
     command: start-dev --import-realm --hostname=http://localhost:8180
@@ -36,6 +45,8 @@ services:
       - "127.0.0.1:8180:8080"
     volumes:
       - ../identity/hyperlooms-dev-realm.json:/opt/keycloak/data/import/hyperlooms-dev-realm.json:ro
+      - ../identity/themes/hyperlooms:/opt/keycloak/themes/hyperlooms:ro
+      - ../../scripts/configure-local-accounts.sh:/opt/keycloak/configure-local-accounts.sh:ro
       - hyperlooms-keycloak-dev:/opt/keycloak/data
     mem_limit: 1g
     networks:

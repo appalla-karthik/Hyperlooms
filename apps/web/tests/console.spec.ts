@@ -157,7 +157,7 @@ test("requester console explains its gated state without leaking a fake job", as
   await expect(page.getByText("No jobs yet.")).toHaveCount(0);
   await expect(
     page.getByText(
-      /Console configuration is incomplete|Sign in through the configured identity provider/,
+      /Console configuration is incomplete|Manage your machines, run approved AI jobs/,
     ),
   ).toBeVisible();
 });

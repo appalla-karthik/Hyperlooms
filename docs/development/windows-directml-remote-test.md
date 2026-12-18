@@ -28,7 +28,7 @@ cd services/control-plane
 .\gradlew.bat bootJar
 ```
 
-Confirm PostgreSQL, S3-compatible storage, and the [local identity service](../../infrastructure/identity/README.md) are healthy. Create a temporary requester user in local Keycloak; self-registration is intentionally off. Do not share the identity admin password or any signing key with the provider laptop.
+Confirm PostgreSQL, S3-compatible storage, and the [local identity service](../../infrastructure/identity/README.md) are healthy. On the operator PC, use [Get started](http://localhost:3000/auth/login?mode=signup) for a temporary requester account or sign in to your existing account. Do not share the identity admin password or any signing key with the provider laptop.
 
 Before involving the RX laptop, the operator can run `scripts/test-operator-lan-presence.ps1` with the current control-plane JAR, Windows agent, operator test-PKI helper, OpenSSL, and an RFC1918 IPv4 address assigned to this PC. It exercises the real Spring process and a local Windows agent through that private IP, while keeping GPU reporting, scheduling and execution off. It creates only a temporary lab node, revokes it, and removes the test keys; it does **not** replace the two-PC or DirectML test. Use binaries built from the same reviewed commit—an older PKI helper without `bootstrap` will fail before any invitation is issued.
 

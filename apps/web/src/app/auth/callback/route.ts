@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const saved = unseal<LoginTransaction>(
     (await cookies()).get(transactionCookie)?.value,
   );
-  (await cookies()).delete(transactionCookie);
+  (await cookies()).delete({ name: transactionCookie, path: "/auth" });
   if (
     !saved ||
     !saved.verifier ||
@@ -24,10 +24,7 @@ export async function GET(request: Request) {
     !saved.nonce ||
     saved.expiresAt <= Date.now()
   ) {
-    return NextResponse.json(
-      { error: "Login transaction expired" },
-      { status: 400 },
-    );
+    return NextResponse.redirect(new URL("/console?auth=expired", request.url));
   }
   try {
     const config = settings();
@@ -51,15 +48,17 @@ export async function GET(request: Request) {
         idTokenExpected: true,
       },
     );
-    if (!tokens.claims()?.sub || !tokens.access_token || !tokens.expires_in) {
+    if (
+      !tokens.claims()?.sub ||
+      !tokens.id_token ||
+      !tokens.access_token ||
+      !tokens.expires_in
+    ) {
       throw new Error("Identity token is incomplete");
     }
-    await setSession(tokens.access_token, tokens.expires_in);
+    await setSession(tokens.access_token, tokens.expires_in, tokens.id_token);
     return NextResponse.redirect(new URL("/console", config.origin));
   } catch {
-    return NextResponse.json(
-      { error: "Login could not be completed" },
-      { status: 401 },
-    );
+    return NextResponse.redirect(new URL("/console?auth=failed", request.url));
   }
 }

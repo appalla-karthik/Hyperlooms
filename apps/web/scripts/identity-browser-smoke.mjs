@@ -18,7 +18,11 @@ if (
   throw new Error("Browser smoke requires a loopback HTTP origin");
 }
 
-const browser = await chromium.launch({ headless: true, timeout: 20000 });
+const browser = await chromium.launch({
+  headless: true,
+  timeout: 20000,
+  channel: process.env.PLAYWRIGHT_CHANNEL,
+});
 try {
   const context = await browser.newContext();
   const page = await context.newPage();

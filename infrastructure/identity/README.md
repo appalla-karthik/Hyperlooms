@@ -1,12 +1,26 @@
 # Local OIDC identity provider
 
-The optional `identity-provider` Compose profile runs a real Keycloak 26.8.2 issuer on **127.0.0.1:8180 only**. It imports a local-development realm with a public OIDC client, PKCE S256, an explicit `hyperlooms-api` access-token audience, and `jobs:read` / `jobs:write` scopes. Self-registration is off; there are no committed user accounts or client secrets. The direct password grant exists only to automate a loopback smoke test. Do not expose this `start-dev` instance or its example admin password to a network.
+The optional `identity-provider` Compose profile runs a real Keycloak 26.8.2 issuer on **127.0.0.1:8180 only**. It imports a local-development realm with a public OIDC client, PKCE S256, an explicit `hyperlooms-api` access-token audience, and `jobs:read` / `jobs:write` scopes. Local self-registration is enabled. There are no committed user accounts or client secrets. The direct password grant exists only to automate a loopback smoke test. Do not expose this `start-dev` instance or its example admin password to a network.
 
 Start the identity service:
 
 ```powershell
 docker compose -f infrastructure/compose/compose.yaml --profile identity up -d identity-provider
 ```
+
+## Accounts and recovery
+
+Start the [local workspace](../../docs/development/local-workspace.md) and use [Get started](http://localhost:3000/auth/login?mode=signup) to create an account with a username, email, name and a password of at least 12 characters. [Sign in](http://localhost:3000/auth/login) accepts username or email. Keycloak hosts the branded forms and returns the browser to the console via OIDC. Signing out clears the app session and posts a logout request to Keycloak. If discovery fails, the app still signs out locally. Starting sign-in again requests fresh authentication.
+
+**Existing development volumes** retain their realm settings. After starting the updated Compose services, run this once to apply the local login theme, registration, password policy, logout redirect and reset mail settings while retaining users and client IDs. It replaces any custom local SMTP configuration.
+
+```powershell
+docker compose -f infrastructure/compose/compose.yaml --profile identity exec -T identity-provider bash /opt/keycloak/configure-local-accounts.sh
+```
+
+Use **Forgot password?** and open the message in [local Mailpit](http://127.0.0.1:8025). Messages stay on this machine. The shared inbox contains sensitive reset links. Use test identities on a trusted development machine only. This setup does not verify email ownership or deliver internet email.
+
+## Automated checks
 
 For a local smoke, set the admin password in your shell (matching your private `.env`, never in a committed file), then run:
 
@@ -16,6 +30,13 @@ py infrastructure/identity/smoke.py
 ```
 
 The smoke creates a short-lived local user with a random password, obtains a real Keycloak access token, checks issuer/audience/subject/scopes, and deletes the user in a `finally` block. It does not print credentials or token bytes. An optional `--api-base http://localhost:8080` also expects Spring to return `401` without a token and `404` for an authenticated read of a nonexistent job. Keycloak's imported realm is not re-imported over an existing realm; changing the JSON does not update an existing local volume automatically.
+
+With the full workspace running and Playwright installed, exercise signup, authenticated workspace access, sign out, password reset through Mailpit and mobile sign-in. The smoke removes its temporary users and reset message.
+
+```powershell
+$env:HYPERLOOMS_SMOKE_ACCOUNTS = 'true'
+py infrastructure/identity/smoke.py --api-base http://localhost:8080 --browser-base http://localhost:3000
+```
 
 To run the control plane against this local issuer, set these values in the shell alongside the existing PostgreSQL/S3 settings:
 
@@ -27,6 +48,6 @@ HYPERLOOMS_REQUESTER_AUDIENCE=hyperlooms-api
 HYPERLOOMS_REQUESTER_ALLOW_INSECURE_LOCAL_ISSUER=true
 ```
 
-The insecure-issuer flag only accepts literal `localhost` or `127.0.0.1` HTTP endpoints. It is false by default and must never be used outside local development. For production, configure an operator-managed OIDC deployment with HTTPS, a durable database, secure admin bootstrap, backups, MFA/SSO policy, client registration, and controlled user lifecycle. The control plane already accepts an external HTTPS issuer/JWKS and continues to enforce JWT signature, issuer, audience, expiry, and scopes; this Compose profile is not a production IdP deployment or a dashboard login UI.
+The insecure-issuer flag only accepts literal `localhost` or `127.0.0.1` HTTP endpoints. It is false by default and must never be used outside local development. For production, configure an operator-managed OIDC deployment with HTTPS, a durable database, secure admin bootstrap, backups, MFA/SSO policy, client registration, and controlled user lifecycle. The control plane already accepts an external HTTPS issuer/JWKS and continues to enforce JWT signature, issuer, audience, expiry, and scopes. Keep this Compose profile local.
 
 Keycloak's [container/import guidance](https://www.keycloak.org/server/containers) and [audience mapper reference](https://www.keycloak.org/admin-api/protocol-mappers) inform this local profile. Keycloak explicitly says `start-dev` is unsuitable for production.

@@ -1,9 +1,20 @@
 {
   "realm": "hyperlooms-dev",
   "enabled": true,
-  "displayName": "Hyperlooms Local Development",
+  "displayName": "Hyperlooms",
+  "loginTheme": "hyperlooms",
   "sslRequired": "none",
-  "registrationAllowed": false,
+  "registrationAllowed": true,
+  "resetPasswordAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "passwordPolicy": "length(12)",
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "accounts@hyperlooms.test",
+    "fromDisplayName": "Hyperlooms"
+  },
   "clientScopes": [
     {
       "name": "jobs:read",
@@ -40,7 +51,8 @@
         "http://127.0.0.1:3000"
       ],
       "attributes": {
-        "pkce.code.challenge.method": "S256"
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/console"
       },
       "defaultClientScopes": ["jobs:read", "jobs:write"],
       "protocolMappers": [

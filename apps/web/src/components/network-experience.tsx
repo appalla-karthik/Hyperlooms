@@ -8,19 +8,19 @@ const experiences = [
     title: "Bring the idea.",
     emphasis: "Find the compute.",
     description:
-      "A planned path from your AI workload to a compatible community GPU. Without making a new workstation your first investment.",
+      "Pair a trusted PC on your network, send a training job and inspect the result from your browser.",
     items: [
-      "Submit a supported AI workload",
-      "Match with a compatible provider",
-      "Get your output artifacts back",
+      "Choose a reviewed machine",
+      "Send the approved training sample",
+      "View model weights and download the result",
     ],
     diagramLabel: "THE BUILDER’S JOURNEY",
     start: "Your workload",
-    startDetail: "Approved AI image",
+    startDetail: "Approved recipe",
     middle: "The network",
     middleDetail: "Compatibility & scheduling",
     end: "Provider GPU",
-    endDetail: "Restricted execution",
+    endDetail: "Time-limited job",
     result: "Output artifacts",
     resultDetail: "Returned to the builder",
     caption: "You bring the work. The network coordinates the rest.",
@@ -46,7 +46,7 @@ const experiences = [
     end: "The network",
     endDetail: "Workload assignment",
     result: "Job outcome",
-    resultDetail: "Execution & accounting evidence",
+    resultDetail: "Job status and result",
     caption: "Independent hardware. A coordinated contribution.",
   },
 ] as const;
@@ -92,7 +92,7 @@ export function NetworkExperience() {
             </button>
           ))}
         </div>
-        <span className="preview-label">PLANNED EXPERIENCE</span>
+        <span className="preview-label">PRIVATE PREVIEW</span>
       </div>
       {experiences.map((item, index) => (
         <div
@@ -125,7 +125,7 @@ export function NetworkExperience() {
                   ))}
                 </ul>
                 <a className="text-link" href="#progress">
-                  See what’s being built <span aria-hidden="true">↗</span>
+                  Check hardware support <span aria-hidden="true">↗</span>
                 </a>
               </div>
               <div className="journey">
