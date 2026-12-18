@@ -226,9 +226,21 @@ chmod 600 /home/tunnel/.ssh/authorized_keys""",
         time.sleep(1)
     else:
         raise RuntimeError("no recovery")
-    print("SSH restored")
-    time.sleep(2)
-    form = login()
+    # SSH can accept sockets while the pool is replacing dead connections.
+    # Retry only the idempotent page fetch, never a credential or token POST.
+    print("SSH restored, checking login readiness")
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            form = login()
+            if form.status_code < 500:
+                break
+        except (requests.ConnectionError, requests.Timeout):
+            if time.monotonic() >= deadline:
+                raise
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Login unavailable after SSH recovery")
+        time.sleep(2)
 
     assert (
         form.status_code == 200
