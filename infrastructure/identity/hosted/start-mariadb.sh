@@ -14,6 +14,8 @@ export KC_HOSTNAME="${KC_HOSTNAME:-${RENDER_EXTERNAL_URL:?Missing HTTPS origin}}
     exit 1
 }
 export KC_DB_URL="jdbc:mariadb://127.0.0.1:13306/$KC_DB_URL_DATABASE"
+# The shared host expires idle sessions after 60s. Keep validation on borrow too.
+export KC_DB_POOL_MAX_LIFETIME="${KC_DB_POOL_MAX_LIFETIME:-45s}"
 dir=$(mktemp -d)
 tunnel=
 server=
@@ -39,7 +41,7 @@ start_tunnel() {
         -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" \
         -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no \
         -o ExitOnForwardFailure=yes -o ConnectTimeout=10 \
-        -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+        -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
         -L 127.0.0.1:13306:127.0.0.1:3306 -l "$HL_SSH_USER" "$HL_SSH_HOST" &
     tunnel=$!
 }
@@ -49,6 +51,7 @@ ready() {
         [[ $(od -An -tu1 -j4 -N1 <&3) -eq 10 ]]' 2>/dev/null
 }
 attempt=0
+restarts=0
 while (( attempt < 5 )); do
     attempt=$((attempt + 1))
     start_tunnel
@@ -56,19 +59,36 @@ while (( attempt < 5 )); do
         kill -0 "$tunnel" 2>/dev/null || break
         if ready; then
             echo 'MariaDB greeting received via SSH'
-            if [[ -z $server ]]; then
-                /opt/keycloak/bin/kc.sh start --optimized --import-realm &
-                server=$!
-            fi
             connected=$SECONDS
-            wait -n -p finished "$server" "$tunnel" || true
-            if (( SECONDS - connected >= 60 )); then attempt=1; fi
-            if [[ $finished == "$server" ]]; then
+            while kill -0 "$tunnel" 2>/dev/null; do
+                if [[ -z $server ]]; then
+                    /opt/keycloak/bin/kc.sh start --optimized --import-realm &
+                    server=$!
+                    started=$SECONDS
+                fi
+                # Let a healthy JVM survive an SSH reconnect. An interrupted
+                # bootstrap can instead exit after SSH has already recovered.
+                # Bash wait -n skips children already reaped during backoff.
+                finished=$server
+                if kill -0 "$server" 2>/dev/null; then
+                    wait -n -p finished "$server" "$tunnel" || true
+                fi
+                if [[ ${finished:-} == "$tunnel" ]]; then
+                    tunnel=
+                    break
+                fi
                 server=
-                echo 'Keycloak exited' >&2
-                exit 1
-            fi
-            tunnel=
+                if (( SECONDS - started >= 600 )); then restarts=0; fi
+                if (( restarts >= 2 )); then
+                    echo 'Keycloak restart limit reached' >&2
+                    exit 1
+                fi
+                restarts=$((restarts + 1))
+                echo "Keycloak exited. Rechecking database before restart $restarts/2" >&2
+                sleep "$((restarts * 5))"
+                ready || break
+            done
+            if (( SECONDS - connected >= 120 )); then attempt=1; fi
             break
         fi
         sleep 1

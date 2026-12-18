@@ -70,8 +70,31 @@ its specific line from authorized_keys and rotating the Render secret.
 The supervisor checks a MariaDB greeting through a host-key-pinned loopback
 forward before launching Keycloak. It retries dropped SSH connections with
 bounded backoff and exits after repeated failures. Prior pooled connections
-are checked before reuse. A request in flight may still fail during an outage.
+are checked before reuse. The pool lifetime defaults to 45 seconds for a
+60-second MariaDB idle timeout. A request in flight may still fail during
+an outage. If Keycloak exits, the supervisor checks the tunnel again and
+restarts Keycloak up to twice with backoff. It never clears schema locks or
+deletes data. Check with the host if SSH sessions keep getting terminated.
 First startup creates tables in hl_auth. Verify service logs, OIDC discovery
 and a real sign-in before announcing availability. Confirm that the host permits
 persistent SSH forwarding from Render. Follow the [hosted guide](hosted-backend.md)
 for administrator setup, mail delivery and the exact website callback.
+
+## Check the cPanel database character set
+
+In phpMyAdmin select the dedicated auth database and run these read-only checks.
+
+```sql
+SELECT DATABASE(), @@character_set_database, @@collation_database;
+SELECT TABLE_COLLATION, COUNT(*) AS tables_count
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+GROUP BY TABLE_COLLATION;
+```
+
+For a new empty database select utf8mb4_unicode_ci under Operations before
+starting Keycloak. Changing the database default does not convert existing
+tables. For a populated latin1 schema, back up first and schedule a reviewed
+migration with writes stopped. Avoid bulk conversions on live Keycloak tables
+with foreign keys. An alternative for an unused preview is a fresh empty
+utf8mb4 database, keeping the original intact until sign-in is verified.

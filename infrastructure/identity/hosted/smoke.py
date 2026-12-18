@@ -60,6 +60,9 @@ with ExitStack() as stack:
         "mariadb:10.11",
         "--bind-address=127.0.0.1",
         "--skip-ssl",
+        "--wait-timeout=60",
+        "--character-set-server=utf8mb4",
+        "--collation-server=utf8mb4_unicode_ci",
     )
     for _ in range(90):
         if docker(
@@ -152,6 +155,34 @@ chmod 600 /home/tunnel/.ssh/authorized_keys""",
         raise RuntimeError("Keycloak startup timed out")
 
     assert resp.json()["issuer"] == issuer
+    assert "wait_timeout=60" not in docker("logs", auth)
+    # Simulate a failed JVM with a still-running tunnel, as seen after a
+    # disconnect during first deployment. Never interrupt a schema migration.
+    docker(
+        "exec",
+        auth,
+        "bash",
+        "-ec",
+        """for p in /proc/[0-9]*/comm; do
+            if [[ $(cat "$p") == java ]]; then
+                pid=${p%/comm}
+                kill -TERM "${pid##*/}"
+                exit 0
+            fi
+        done
+        exit 1""",
+    )
+    for _ in range(120):
+        if "restart 1/2" in docker("logs", auth):
+            try:
+                if requests.get(base + path, headers=headers, timeout=4).ok:
+                    break
+            except requests.RequestException:
+                pass
+        time.sleep(2)
+    else:
+        raise RuntimeError("Keycloak did not recover on the existing tunnel")
+    print("Keycloak restarted with persisted realm")
 
     verifier = secrets.token_urlsafe(40)
     challenge = (
