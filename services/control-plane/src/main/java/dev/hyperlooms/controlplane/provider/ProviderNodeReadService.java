@@ -26,7 +26,7 @@ public class ProviderNodeReadService {
                            clock_timestamp() - INTERVAL '90 seconds' AS online,
                        gpu.model, gpu.verification_state, n.display_name,
                        (
-                """ + JobPlacement.ELIGIBLE_RECIPE + """
+                """ + placement.eligibleRecipe() + """
                        ) AS directml_recipe_id
                 FROM provider_nodes n
                 LEFT JOIN provider_gpus gpu ON gpu.node_id = n.id AND gpu.gpu_uuid = (
@@ -43,6 +43,6 @@ public class ProviderNodeReadService {
                         : rs.getTimestamp("last_seen_at").toInstant(),
                 rs.getString("model"), rs.getString("verification_state"),
                 rs.getString("display_name"), rs.getObject("directml_recipe_id", java.util.UUID.class)),
-                placement.directMlEnabled(), ownerSubject);
+                placement.eligibilityParameter(), ownerSubject);
     }
 }

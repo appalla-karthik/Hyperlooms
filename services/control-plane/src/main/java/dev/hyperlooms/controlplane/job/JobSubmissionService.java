@@ -52,8 +52,8 @@ public class JobSubmissionService {
                 : !jdbc.queryForList("""
                         SELECT n.id FROM provider_nodes n WHERE n.id = ? AND n.owner_subject = ?
                         AND ? = (
-                        """ + JobPlacement.ELIGIBLE_RECIPE + ")", UUID.class,
-                        target, command.requesterSubject(), recipe, placement.directMlEnabled()).isEmpty();
+                        """ + placement.eligibleRecipe() + ")", UUID.class,
+                        target, command.requesterSubject(), recipe, placement.eligibilityParameter()).isEmpty();
         if (!eligible) {
             throw new RecipeUnavailableException();
         }
@@ -66,6 +66,14 @@ public class JobSubmissionService {
                 """, jobId, command.requesterSubject(), command.request().recipeId(),
                 command.idempotencyKey(), command.request().requestSha256(),
                 command.request().inputManifestSha256(), target);
+        // Reserve the grant at submission. Later consent must never run an abandoned job.
+        if (target != null && placement.hostedTrial() && jdbc.update("""
+                UPDATE hosted_trials SET job_id = ?
+                WHERE node_id = ? AND job_id IS NULL AND poll_until > clock_timestamp()
+                  AND deadline > clock_timestamp() AND CONCAT(node_id, ':', gpu_uuid) = ?
+                """, jobId, target, placement.eligibilityParameter()) != 1) {
+            throw new RecipeUnavailableException();
+        }
         jdbc.update("""
                 INSERT INTO outbox_events
                     (id, event_key, aggregate_type, aggregate_id, event_type, payload)

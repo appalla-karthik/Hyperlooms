@@ -32,9 +32,10 @@ and invitations. Never send SSH or database credentials to the website.
 This private preview stores bounded objects inside the database. Each file is at most
 8 MiB, and the dashboard limits its JSON input to 32 KiB. Track database usage and
 configure backups. Optional staging cleanup removes only terminal jobs’ old staging data.
-Verified inputs and results persist. No recipes, GPU hosts or runnable jobs are seeded.
-Owner invites require operator redemption. The hosted HTTP service does not expose the
-LAN pairing helper, agent mTLS port or enable GPU scheduling.
+Verified inputs and results persist. V2 seeds one pinned DirectML test recipe and enables
+signed presence for paired PCs. V3 supports a [one-job Windows trial](hosted-windows-job.md)
+with a reviewed adapter and local consent. Execution defaults to disabled. Neither pairing
+nor recipe registration authorizes a job. The LAN helper and mTLS port remain private.
 
 ## Test locally
 

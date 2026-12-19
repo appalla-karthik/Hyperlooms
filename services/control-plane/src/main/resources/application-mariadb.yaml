@@ -10,6 +10,9 @@ spring:
       minimum-idle: 0
       max-lifetime: 45000
       transaction-isolation: TRANSACTION_READ_COMMITTED
+      data-source-properties:
+        connectionTimeZone: UTC
+        preserveInstants: true
       connection-init-sql: "SET time_zone = '+00:00', wait_timeout = 300"
   flyway:
     locations: classpath:db/mariadb
@@ -18,5 +21,7 @@ spring:
       ddl-auto: none
 
 hyperlooms:
+  hosted-trial:
+    device: ${HYPERLOOMS_HOSTED_TRIAL_DEVICE:}
   hosted-pairing:
     enabled: ${HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED:false}

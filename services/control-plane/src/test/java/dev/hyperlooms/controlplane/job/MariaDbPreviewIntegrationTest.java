@@ -21,9 +21,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Tag("integration")
 @EnabledIfEnvironmentVariable(named = "HYPERLOOMS_DATABASE_URL", matches = "jdbc:mariadb://127[.]0[.]0[.]1:23316/hl_core")
 @ActiveProfiles("mariadb")
+@org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @SpringBootTest(properties = {
         "hyperlooms.requester-api.enabled=true",
         "hyperlooms.hosted-pairing.enabled=true",
+        "hyperlooms.lease-expiry.enabled=true",
+        "hyperlooms.hosted-trial.device=47fc7339-9785-4486-8f57-00daa36aca19:GPU-487885f5-822e-4503-9863-a14c9109a418",
         "hyperlooms.requester-api.issuer-uri=https://issuer.example/realms/test",
         "hyperlooms.requester-api.jwk-set-uri=https://issuer.example/realms/test/certs",
         "hyperlooms.requester-api.audience=hyperlooms-api"
@@ -134,7 +137,7 @@ class MariaDbPreviewIntegrationTest {
     }
 
     @Test
-    void hostedPresenceIsOwnerScopedAndCannotRunWork() throws Exception {
+    void hostedPresenceAloneIsOwnerScopedAndCannotRunWork() throws Exception {
         var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
         var key = generator.generateKeyPair();
         var wrongKey = generator.generateKeyPair();
@@ -168,5 +171,149 @@ class MariaDbPreviewIntegrationTest {
         assertThatThrownBy(() -> hosted.heartbeat(id, time + 1,
                 sign(key, "HL2/heartbeat/" + id + "/" + (time + 1)))).isInstanceOf(denied);
         assertThat(jobs.approvedRecipes()).extracting("name").contains("windows-directml-linear-regression-v1-test");
+    }
+
+    @Autowired org.springframework.test.web.servlet.MockMvc mvc;
+    @Autowired HostedTrialController trials;
+    @Autowired HostedTrialService trialService;
+    @Autowired VerifiedResultService results;
+    @Autowired LeaseExpiryService expiry;
+
+    private static final UUID PC = UUID.fromString("47fc7339-9785-4486-8f57-00daa36aca19");
+    private static final String GPU = "GPU-487885f5-822e-4503-9863-a14c9109a418";
+    private static final String DIGEST = "sha256:d8f65e3e3fa22be74451f28805b1c1d3dca8ccfd157a96108849331f65f8a983";
+    private final UUID grant = UUID.randomUUID();
+    private long stamp = System.currentTimeMillis();
+    private java.security.KeyPair key;
+    private HostedTrialService.Reply lease;
+    private byte[] file;
+
+    private HostedTrialService.Reply send(String action, byte[] output) throws Exception {
+        var packet = new HostedTrialController.Packet(action, grant, GPU, "AMD Radeon RX 6500M", 4L << 30,
+                DIGEST, lease == null ? null : lease.leaseId(), lease == null ? 0 : lease.token(),
+                output, output == null ? null : VerifiedResultService.sha256(output));
+        byte[] body = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(packet);
+        String signature = sign(key, "HL2/trial/" + PC + "/" + (++stamp) + "/" + VerifiedResultService.sha256(body));
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/presence/trial").contentType("application/json")
+                .header("X-HL-Node", PC.toString()).header("X-HL-Time", stamp)
+                .header("X-HL-Proof", signature).content(body)).andReturn().getResponse();
+        if (response.getStatus() == 403) {
+            throw new LeaseExecutionDeniedException();
+        }
+        assertThat(response.getStatus()).isEqualTo(200);
+        return new com.fasterxml.jackson.databind.ObjectMapper().readValue(
+                response.getContentAsByteArray(), HostedTrialService.Reply.class);
+    }
+
+    private UUID submitTrial() throws Exception {
+        key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var invite = invites.issueHostedInvite(owner);
+        jdbc.update("UPDATE provider_enrollment_invites SET id = ? WHERE id = ?", PC, invite.inviteId());
+        String pub = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key.getPublic().getEncoded());
+        assertThat(hosted.pair(invite.token(), pub, sign(key, "HL2/pair/" + invite.token()))
+                .getBody().nodeId()).isEqualTo(PC);
+        assertThatThrownBy(() -> trials.exchange(PC, stamp, sign(key, "HL2/heartbeat/" + PC + "/" + stamp),
+                "{}".getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class);
+        assertThat(send("open", null).status()).isEqualTo("waiting");
+        assertThat(send("poll", null).status()).isEqualTo("waiting");
+        UUID recipe = machines.recentOwned(owner).get(0).directMlRecipeId();
+        assertThat(recipe).isNotNull();
+        file = """
+                {"schemaVersion":1,"features":[[1],[2]],"targets":[2,4],"epochs":5,"learningRate":0.01}
+                """.getBytes(StandardCharsets.UTF_8);
+        byte[] manifest = ("{\"files\":[{\"path\":\"request.json\",\"sha256\":\"" + VerifiedResultService.sha256(file)
+                + "\",\"sizeBytes\":" + file.length + "}],\"schemaVersion\":1}").getBytes(StandardCharsets.UTF_8);
+        var request = new JobRequestV1(recipe, InputManifestV1.parse(manifest).sha256(), PC);
+        assertThatThrownBy(() -> submissions.submit(new JobSubmissionCommand(other, "other", request)))
+                .isInstanceOf(RecipeUnavailableException.class);
+        UUID job = submissions.submit(new JobSubmissionCommand(owner, "first", request)).jobId();
+        assertThatThrownBy(() -> submissions.submit(new JobSubmissionCommand(owner, "second", request)))
+                .isInstanceOf(RecipeUnavailableException.class);
+        staging.stageManifest(job, owner, manifest);
+        staging.stageFile(job, owner, "request.json", file);
+        queue.queueVerifiedInput(job, owner);
+        assertThat(scheduler.claimNext()).isEmpty();
+        return job;
+    }
+
+    private UUID prepare() throws Exception {
+        UUID job = submitTrial();
+        lease = send("poll", null);
+        assertThat(lease.input()).isEqualTo(file);
+        assertThat(lease.token()).isPositive();
+        assertThat(lease.status()).isEqualTo("start");
+        assertThat(send("running", null).status()).isEqualTo("ok");
+        assertThat(send("renew", null).status()).isEqualTo("ok");
+        return job;
+    }
+
+    @Test
+    void signedTrialStoresOneOwnerReadableResult() throws Exception {
+        UUID job = prepare();
+        byte[] output = """
+                {"schemaVersion":1,"device":"directml","epochs":5,"weights":[1.99],"bias":0.01,"meanSquaredError":0.002}
+                """.getBytes(StandardCharsets.UTF_8);
+        assertThat(send("finish", output).sha256()).isEqualTo(VerifiedResultService.sha256(output));
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.SUCCEEDED);
+        assertThat(results.readOwned(job, owner)).isEqualTo(output);
+        assertThatThrownBy(() -> results.readOwned(job, other))
+                .isInstanceOf(VerifiedResultService.ResultUnavailableException.class);
+        assertThat(machines.recentOwned(owner).get(0).directMlRecipeId()).isNull();
+        assertThatThrownBy(() -> send("finish", output)).isInstanceOf(LeaseExecutionDeniedException.class);
+    }
+
+    @Test
+    void malformedResultCannotCompleteTheJob() throws Exception {
+        UUID job = prepare();
+        byte[] invalid = """
+                {"schemaVersion":1,"device":"directml","epochs":5,"weights":[1.99],"bias":0.01,"meanSquaredError":0.002} {}
+                """.getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> send("finish", invalid)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.RUNNING);
+        assertThatThrownBy(() -> results.readOwned(job, owner))
+                .isInstanceOf(VerifiedResultService.ResultUnavailableException.class);
+    }
+
+    @Test
+    void signedTrialStopsOnCancellation() throws Exception {
+        UUID job = prepare();
+        cancellation.cancelUnleased(job, owner);
+        assertThatThrownBy(() -> send("renew", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        expiry.expireNext();
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.CANCELED);
+    }
+
+    @Test
+    void missingPollCancelsQueuedWorkBeforeAnotherGrant() throws Exception {
+        UUID job = submitTrial();
+        jdbc.update("UPDATE hosted_trials SET poll_until = CURRENT_TIMESTAMP - INTERVAL 1 MINUTE WHERE node_id = ?", PC);
+        trialService.expireWaiting();
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.CANCELED);
+        assertThat(machines.recentOwned(owner).get(0).availabilityState()).isEqualTo("OFFLINE");
+        assertThatThrownBy(() -> send("poll", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+    }
+
+    @Test
+    void wrongFenceOrRevokedAdapterCannotRenew() throws Exception {
+        UUID job = prepare();
+        var valid = lease;
+        lease = new HostedTrialService.Reply("start", valid.leaseId(), valid.token() + 1, null, null);
+        assertThatThrownBy(() -> send("renew", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        lease = valid;
+        jdbc.update("UPDATE provider_gpus SET verification_state = 'REJECTED', verified_at = NULL WHERE node_id = ?", PC);
+        assertThatThrownBy(() -> send("renew", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        jdbc.update("UPDATE gpu_leases SET expires_at = issued_at + INTERVAL 1 MICROSECOND WHERE id = ?", lease.leaseId());
+        expiry.expireNext();
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.RETRY_WAIT);
+    }
+
+    @Test
+    void signedTrialFailureReleasesGpu() throws Exception {
+        UUID job = prepare();
+        send("fail", null);
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.FAILED);
+        assertThat(machines.recentOwned(owner).get(0).availabilityState()).isEqualTo("OFFLINE");
     }
 }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
 var errHosted = errors.New("Cannot reach Hyperlooms. The service may be starting. Retry in a minute.")
@@ -108,8 +109,8 @@ func hostedHeartbeat(ctx context.Context, client *http.Client, origin, node stri
 	return nil
 }
 
-// RunHosted reports liveness only. No workload or remote command channel is opened.
-func RunHosted(ctx context.Context, cfg config.Config, ready func(bool), state *status.Store) {
+// RunHosted is presence-only until this PC explicitly grants a single job.
+func RunHosted(ctx context.Context, cfg config.Config, ready func(bool), state *status.Store, trials <-chan config.Trial) {
 	seed, err := readBounded(cfg.ClientKey)
 	if err != nil || len(seed) != ed25519.SeedSize {
 		state.Disconnected(ErrProfile)
@@ -138,6 +139,21 @@ func RunHosted(ctx context.Context, cfg config.Config, ready func(bool), state *
 		select {
 		case <-ctx.Done():
 			return
+		case grant := <-trials:
+			if !online {
+				grant.Done()
+				continue
+			}
+			device := trialClient{client: client, origin: config.HostedOrigin, node: cfg.NodeID, key: key, heartbeat: state.Heartbeat, last: time.Now().UnixMilli()}
+			if err := device.run(ctx, grant, state.JobEvent, windowsdirectml.ExecuteLease, 5*time.Second); err != nil {
+				state.JobEvent(err.Error())
+			}
+			// Keep the next presence timestamp strictly newer than the trial proof.
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(100 * time.Millisecond):
+			}
 		case <-time.After(25 * time.Second):
 		}
 	}

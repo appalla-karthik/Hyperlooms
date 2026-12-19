@@ -184,7 +184,7 @@ func run() int {
 	runSession := func(current config.Config) {
 		if current.Hosted {
 			state.Configure(current.NodeID, config.HostedOrigin)
-			enrollment.RunHosted(ctx, current, server.SetReady, state)
+			enrollment.RunHosted(ctx, current, server.SetReady, state, trials)
 			return
 		}
 		session.Run(ctx, current, version, logger, server.SetReady, state, trials)

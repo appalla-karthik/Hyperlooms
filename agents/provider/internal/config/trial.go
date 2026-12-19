@@ -6,6 +6,7 @@ import "time"
 type Trial struct {
 	NodeID    string
 	GPUUUID   string
+	Model     string
 	VRAMBytes uint64
 	Deadline  time.Time
 	Done      func()

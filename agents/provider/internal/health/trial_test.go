@@ -44,14 +44,18 @@ func TestTrialRequiresLocalConsentAndCheckedConnectedGPU(t *testing.T) {
 	check("http://example.invalid", body, 403)
 	check(origin, strings.Replace(body, ":4", ":65", 1), 400)
 	check(origin, body, 409)
+	state.Configure("node", config.HostedOrigin)
 	state.Connected()
+	if !s.consoleStatus().TrialSupported {
+		t.Fatal("hosted PC must offer a gated trial")
+	}
 	check(origin, body, 409)
-	s.setupResult = &windowsdirectml.SetupReport{LocalGpuSmokePass: true, GPUUUID: "GPU-a"}
+	s.setupResult = &windowsdirectml.SetupReport{LocalGpuSmokePass: true, GPUUUID: "GPU-a", AdapterName: "AMD Radeon RX 6500M"}
 	check(origin, strings.Replace(body, "GPU-a", "GPU-b", 1), 409)
 	check(origin, strings.Replace(body, `:"node"`, `:"other"`, 1), 409)
 	check(origin, body, 202)
 	grant := <-trials
-	if grant.VRAMBytes != 4<<30 || grant.GPUUUID != "GPU-a" || time.Until(grant.Deadline) > 15*time.Minute || s.consoleStatus().TrialUntil == 0 {
+	if grant.Model != "AMD Radeon RX 6500M" || grant.VRAMBytes != 4<<30 || grant.GPUUUID != "GPU-a" || time.Until(grant.Deadline) > 15*time.Minute || s.consoleStatus().TrialUntil == 0 {
 		t.Fatal("incorrect trial grant")
 	}
 	check(origin, body, 409)

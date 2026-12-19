@@ -24,7 +24,8 @@ import dev.hyperlooms.controlplane.provider.ProviderPeerIdentity;
 public final class VerifiedResultService {
     public static final int MAX_BYTES = 1024 * 1024;
     private static final ObjectMapper JSON = new ObjectMapper()
-            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final LeaseRuntimeService runtime;
@@ -40,12 +41,21 @@ public final class VerifiedResultService {
 
     public String complete(ProviderPeerIdentity peer, UUID leaseId, UUID commandId,
             long token, byte[] data, String declaredHash) {
+        if (peer == null) {
+            throw new LeaseExecutionDeniedException();
+        }
+        return completeAuthorized(peer.nodeId(), leaseId, data, declaredHash,
+                () -> runtime.currentLocked(peer, leaseId, commandId, token));
+    }
+
+    String completeAuthorized(UUID nodeId, UUID leaseId, byte[] data, String declaredHash,
+            java.util.function.Supplier<LeaseRuntimeService.Candidate> authorizeLocked) {
         if (data == null || data.length == 0 || data.length > MAX_BYTES || declaredHash == null
                 || !declaredHash.equals(sha256(data))) {
             throw new LeaseExecutionDeniedException();
         }
         LeaseRuntimeService.Candidate candidate = transactions.execute(status -> {
-            var current = runtime.currentLocked(peer, leaseId, commandId, token);
+            var current = authorizeLocked.get();
             validateRecipeResult(data, current.executionBackend());
             if (!("RUNNING".equals(current.jobState()) && "RUNNING".equals(current.attemptState()))
                     && !("UPLOADING_RESULTS".equals(current.jobState())
@@ -74,7 +84,7 @@ public final class VerifiedResultService {
             throw new LeaseExecutionDeniedException();
         }
         transactions.executeWithoutResult(status -> {
-            var current = runtime.currentLocked(peer, leaseId, commandId, token);
+            var current = authorizeLocked.get();
             if (!candidate.jobId().equals(current.jobId())
                     || !candidate.attemptId().equals(current.attemptId())
                     || !"UPLOADING_RESULTS".equals(current.jobState())
@@ -89,7 +99,7 @@ public final class VerifiedResultService {
             jdbc.update("UPDATE gpu_leases SET state = 'COMPLETED', completed_at = CURRENT_TIMESTAMP WHERE id = ?", leaseId);
             // Explicit operator re-enable after every run until crash/recovery qualification.
             jdbc.update("UPDATE provider_nodes SET availability_state = 'OFFLINE', "
-                    + "updated_at = CURRENT_TIMESTAMP WHERE id = ?", peer.nodeId());
+                    + "updated_at = CURRENT_TIMESTAMP WHERE id = ?", nodeId);
             jdbc.update("""
                     INSERT INTO outbox_events (id, event_key, aggregate_type, aggregate_id, event_type, payload)
                     VALUES (?, ?, 'JOB', ?, 'JOB_SUCCEEDED',
@@ -153,9 +163,11 @@ public final class VerifiedResultService {
             };
             if (root == null || !root.isObject() || root.size() != 6
                     || !root.path("schemaVersion").isIntegralNumber()
+                    || !root.path("schemaVersion").canConvertToInt()
                     || root.path("schemaVersion").intValue() != 1
                     || !expectedDevice.equals(root.path("device").textValue())
                     || !root.path("epochs").isIntegralNumber()
+                    || !root.path("epochs").canConvertToInt()
                     || root.path("epochs").intValue() < 1 || root.path("epochs").intValue() > 100
                     || !root.path("weights").isArray() || root.path("weights").isEmpty()
                     || root.path("weights").size() > 64
@@ -177,7 +189,7 @@ public final class VerifiedResultService {
         return number.isNumber() && Double.isFinite(number.doubleValue());
     }
 
-    private static String sha256(byte[] data) {
+    static String sha256(byte[] data) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
         } catch (NoSuchAlgorithmException exception) {

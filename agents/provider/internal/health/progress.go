@@ -43,7 +43,7 @@ func buildSetupProgress(snapshot status.Snapshot, report *windowsdirectml.SetupR
 			progress.Steps[3].State = "complete"
 			progress.Steps[3].Detail = "The control plane accepted this device over mTLS."
 			if snapshot.ControlPlane == config.HostedOrigin {
-				progress.Steps[3].Detail = "The workspace verified this device's signed heartbeat. Job sharing is off."
+				progress.Steps[3].Detail = "The workspace verified this device's signed heartbeat."
 			}
 			progress.Stage = "connected"
 		}

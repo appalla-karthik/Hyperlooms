@@ -14,3 +14,11 @@ REST is easy to consume and debug from browsers and external integrations. OpenA
 ## Consequences
 
 REST and Protobuf contracts are versioned public surfaces. Breaking changes require compatibility planning. OpenAPI is not an alternative transport; it documents the REST transport.
+
+## Private preview exception
+
+The MariaDB preview behind the hosted TLS proxy uses outbound HTTPS with paired device
+signatures for presence and [one opt-in Windows job](../development/hosted-windows-job.md).
+The job proof binds the entire request in a separate signing context. Only one explicitly
+approved node and adapter can claim the pinned recipe for their own workspace. No device
+key grants access to the general scheduler or the mTLS command stream.

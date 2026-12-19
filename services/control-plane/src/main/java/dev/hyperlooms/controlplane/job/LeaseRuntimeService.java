@@ -33,8 +33,14 @@ public final class LeaseRuntimeService {
         if (peer == null || leaseId == null || commandId == null || fencingToken <= 0 || action == null) {
             throw new LeaseExecutionDeniedException();
         }
+        return advanceAuthorized(peer.nodeId(), leaseId, action,
+                () -> currentLocked(peer, leaseId, commandId, fencingToken));
+    }
+
+    Instant advanceAuthorized(UUID nodeId, UUID leaseId, Action action,
+            java.util.function.Supplier<Candidate> authorizeLocked) {
         return transactions.execute(status -> {
-            Candidate row = currentLocked(peer, leaseId, commandId, fencingToken);
+            Candidate row = authorizeLocked.get();
             if (action == Action.FAILED) {
                 if (!List.of("STARTING", "RUNNING", "UPLOADING_RESULTS").contains(row.jobState())
                         || !row.jobState().equals(row.attemptState())) {
@@ -44,7 +50,7 @@ public final class LeaseRuntimeService {
                         + "completed_at = CURRENT_TIMESTAMP WHERE id = ?", row.attemptId());
                 jdbc.update("UPDATE jobs SET state = 'FAILED', updated_at = CURRENT_TIMESTAMP WHERE id = ?", row.jobId());
                 jdbc.update("UPDATE gpu_leases SET state = 'COMPLETED', completed_at = CURRENT_TIMESTAMP WHERE id = ?", leaseId);
-                jdbc.update("UPDATE provider_nodes SET availability_state = 'OFFLINE', updated_at = CURRENT_TIMESTAMP WHERE id = ?", peer.nodeId());
+                jdbc.update("UPDATE provider_nodes SET availability_state = 'OFFLINE', updated_at = CURRENT_TIMESTAMP WHERE id = ?", nodeId);
                 event(row, leaseId, "JOB_EXECUTION_FAILED");
                 return row.expiresAt();
             }

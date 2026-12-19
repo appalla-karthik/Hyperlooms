@@ -324,6 +324,8 @@ function renderTrial() {
   const data = trialAgent;
   if (!data?.trialSupported) return;
   const active = Boolean(data.trialUntil);
+  const hosted = data.controlPlane?.startsWith("https://");
+  const lastJob = data.events?.findLast((event) => event.kind === "job");
   document.body.dataset.sharing = active ? "on" : "off";
   byId("trial-panel").hidden = !data.nodeId;
   const eligible = data.connection === "connected" && data.ready && checkedAdapter && !active;
@@ -331,16 +333,23 @@ function renderTrial() {
   byId("trial-evidence").hidden = !checkedAdapter;
   set(
     "trial-identifiers",
-    "Node: " + data.nodeId + "\nGPU: " + checkedAdapter?.gpuUuid + "\nRecipe: " + data.recipeDigest,
+    "Node: " + data.nodeId + "\nGPU: " + checkedAdapter?.gpuUuid + "\nRecipe: " + data.recipeDigest +
+      (hosted && checkedAdapter ? "\nOperator device: " + data.nodeId + ":" + checkedAdapter.gpuUuid : ""),
   );
   set(
     "trial-label",
     active ? "Allowed until " + new Date(data.trialUntil * 1000).toLocaleTimeString() : "Sharing off",
   );
+  if (hosted && lastJob && byId("trial-message").dataset.event !== lastJob.at) {
+    byId("trial-message").dataset.event = lastJob.at;
+    set("trial-message", active ? "" : lastJob.message);
+  }
   set(
     "trial-info",
     active
-      ? "One DirectML job allowed. Operator review and availability are still required. Use Stop agent to cancel and end sharing."
+      ? hosted
+        ? (lastJob?.message || "Requesting permission for this PC.") + " Use Stop agent to end sharing."
+        : "One DirectML job allowed. Operator review and availability are still required. Use Stop agent to cancel and end sharing."
       : eligible
         ? checkedAdapter.adapterName +
           " · Allow the paired workspace to run one built-in linear regression job within 15 minutes. Use dedicated VRAM only, excluding shared memory."
@@ -358,7 +367,7 @@ byId("trial-form").addEventListener("submit", async (event) => {
   if (
     !(await ask(
       "Allow one GPU job?",
-      "Only proceed on a trusted LAN. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
+      "Only allow a job from a workspace you trust. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
       "Allow one job",
     ))
   )

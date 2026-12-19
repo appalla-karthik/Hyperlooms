@@ -74,10 +74,15 @@ public class SchedulerClaimService {
         }
         GpuCandidate gpu = gpus.get(0);
 
+        return Optional.of(allocateLocked(job.id(), gpu.nodeId(), gpu.gpuUuid()));
+    }
+
+    // Caller holds the eligible job, node, GPU and recipe locks.
+    LeaseAssignment allocateLocked(UUID jobId, UUID nodeId, String gpuUuid) {
         Integer nextAttempt = jdbc.queryForObject("""
                 SELECT COALESCE(MAX(attempt_number), 0) + 1
                 FROM job_attempts WHERE job_id = ?
-                """, Integer.class, job.id());
+                """, Integer.class, jobId);
         if (nextAttempt == null) {
             throw new IllegalStateException("Could not allocate job attempt number");
         }
@@ -87,14 +92,14 @@ public class SchedulerClaimService {
         jdbc.update("""
                 INSERT INTO job_attempts (id, job_id, attempt_number, node_id, state)
                 VALUES (?, ?, ?, ?, 'LEASED')
-                """, attemptId, job.id(), nextAttempt, gpu.nodeId());
+                """, attemptId, jobId, nextAttempt, nodeId);
         List<LeaseExpiry> leases = jdbc.query("""
                 INSERT INTO gpu_leases (id, attempt_id, node_id, gpu_uuid, state, expires_at)
                 VALUES (?, ?, ?, ?, 'ISSUED', CURRENT_TIMESTAMP + INTERVAL '2 minutes')
                 RETURNING fencing_token, expires_at
                 """, (rs, row) -> new LeaseExpiry(
                 rs.getLong("fencing_token"), rs.getObject("expires_at", Timestamp.class).toInstant()),
-                leaseId, attemptId, gpu.nodeId(), gpu.gpuUuid());
+                leaseId, attemptId, nodeId, gpuUuid);
         if (leases.size() != 1) {
             throw new IllegalStateException("Lease insertion returned no fencing token");
         }
@@ -104,13 +109,13 @@ public class SchedulerClaimService {
                 UPDATE provider_nodes
                 SET availability_state = 'BUSY', updated_at = CURRENT_TIMESTAMP
                 WHERE id = ? AND availability_state = 'AVAILABLE'
-                """, gpu.nodeId()) != 1) {
+                """, nodeId) != 1) {
             throw new IllegalStateException("Provider became unavailable during claim");
         }
         if (jdbc.update("""
                 UPDATE jobs SET state = 'LEASED', updated_at = CURRENT_TIMESTAMP
                 WHERE id = ? AND state = 'QUEUED'
-                """, job.id()) != 1) {
+                """, jobId) != 1) {
             throw new IllegalStateException("Job left queue during claim");
         }
         jdbc.update("""
@@ -120,11 +125,11 @@ public class SchedulerClaimService {
                     jsonb_build_object('jobId', CAST(? AS text), 'attemptId', CAST(? AS text),
                         'leaseId', CAST(? AS text), 'nodeId', CAST(? AS text),
                         'gpuUuid', ?, 'fencingToken', ?))
-                """, UUID.randomUUID(), "job:" + job.id() + ":attempt:" + nextAttempt + ":leased",
-                job.id(), job.id(), attemptId, leaseId, gpu.nodeId(), gpu.gpuUuid(),
+                """, UUID.randomUUID(), "job:" + jobId + ":attempt:" + nextAttempt + ":leased",
+                jobId, jobId, attemptId, leaseId, nodeId, gpuUuid,
                 lease.fencingToken());
-        return Optional.of(new LeaseAssignment(job.id(), attemptId, leaseId,
-                gpu.nodeId(), gpu.gpuUuid(), lease.fencingToken(), lease.expiresAt()));
+        return new LeaseAssignment(jobId, attemptId, leaseId,
+                nodeId, gpuUuid, lease.fencingToken(), lease.expiresAt());
     }
 
     private record JobCandidate(UUID id) {

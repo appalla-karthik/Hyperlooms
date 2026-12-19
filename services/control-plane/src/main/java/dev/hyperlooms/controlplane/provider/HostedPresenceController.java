@@ -86,6 +86,11 @@ public class HostedPresenceController {
     @PostMapping("/heartbeat")
     public ResponseEntity<Void> heartbeat(@RequestHeader("X-HL-Node") UUID node,
             @RequestHeader("X-HL-Time") long signedMs, @RequestHeader("X-HL-Proof") String proof) {
+        authenticate(node, signedMs, proof, "HL2/heartbeat/" + node + "/" + signedMs);
+        return ResponseEntity.noContent().build();
+    }
+
+    public void authenticate(UUID node, long signedMs, String proof, String message) {
         long now = Instant.now().toEpochMilli();
         if (signedMs < now - 60_000 || signedMs > now + 60_000) {
             throw new EnrollmentDeniedException();
@@ -95,7 +100,7 @@ public class HostedPresenceController {
         if (keys.size() != 1) {
             throw new EnrollmentDeniedException();
         }
-        verify(keys.get(0), proof, "HL2/heartbeat/" + node + "/" + signedMs);
+        verify(keys.get(0), proof, message);
         transactions.executeWithoutResult(tx -> {
             if (jdbc.update("""
                     UPDATE hosted_device_keys SET last_signed_ms = ?
@@ -109,7 +114,6 @@ public class HostedPresenceController {
                 throw new EnrollmentDeniedException();
             }
         });
-        return ResponseEntity.noContent().build();
     }
 
     private static byte[] decode(String encoded, int length) {
