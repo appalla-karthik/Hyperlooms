@@ -1,0 +1,26 @@
+# Frontend only. Keep the existing auth and API services independent.
+services:
+  - type: web
+    name: hyperlooms-web
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeployTrigger: 'off'
+    buildCommand: bash scripts/build-render-web.sh
+    startCommand: bash scripts/start-render-web.sh
+    healthCheckPath: /console
+    envVars:
+      - key: NODE_VERSION
+        value: '22.23.1'
+      - key: NODE_ENV
+        value: production
+      - key: HYPERLOOMS_WEB_SESSION_KEY
+        generateValue: true
+      - key: HYPERLOOMS_WEB_OIDC_ISSUER
+        value: https://hyperlooms-auth-mariadb-ru90.onrender.com/realms/hyperlooms
+      - key: HYPERLOOMS_WEB_OIDC_CLIENT_ID
+        value: hyperlooms-web
+      - key: HYPERLOOMS_WEB_API_ORIGIN
+        value: https://hyperlooms-core-mariadb.onrender.com
+      - key: HYPERLOOMS_WEB_SIGNUP_ENABLED
+        value: 'true'
