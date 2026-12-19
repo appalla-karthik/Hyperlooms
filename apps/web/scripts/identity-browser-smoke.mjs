@@ -135,9 +135,7 @@ try {
     );
     if (!canceled.ok() || (await canceled.json()).state !== "CANCELED")
       throw new Error("Queued browser job could not be canceled");
-    console.log(
-      "PASS: browser job input staged to S3, queued in PostgreSQL and canceled",
-    );
+    console.log("PASS: browser job input staged, job queued and canceled");
   }
 
   const invitation = await page.request.post(

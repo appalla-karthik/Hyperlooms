@@ -16,6 +16,19 @@ jobs:
   control-plane:
     name: Control plane
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+          MARIADB_DATABASE: hl_core
+          MARIADB_USER: hl_coreuser
+          MARIADB_PASSWORD: ci-disposable-only
+        ports:
+          - 23316:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     defaults:
       run:
         working-directory: services/control-plane
@@ -28,6 +41,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - uses: gradle/actions/wrapper-validation@v4
       - run: bash ./gradlew --no-daemon clean test bootJar
+      - name: Exercise private dashboard on MariaDB 10.11
+        env:
+          HYPERLOOMS_DATABASE_URL: jdbc:mariadb://127.0.0.1:23316/hl_core
+          HYPERLOOMS_DATABASE_USER: hl_coreuser
+          HYPERLOOMS_DATABASE_PASSWORD: ci-disposable-only
+        run: bash ./gradlew --no-daemon integrationTest --tests '*MariaDbPreviewIntegrationTest'
 
   provider-agent:
     name: Provider agent
