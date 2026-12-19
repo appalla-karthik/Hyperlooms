@@ -75,17 +75,15 @@ func TestSaveConnectionValidatesIdentityAndNeverOverwrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	certificateDER, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+	// X.509 validity timestamps have whole-second precision.
+	now := time.Now().UTC().Truncate(time.Second)
+	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Hyperlooms test provider"},
-		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
+		NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 		URIs: []*url.URL{uri},
-	}, &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Hyperlooms test provider"},
-		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
-		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
-		URIs: []*url.URL{uri},
-	}, &key.PublicKey, key)
+	}
+	certificateDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +97,11 @@ func TestSaveConnectionValidatesIdentityAndNeverOverwrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	expiresAt, err := ClientCertificateExpiry(certPath)
-	if err != nil || expiresAt.Sub(time.Now().Add(time.Hour)) > time.Second ||
-		expiresAt.Sub(time.Now().Add(time.Hour)) < -time.Second {
-		t.Fatalf("public certificate expiry was not read: %v %v", expiresAt, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !expiresAt.Equal(template.NotAfter) {
+		t.Fatalf("public certificate expiry = %v, want %v", expiresAt, template.NotAfter)
 	}
 	if _, err := ClientCertificateExpiry(filepath.Join(dir, "missing.pem")); err == nil {
 		t.Fatal("missing certificate yielded an expiry")
