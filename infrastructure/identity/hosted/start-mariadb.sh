@@ -2,22 +2,34 @@
 # One fixed loopback forward. A successful bind alone doesn't prove DB access.
 set -euo pipefail
 umask 077
-export KC_HOSTNAME="${KC_HOSTNAME:-${RENDER_EXTERNAL_URL:?Missing HTTPS origin}}"
+if [[ ${1:-} == --control-plane ]]; then
+    : "${HYPERLOOMS_DATABASE_USER:?}" "${HYPERLOOMS_DATABASE_PASSWORD:?}"
+    export HYPERLOOMS_DATABASE_URL="jdbc:mariadb://127.0.0.1:13306/hl_core?connectTimeout=5000&socketTimeout=30000"
+    export SPRING_PROFILES_ACTIVE=mariadb
+    export HYPERLOOMS_CONTROL_PLANE_PORT="${PORT:-8080}"
+    app=(java -Duser.timezone=UTC -jar /app/control-plane.jar)
+else
+    app=(/opt/keycloak/bin/kc.sh start --optimized --import-realm)
+    export KC_HOSTNAME="${KC_HOSTNAME:-${RENDER_EXTERNAL_URL:?Missing HTTPS origin}}"
+    : "${KC_DB_USERNAME:?}" "${KC_DB_PASSWORD:?}" "${KC_DB_URL_DATABASE:?}"
+    [[ $KC_DB == mariadb && $KC_HOSTNAME == https://* &&
+       $KC_DB_URL_DATABASE =~ ^[a-zA-Z0-9_]+$ ]] || {
+        echo 'Invalid MariaDB tunnel configuration' >&2
+        exit 1
+    }
+    # Bootstrap can hold the migration lock connection idle for over 60s.
+    # Extend only this client's session, never the shared server's global timeout.
+    export KC_DB_URL="jdbc:mariadb://127.0.0.1:13306/$KC_DB_URL_DATABASE?sessionVariables=wait_timeout=300"
+    # The shared host expires idle sessions after 60s. Keep validation on borrow too.
+    export KC_DB_POOL_MAX_LIFETIME="${KC_DB_POOL_MAX_LIFETIME:-45s}"
+fi
 : "${HL_SSH_HOST:?}" "${HL_SSH_USER:?}" "${HL_SSH_KEY_B64:?}" "${HL_SSH_HOST_KEY:?}"
-: "${KC_DB_USERNAME:?}" "${KC_DB_PASSWORD:?}" "${KC_DB_URL_DATABASE:?}"
-[[ $KC_DB == mariadb && $KC_HOSTNAME == https://* &&
-   $HL_SSH_HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ &&
+[[ $HL_SSH_HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ &&
    $HL_SSH_USER =~ ^[a-zA-Z0-9_-]+$ &&
-   $HL_SSH_HOST_KEY =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ &&
-   $KC_DB_URL_DATABASE =~ ^[a-zA-Z0-9_]+$ ]] || {
-    echo 'Invalid MariaDB tunnel configuration' >&2
+   $HL_SSH_HOST_KEY =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]] || {
+    echo 'Invalid SSH tunnel configuration' >&2
     exit 1
 }
-# Bootstrap can hold the migration lock connection idle for over 60s.
-# Extend only this client's session, never the shared server's global timeout.
-export KC_DB_URL="jdbc:mariadb://127.0.0.1:13306/$KC_DB_URL_DATABASE?sessionVariables=wait_timeout=300"
-# The shared host expires idle sessions after 60s. Keep validation on borrow too.
-export KC_DB_POOL_MAX_LIFETIME="${KC_DB_POOL_MAX_LIFETIME:-45s}"
 dir=$(mktemp -d)
 tunnel=
 server=
@@ -64,7 +76,7 @@ while (( attempt < 5 )); do
             connected=$SECONDS
             while kill -0 "$tunnel" 2>/dev/null; do
                 if [[ -z $server ]]; then
-                    /opt/keycloak/bin/kc.sh start --optimized --import-realm &
+                    "${app[@]}" &
                     server=$!
                     started=$SECONDS
                 fi
@@ -82,11 +94,11 @@ while (( attempt < 5 )); do
                 server=
                 if (( SECONDS - started >= 600 )); then restarts=0; fi
                 if (( restarts >= 2 )); then
-                    echo 'Keycloak restart limit reached' >&2
+                    echo 'Application restart limit reached' >&2
                     exit 1
                 fi
                 restarts=$((restarts + 1))
-                echo "Keycloak exited. Rechecking database before restart $restarts/2" >&2
+                echo "Application exited. Rechecking database before restart $restarts/2" >&2
                 sleep "$((restarts * 5))"
                 ready || break
             done

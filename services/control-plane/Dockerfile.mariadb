@@ -1,0 +1,20 @@
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS ssh-client
+RUN apk add --no-cache openssh-client-default && mkdir /client \
+    && cp -L /usr/bin/ssh /usr/lib/libcrypto.so.3 /usr/lib/libz.so.1 /client/ \
+    && cp -L /lib/ld-musl-*.so.1 /client/loader
+
+FROM gradle:9.2.1-jdk17 AS build
+WORKDIR /workspace/services/control-plane
+COPY services/control-plane/ ./
+COPY proto/ /workspace/proto/
+RUN gradle --no-daemon clean bootJar
+
+FROM eclipse-temurin:17-jre
+RUN useradd --system --uid 10001 --create-home hyperlooms
+WORKDIR /app
+COPY --from=build /workspace/services/control-plane/build/libs/*.jar /app/control-plane.jar
+COPY --from=ssh-client /client/ /opt/ssh/
+COPY infrastructure/identity/hosted/start-mariadb.sh /opt/ssh/start.sh
+USER 10001
+EXPOSE 8080
+ENTRYPOINT ["/bin/bash", "/opt/ssh/start.sh", "--control-plane"]

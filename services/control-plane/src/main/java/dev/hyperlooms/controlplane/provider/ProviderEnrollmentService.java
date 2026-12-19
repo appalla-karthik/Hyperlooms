@@ -11,6 +11,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
+import dev.hyperlooms.controlplane.shared.MariaDbJdbcTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -58,9 +59,17 @@ public class ProviderEnrollmentService {
     public ProviderEnrollmentInvite issueOwnerInvite(String ownerSubject) {
         requireVerifiedOwner(ownerSubject);
         return transactions.execute(status -> {
-            jdbc.queryForObject("""
-                    SELECT 1 FROM (SELECT pg_advisory_xact_lock(22015, hashtext(?))) AS owner_lock
-                    """, Integer.class, ownerSubject);
+            if (jdbc instanceof MariaDbJdbcTemplate) {
+                // The upsert holds an exclusive row lock until this transaction ends.
+                jdbc.update("""
+                        INSERT INTO provider_invite_locks (owner_subject) VALUES (?)
+                        ON DUPLICATE KEY UPDATE owner_subject = VALUES(owner_subject)
+                        """, ownerSubject);
+            } else {
+                jdbc.queryForObject("""
+                        SELECT 1 FROM (SELECT pg_advisory_xact_lock(22015, hashtext(?))) AS owner_lock
+                        """, Integer.class, ownerSubject);
+            }
             Integer active = jdbc.queryForObject("""
                     SELECT count(*) FROM provider_enrollment_invites
                     WHERE owner_subject = ? AND consumed_at IS NULL AND revoked_at IS NULL

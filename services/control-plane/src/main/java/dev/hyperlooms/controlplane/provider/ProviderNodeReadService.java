@@ -29,10 +29,10 @@ public class ProviderNodeReadService {
                 """ + JobPlacement.ELIGIBLE_RECIPE + """
                        ) AS directml_recipe_id
                 FROM provider_nodes n
-                LEFT JOIN LATERAL (
-                    SELECT model, verification_state FROM provider_gpus
+                LEFT JOIN provider_gpus gpu ON gpu.node_id = n.id AND gpu.gpu_uuid = (
+                    SELECT gpu_uuid FROM provider_gpus
                     WHERE node_id = n.id ORDER BY reported_at DESC, gpu_uuid LIMIT 1
-                ) gpu ON true
+                )
                 WHERE n.owner_subject = ?
                 ORDER BY n.created_at DESC, n.id DESC LIMIT 50
                 """, (rs, row) -> new ProviderNodeView(

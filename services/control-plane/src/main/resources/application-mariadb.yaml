@@ -1,0 +1,18 @@
+# Only for the hosted private preview. PostgreSQL remains the default.
+spring:
+  datasource:
+    url: ${HYPERLOOMS_DATABASE_URL}
+    username: ${HYPERLOOMS_DATABASE_USER}
+    password: ${HYPERLOOMS_DATABASE_PASSWORD}
+    driver-class-name: org.mariadb.jdbc.Driver
+    hikari:
+      maximum-pool-size: ${HYPERLOOMS_DATABASE_POOL_SIZE:3}
+      minimum-idle: 0
+      max-lifetime: 45000
+      transaction-isolation: TRANSACTION_READ_COMMITTED
+      connection-init-sql: "SET time_zone = '+00:00', wait_timeout = 300"
+  flyway:
+    locations: classpath:db/mariadb
+  jpa:
+    hibernate:
+      ddl-auto: none

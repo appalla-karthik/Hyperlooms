@@ -5,6 +5,7 @@ import java.net.URI;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,6 +21,7 @@ import software.amazon.awssdk.services.s3.S3ClientBuilder;
 public class RequesterInputStorageConfiguration {
 
     @Bean(destroyMethod = "close")
+    @Profile("!mariadb")
     S3Client requesterInputS3Client(
             @Value("${hyperlooms.requester-api.storage.region:}") String region,
             @Value("${hyperlooms.requester-api.storage.endpoint:}") String endpoint,
@@ -61,6 +63,13 @@ public class RequesterInputStorageConfiguration {
     }
 
     @Bean
+    @Profile("mariadb")
+    MariaDbObjectStore privateDatabaseObjects(JdbcTemplate jdbc) {
+        return new MariaDbObjectStore(jdbc);
+    }
+
+    @Bean
+    @Profile("!mariadb")
     InputObjectStore requesterInputObjectStore(S3Client requesterInputS3Client,
             @Value("${hyperlooms.requester-api.storage.bucket:}") String bucket) {
         if (bucket == null || bucket.isBlank()) {

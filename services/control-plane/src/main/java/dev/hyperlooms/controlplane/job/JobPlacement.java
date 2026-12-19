@@ -50,8 +50,8 @@ public final class JobPlacement {
 
     public static final String ELIGIBLE_RECIPE = """
             SELECT r.id FROM workload_recipes r
-            JOIN provider_gpus g ON g.node_id = n.id
-            WHERE ? AND
+            CROSS JOIN provider_gpus g
+            WHERE g.node_id = n.id AND ? AND
             """ + DIRECT_ML + " AND " + READY + " LIMIT 1";
 
     // A private job cannot use the shared pool, even after disconnect, retry or ownership change.
