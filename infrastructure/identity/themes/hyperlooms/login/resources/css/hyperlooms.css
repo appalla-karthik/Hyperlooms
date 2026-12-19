@@ -176,6 +176,14 @@ html {
 #keycloak-bg .pf-v5-c-form {
   gap: 19px;
 }
+#keycloak-bg .pf-v5-c-check__label {
+  color: #f8f8fa;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#keycloak-bg .pf-v5-c-check__input {
+  accent-color: var(--orange);
+}
 #keycloak-bg :is(.pf-v5-c-form__label, .pf-v5-c-form__label-text) {
   font-size: 14px;
   font-weight: 520;
