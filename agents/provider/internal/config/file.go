@@ -104,6 +104,9 @@ func decodeConnectionFile(data []byte) (ConnectionFile, error) {
 	if decoder.Decode(new(any)) != io.EOF {
 		return ConnectionFile{}, fmt.Errorf("agent config file has trailing data")
 	}
+	if connection.SchemaVersion == 2 && validHosted(connection) {
+		return connection, nil
+	}
 	if connection.SchemaVersion != 1 || connection.GrpcAddress == "" ||
 		!canonicalNodeID.MatchString(connection.NodeID) {
 		return ConnectionFile{}, fmt.Errorf("agent config file has unsupported schema or incomplete identity")
@@ -154,10 +157,18 @@ func EnsureConnectionProfile(data []byte) error {
 	return nil
 }
 
+func validHosted(c ConnectionFile) bool {
+	return canonicalNodeID.MatchString(c.NodeID) && c.GrpcAddress == "" && c.ServerCA == "" && c.ClientCert == "" &&
+		filepath.IsAbs(c.ClientKey) && filepath.IsAbs(c.StateDir) && filepath.Dir(c.StateDir) != c.StateDir
+}
+
 // SaveConnection creates a new per-user connection profile after certificate
 // provisioning. It does not enable workload execution or replace an existing
 // profile; rotation requires an explicit later workflow.
 func SaveConnection(path string, connection ConnectionFile) error {
+	if connection.SchemaVersion == 2 && validHosted(connection) && filepath.IsAbs(path) {
+		return writeProfile(path, connection)
+	}
 	if path == "" || !filepath.IsAbs(path) || connection.SchemaVersion != 1 ||
 		!canonicalNodeID.MatchString(connection.NodeID) {
 		return fmt.Errorf("invalid connection profile target or identity")
@@ -201,6 +212,9 @@ func SaveConnection(path string, connection ConnectionFile) error {
 		time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) {
 		return fmt.Errorf("client certificate lacks the required provider identity, usage or validity")
 	}
+	return writeProfile(path, connection)
+}
+func writeProfile(path string, connection ConnectionFile) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return fmt.Errorf("create connection profile directory: %w", err)
 	}

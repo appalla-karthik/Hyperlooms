@@ -28,10 +28,17 @@ var (
 	ErrProfile = errors.New("Cannot save this device identity. Check your existing profile and local account permissions.")
 )
 
-// Pair accepts a single dashboard code. Only the public CSR leaves this device.
+// Pair accepts a single dashboard code. The private key stays on this device.
 func Pair(ctx context.Context, code string) (config.ConnectionFile, error) {
 	var empty config.ConnectionFile
 	code = strings.TrimSpace(code)
+	if strings.HasPrefix(code, "HL2-") {
+		root, err := DefaultRoot()
+		if err != nil {
+			return empty, ErrProfile
+		}
+		return pairHosted(ctx, code, root, hostedClient(), config.HostedOrigin)
+	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(code, "HL1-"))
 	if err != nil || len(raw) != 52 || len(code) != 74 || !strings.HasPrefix(code, "HL1-") {
 		return empty, ErrCode

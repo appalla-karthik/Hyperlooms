@@ -21,7 +21,10 @@ const (
 
 var canonicalNodeID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
+const HostedOrigin = "https://hyperlooms-core-mariadb.onrender.com"
+
 type Config struct {
+	Hosted                          bool
 	AgentID                         string
 	HealthAddress                   string
 	LogLevel                        string
@@ -68,6 +71,7 @@ func Load() (Config, error) {
 		}
 	}
 	cfg := Config{
+		Hosted:                          connection.SchemaVersion == 2,
 		AgentID:                         valueOrDefault("HYPERLOOMS_AGENT_ID", defaultAgentID),
 		HealthAddress:                   valueOrDefault("HYPERLOOMS_AGENT_HEALTH_ADDRESS", defaultHealthAddress),
 		LogLevel:                        valueOrDefault("HYPERLOOMS_LOG_LEVEL", defaultLogLevel),
@@ -90,7 +94,12 @@ func Load() (Config, error) {
 	if _, _, err := net.SplitHostPort(cfg.HealthAddress); err != nil {
 		return Config{}, fmt.Errorf("invalid HYPERLOOMS_AGENT_HEALTH_ADDRESS: %w", err)
 	}
-	if cfg.GrpcAddress != "" {
+	if cfg.Hosted {
+		if cfg.NodeID != connection.NodeID || cfg.ClientKey != connection.ClientKey ||
+			cfg.StateDir != connection.StateDir || cfg.ServerCA != "" || cfg.ClientCert != "" || cfg.GrpcAddress != "" {
+			return Config{}, fmt.Errorf("hosted presence cannot be combined with manual credentials")
+		}
+	} else if cfg.GrpcAddress != "" {
 		host, _, err := net.SplitHostPort(cfg.GrpcAddress)
 		if err != nil {
 			return Config{}, fmt.Errorf("invalid HYPERLOOMS_AGENT_GRPC_ADDRESS: %w", err)

@@ -62,12 +62,7 @@
       <aside class="sidebar" id="sidebar">
         <div class="brand-row">
           <a class="brand" href="#overview" aria-label="Hyperlooms home">
-            <svg width="30" height="30" viewBox="0 0 30 30" fill="currentColor" aria-hidden="true">
-              <path
-                d="M0 23 7 3h5L5 23z M7 27l7-20h5l-7 20z M15 23l7-20h5l-7 20z M22 27l4-11h4l-4 11z"
-              />
-            </svg>
-            <span>Hyperlooms</span></a
+            <b>h<span>yperlooms</span></b></a
           >
           <button class="icon-button mobile" id="close-nav" aria-label="Close navigation">
             <svg class="icon" aria-hidden="true"><use href="#i-close" /></svg>
@@ -222,14 +217,13 @@
               <div class="heading">
                 <h2 id="pairing-title">Connect this PC</h2>
                 <span class="subtle"
-                  ><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg> Private LAN</span
+                  ><svg class="icon" aria-hidden="true"><use href="#i-shield" /></svg> Private pairing</span
                 >
               </div>
               <div class="inside">
                 <form id="pair-form" class="identity-form">
                   <p>
-                    Paste the code from <strong>Link a machine</strong> in the owner dashboard. Both PCs
-                    must be on the same private network.
+                    Paste the code from <strong>Link a machine</strong> in the owner dashboard. Hosted codes work over the internet. LAN codes require the same private network.
                   </p>
                   <label for="pair-code">Pairing code</label>
                   <div class="identity-row">
@@ -240,7 +234,7 @@
                       autocomplete="off"
                       spellcheck="false"
                       maxlength="100"
-                      placeholder="Paste HL1- code"
+                      placeholder="Paste HL2- or HL1- code"
                       aria-describedby="pair-status"
                     /><button id="pair-button" class="primary" type="submit">
                       Connect this PC <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg>
@@ -429,7 +423,7 @@
                 </div>
                 <div>
                   <dt>Transport</dt>
-                  <dd>Outbound gRPC / mTLS</dd>
+                  <dd id="connection-transport">Outbound gRPC / mTLS</dd>
                 </div>
               </dl>
             </section>
@@ -591,8 +585,8 @@
             <div class="inside guide">
               <h2>Connect to a workspace</h2>
               <p>
-                Ask the owner to create a private LAN pairing code under Link a machine. Paste the entire
-                HL1- code in Pairing. A GPU is optional for connecting. The owner sees this PC online
+                Ask the owner to create a pairing code under Link a machine. Paste the entire
+                code in Pairing. A GPU is optional for connecting. The owner sees this PC online
                 after the agent authenticates.
               </p>
               <p>

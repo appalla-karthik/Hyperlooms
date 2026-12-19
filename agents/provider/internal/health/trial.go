@@ -25,6 +25,9 @@ type consoleSnapshot struct {
 
 func (s *Server) consoleStatus() consoleSnapshot {
 	data := consoleSnapshot{Snapshot: s.state.Get(), TrialSupported: s.trials != nil, TrialUntil: s.trialUntil.Load()}
+	if data.ControlPlane == config.HostedOrigin {
+		data.TrialSupported = false
+	}
 	if data.TrialSupported {
 		data.RecipeDigest = windowsdirectml.BuiltinDigest()
 	}
@@ -53,7 +56,7 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 	s.setupMu.RLock()
 	report := s.setupResult
 	s.setupMu.RUnlock()
-	if !s.runtimeSupported || s.trials == nil || s.shutdownRequested.Load() || s.trialUntil.Load() != 0 ||
+	if current.ControlPlane == config.HostedOrigin || !s.runtimeSupported || s.trials == nil || s.shutdownRequested.Load() || s.trialUntil.Load() != 0 ||
 		s.provisionBusy.Load() || s.setupBusy.Load() || !current.Ready || current.Connection != "connected" ||
 		current.NodeID != input.NodeID || report == nil || !report.LocalGpuSmokePass || report.GPUUUID != input.GPUUUID {
 		http.Error(w, "Connect this PC and pass the local GPU check before allowing a job.", http.StatusConflict)

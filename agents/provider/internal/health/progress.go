@@ -1,6 +1,7 @@
 package health
 
 import (
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/status"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
@@ -41,6 +42,9 @@ func buildSetupProgress(snapshot status.Snapshot, report *windowsdirectml.SetupR
 		if progress.Steps[2].State == "complete" {
 			progress.Steps[3].State = "complete"
 			progress.Steps[3].Detail = "The control plane accepted this device over mTLS."
+			if snapshot.ControlPlane == config.HostedOrigin {
+				progress.Steps[3].Detail = "The workspace verified this device's signed heartbeat. Job sharing is off."
+			}
 			progress.Stage = "connected"
 		}
 	case "connecting":
@@ -51,7 +55,7 @@ func buildSetupProgress(snapshot status.Snapshot, report *windowsdirectml.SetupR
 	case "disconnected":
 		if progress.Steps[2].State == "complete" {
 			progress.Steps[3].State = "attention"
-			progress.Steps[3].Detail = "Connection failed or ended. Check the diagnostic and LAN address."
+			progress.Steps[3].Detail = "Connection failed or ended. Check the connection details and your network."
 			progress.Stage = "connection_attention"
 		}
 	}

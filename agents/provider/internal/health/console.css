@@ -175,8 +175,14 @@ footer {
 }
 .brand {
   gap: 9px;
-  font-weight: 715;
-  font-size: 22px;
+  font-size: 26px;
+}
+.brand b {
+  font-weight: 740;
+}
+.brand b::after {
+  content: ".";
+  color: #ff753d;
   letter-spacing: -0.055em;
   line-height: 1.2;
 }

@@ -151,6 +151,8 @@ function render(data) {
   set("agent-id", data.agentId);
   set("agent-version", `Version ${data.version}`);
   set("node-id", data.nodeId || "Not enrolled");
+  const hosted = data.controlPlane?.startsWith("https://");
+  set("connection-transport", hosted ? "HTTPS / signed heartbeat" : "Outbound gRPC / mTLS");
   set("control-plane", data.controlPlane || "Not configured");
   set(
     "readiness",
@@ -168,7 +170,7 @@ function render(data) {
   );
   set(
     "certificate-expiry",
-    data.certificateExpiresAt ? date(data.certificateExpiresAt) : "Not installed",
+    hosted ? "Local device key" : data.certificateExpiresAt ? date(data.certificateExpiresAt) : "Not installed",
   );
   const certificateWarning = byId("certificate-warning");
   const expiry = data.certificateExpiresAt ? new Date(data.certificateExpiresAt).getTime() : NaN;
@@ -610,7 +612,7 @@ byId("pair-form").addEventListener("submit", async (event) => {
   if (/^[A-Za-z0-9_-]{43}$/.test(input.value.trim())) {
     set(
       "pair-status",
-      "This is a manual invitation token. Ask the owner for an HL1- code from a LAN workspace. Do not enter this token as a node ID.",
+      "This is a manual invitation token. Ask the owner for an HL2- or HL1- pairing code. Do not enter this token as a node ID.",
     );
     byId("pair-status").classList.add("failed");
     return;

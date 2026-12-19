@@ -1,6 +1,7 @@
 package status
 
 import (
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"slices"
 	"sync"
 	"time"
@@ -177,7 +178,11 @@ func (s *Store) Connected() {
 	s.snapshot.Ready = true
 	s.snapshot.LastConnected = &now
 	s.snapshot.LastError = ""
-	s.appendEvent("connection", "mTLS session authenticated")
+	if s.snapshot.ControlPlane == config.HostedOrigin {
+		s.appendEvent("connection", "Device signature verified by Hyperlooms")
+	} else {
+		s.appendEvent("connection", "mTLS session authenticated")
+	}
 }
 
 func (s *Store) Heartbeat() {

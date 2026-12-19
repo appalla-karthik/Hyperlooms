@@ -17,6 +17,7 @@ import (
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/containerruntime"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/health"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/preflight"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/session"
@@ -179,18 +180,26 @@ func run() int {
 		trials = make(chan config.Trial)
 		server.EnableTrialRequests(trials)
 	}
-	server.SetReady(cfg.GrpcAddress == "")
+	server.SetReady(cfg.GrpcAddress == "" && !cfg.Hosted)
+	runSession := func(current config.Config) {
+		if current.Hosted {
+			state.Configure(current.NodeID, config.HostedOrigin)
+			enrollment.RunHosted(ctx, current, server.SetReady, state)
+			return
+		}
+		session.Run(ctx, current, version, logger, server.SetReady, state, trials)
+	}
 	var workers sync.WaitGroup
 	workers.Add(1)
 	go func() {
 		defer workers.Done()
 		probeHardware(ctx, state)
 	}()
-	if cfg.GrpcAddress != "" {
+	if cfg.GrpcAddress != "" || cfg.Hosted {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			session.Run(ctx, cfg, version, logger, server.SetReady, state, trials)
+			runSession(cfg)
 		}()
 	} else {
 		activated := make(chan struct{}, 1)
@@ -214,7 +223,7 @@ func run() int {
 					state.Disconnected(fmt.Errorf("read installed connection: %w", err))
 					continue
 				}
-				if enrolled.GrpcAddress == "" {
+				if enrolled.GrpcAddress == "" && !enrolled.Hosted {
 					state.Disconnected(errors.New("installed connection is incomplete"))
 					continue
 				}
@@ -226,14 +235,16 @@ func run() int {
 					state.Disconnected(err)
 					continue
 				}
-				state.Configure(enrolled.NodeID, enrolled.GrpcAddress)
-				if expiresAt, expiryErr := config.ClientCertificateExpiry(enrolled.ClientCert); expiryErr == nil {
-					state.SetCertificateExpiry(expiresAt)
-				} else {
-					logger.Warn("client certificate expiry unavailable", "error", expiryErr)
+				if !enrolled.Hosted {
+					state.Configure(enrolled.NodeID, enrolled.GrpcAddress)
+					if expiresAt, expiryErr := config.ClientCertificateExpiry(enrolled.ClientCert); expiryErr == nil {
+						state.SetCertificateExpiry(expiresAt)
+					} else {
+						logger.Warn("client certificate expiry unavailable", "error", expiryErr)
+					}
 				}
 				server.SetReady(false)
-				session.Run(ctx, enrolled, version, logger, server.SetReady, state, trials)
+				runSession(enrolled)
 				if lock != nil {
 					if closeErr := lock.Close(); closeErr != nil {
 						logger.Error("release enrolled provider lock", "error", closeErr)
@@ -269,7 +280,7 @@ type startupServices struct {
 }
 
 func prepareAgent(ctx context.Context, cfg config.Config, services startupServices) (io.Closer, int, error) {
-	if cfg.GrpcAddress == "" {
+	if cfg.GrpcAddress == "" && !cfg.Hosted {
 		return nil, 0, nil
 	}
 	lock, err := services.acquire(cfg.StateDir)
