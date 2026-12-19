@@ -3,9 +3,11 @@ import { NextResponse } from "next/server";
 import * as oidc from "openid-client";
 import { consoleError } from "../console-redirect";
 import {
+  matchesWebHost,
   oidcConfig,
   seal,
   settings,
+  signupEnabled,
   transactionCookie,
 } from "@/lib/console-auth";
 
@@ -16,6 +18,8 @@ export async function GET(request: Request) {
     const registering =
       new URL(request.url).searchParams.get("mode") === "signup";
     const config = settings();
+    if (!matchesWebHost(request, config.origin)) return consoleError("origin");
+    if (registering && !signupEnabled()) return consoleError("private");
     const verifier = oidc.randomPKCECodeVerifier();
     const state = oidc.randomState();
     const nonce = oidc.randomNonce();
@@ -31,7 +35,15 @@ export async function GET(request: Request) {
     });
     (await cookies()).set(
       transactionCookie,
-      seal({ verifier, state, nonce, expiresAt: Date.now() + 900000 }),
+      seal({
+        origin: config.origin,
+        issuer: config.issuer,
+        clientId: config.clientId,
+        verifier,
+        state,
+        nonce,
+        expiresAt: Date.now() + 900000,
+      }),
       {
         httpOnly: true,
         secure: new URL(config.origin).protocol === "https:",
@@ -40,7 +52,10 @@ export async function GET(request: Request) {
         maxAge: 900,
       },
     );
-    return NextResponse.redirect(authorization);
+    return NextResponse.redirect(authorization, {
+      status: 303,
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch {
     return consoleError("unavailable");
   }

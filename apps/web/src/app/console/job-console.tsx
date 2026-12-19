@@ -52,7 +52,7 @@ export function JobConsole({
   noCapacity: boolean;
   onCompose: () => void;
   onClose: () => void;
-  onOverview?: (overview: JobOverview | null) => void;
+  onOverview?: (overview: JobOverview | null, expired?: boolean) => void;
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>({ recipes: [], jobs: [] });
   const [recipeId, setRecipeId] = useState("");
@@ -67,11 +67,13 @@ export function JobConsole({
   const [loadMessage, setLoadMessage] = useState("");
 
   const refresh = useCallback(async () => {
+    let expired = false;
     try {
       const response = await fetch("/api/console", { cache: "no-store" });
+      expired = response.status === 401;
       if (!response.ok)
         throw new Error(
-          response.status === 401
+          expired
             ? "Session expired. Sign in again."
             : "Control plane unavailable.",
         );
@@ -89,7 +91,7 @@ export function JobConsole({
       setSnapshot({ recipes: [], jobs: [] });
       setRecipeId("");
       setLoadError(true);
-      onOverview?.(null);
+      onOverview?.(null, expired);
       setLoadMessage(
         error instanceof Error ? error.message : "Could not load jobs",
       );
@@ -99,13 +101,14 @@ export function JobConsole({
   }, [onOverview]);
 
   useEffect(() => {
-    const initial = window.setTimeout(() => {
-      void refresh();
-    }, 0);
-    const timer = window.setInterval(() => {
-      void refresh();
-    }, 10000);
+    const update = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", update);
+    const initial = window.setTimeout(update, 0);
+    const timer = window.setInterval(update, 10000);
     return () => {
+      document.removeEventListener("visibilitychange", update);
       window.clearTimeout(initial);
       window.clearInterval(timer);
     };

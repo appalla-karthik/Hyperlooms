@@ -1,5 +1,10 @@
 import Link from "next/link";
-import { recentlySignedOut, sessionToken, settings } from "@/lib/console-auth";
+import {
+  recentlySignedOut,
+  hasSession,
+  settings,
+  signupEnabled,
+} from "@/lib/console-auth";
 import { WorkspaceClient } from "./workspace-client";
 import { Brand, Icon } from "./ui";
 import styles from "./console.module.css";
@@ -8,19 +13,35 @@ import gateway from "./gateway.module.css";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Workspace - Hyperlooms" };
 
+function authMessage(reason: string) {
+  switch (reason) {
+    case "expired":
+      return "Your sign-in link expired. Please start again.";
+    case "unavailable":
+      return "The sign-in service is unavailable. Please try again shortly.";
+    case "origin":
+      return "Open the published Hyperlooms site to sign in. This preview uses a different address.";
+    case "private":
+      return "Registration is closed during the private preview. Sign in with your test account.";
+    default:
+      return "We couldn’t complete sign-in. Please try again.";
+  }
+}
+
 export default async function ConsolePage({
   searchParams,
 }: {
   searchParams: Promise<{ auth?: string }>;
 }) {
   const { auth } = await searchParams;
-  let configured = true;
+  let config;
   try {
-    settings();
+    config = settings();
   } catch {
-    configured = false;
+    config = null;
   }
-  if (configured && (await sessionToken())) {
+  const signedIn = Boolean(config && (await hasSession()));
+  if (signedIn && config?.api) {
     const pairing = process.env.HYPERLOOMS_LAN_PAIRING_ENABLED;
     return (
       <WorkspaceClient
@@ -34,7 +55,7 @@ export default async function ConsolePage({
       />
     );
   }
-  const signedOut = !auth && (await recentlySignedOut());
+  const signedOut = !signedIn && !auth && (await recentlySignedOut());
   return (
     <main className={`${styles.shell} ${gateway.page}`}>
       <div className={gateway.landscape} aria-hidden="true">
@@ -84,7 +105,26 @@ export default async function ConsolePage({
         </Link>
       </header>
       <div className={gateway.content}>
-        {configured ? (
+        {signedIn ? (
+          <>
+            <h1>
+              Welcome to <em>Hyperlooms.</em>
+            </h1>
+            <p role="status">
+              You’re signed in. Machine pairing and jobs will be available when
+              the compute service is connected.
+            </p>
+            <form
+              action="/auth/logout"
+              method="post"
+              className={gateway.actions}
+            >
+              <button type="submit">
+                Sign out <Icon name="exit" />
+              </button>
+            </form>
+          </>
+        ) : config ? (
           <>
             {signedOut ? (
               <>
@@ -101,24 +141,24 @@ export default async function ConsolePage({
                   Sign in to your <em>workspace.</em>
                 </h1>
                 <p>
-                  Manage your machines, run approved AI jobs and view results.
+                  {config.api
+                    ? "Manage your machines, run approved AI jobs and view results."
+                    : "Use your Hyperlooms account to access the private preview."}
                 </p>
               </>
             )}
             {auth && (
               <p className={gateway.error} role="alert">
-                {auth === "expired"
-                  ? "Your sign-in link expired. Please start again."
-                  : auth === "unavailable"
-                    ? "The sign-in service is unavailable. Please try again shortly."
-                    : "We couldn’t complete sign-in. Please try again."}
+                {authMessage(auth)}
               </p>
             )}
             <div className={gateway.actions}>
               <a href="/auth/login">
                 Sign in to console <Icon name="arrow" />
               </a>
-              <a href="/auth/login?mode=signup">Create an account</a>
+              {signupEnabled() && (
+                <a href="/auth/login?mode=signup">Create an account</a>
+              )}
             </div>
           </>
         ) : (

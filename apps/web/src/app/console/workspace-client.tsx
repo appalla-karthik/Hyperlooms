@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { JobConsole } from "./job-console";
 import { ProviderConsole } from "./provider-console";
 import { Brand, Icon, Loom, Modal, type IconName } from "./ui";
@@ -29,6 +29,20 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
   const [target, setTarget] = useState<JobTarget | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNav, setMobileNav] = useState(false);
+  const [jobsExpired, setJobsExpired] = useState(false);
+  const [providersExpired, setProvidersExpired] = useState(false);
+  const onJobs = useCallback((value: JobOverview | null, expired = false) => {
+    setJobs(value);
+    setJobsExpired(expired);
+  }, []);
+  const onProviders = useCallback(
+    (value: ProviderOverview | null, expired = false) => {
+      setProviders(value);
+      setProvidersExpired(expired);
+    },
+    [],
+  );
+  const expired = jobsExpired || providersExpired;
   const unavailable = jobs === null || providers === null;
   const ready = jobs && providers;
   const overview = view === "overview";
@@ -187,11 +201,13 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
               data-state={unavailable ? "error" : ready ? "ready" : "loading"}
             >
               <i />
-              {unavailable
-                ? "Service issue"
-                : ready
-                  ? "API connected"
-                  : "Connecting"}
+              {expired
+                ? "Session expired"
+                : unavailable
+                  ? "Reconnecting"
+                  : ready
+                    ? "API connected"
+                    : "Connecting"}
             </div>
             <button
               className={styles.iconButton}
@@ -254,8 +270,14 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
             </section>
             {unavailable && (
               <p className={styles.warning} role="status">
-                Some data is unavailable. Check your connection or{" "}
-                <a href="/auth/login">sign in again</a>.
+                {expired ? (
+                  <>
+                    Your session has ended.{" "}
+                    <a href="/auth/login">Sign in again</a> to continue.
+                  </>
+                ) : (
+                  "Workspace data is temporarily unavailable. Retrying automatically."
+                )}
               </p>
             )}
             {overview && (
@@ -287,7 +309,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
                 composing={tool === "submit"}
                 onCompose={() => open("submit")}
                 onClose={() => open(null)}
-                onOverview={setJobs}
+                onOverview={onJobs}
               />
               <ProviderConsole
                 view={view}
@@ -296,7 +318,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
                 mode={pairingMode}
                 onPair={() => open("pair")}
                 onClose={() => open(null)}
-                onOverview={setProviders}
+                onOverview={onProviders}
               />
             </div>
           </div>

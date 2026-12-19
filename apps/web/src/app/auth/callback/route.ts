@@ -4,6 +4,7 @@ import * as oidc from "openid-client";
 import { consoleError } from "../console-redirect";
 import {
   LoginTransaction,
+  matchesWebHost,
   oidcConfig,
   setSession,
   settings,
@@ -29,16 +30,21 @@ export async function GET(request: Request) {
   }
   try {
     const config = settings();
-    const callback = new URL(request.url);
+    const incoming = new URL(request.url);
     if (
-      callback.origin !== config.origin ||
-      callback.pathname !== "/auth/callback"
+      !matchesWebHost(request, config.origin) ||
+      incoming.pathname !== "/auth/callback" ||
+      saved.origin !== config.origin ||
+      saved.issuer !== config.issuer ||
+      saved.clientId !== config.clientId
     ) {
       return NextResponse.json(
         { error: "Invalid callback origin" },
         { status: 400 },
       );
     }
+    const callback = new URL("/auth/callback", config.origin);
+    callback.search = incoming.search;
     const tokens = await oidc.authorizationCodeGrant(
       await oidcConfig(),
       callback,
@@ -57,8 +63,20 @@ export async function GET(request: Request) {
     ) {
       throw new Error("Identity token is incomplete");
     }
-    await setSession(tokens.access_token, tokens.expires_in, tokens.id_token);
-    return NextResponse.redirect(new URL("/console", config.origin));
+    await setSession(
+      tokens.access_token,
+      tokens.expires_in,
+      tokens.id_token,
+      tokens.refresh_token,
+      tokens.claims()?.sub,
+    );
+    return NextResponse.redirect(new URL("/console", config.origin), {
+      status: 303,
+      headers: {
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
   } catch {
     return consoleError("failed");
   }

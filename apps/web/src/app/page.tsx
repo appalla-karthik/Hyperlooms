@@ -1,7 +1,7 @@
 import { NetworkExperience } from "@/components/network-experience";
 import { SiteHeader } from "@/components/site-header";
 import { LoomMark } from "@/components/loom-artwork";
-import { sessionToken } from "@/lib/console-auth";
+import { hasSession, signupEnabled } from "@/lib/console-auth";
 import { hardware } from "@/lib/foundation-capabilities";
 
 const repository = "https://github.com/appalla-karthik/Hyperlooms";
@@ -34,13 +34,14 @@ const questions = [
 ];
 
 export default async function Home() {
-  const signedIn = Boolean(await sessionToken());
+  const signedIn = Boolean(await hasSession());
+  const canRegister = signupEnabled();
   return (
     <>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <SiteHeader signedIn={signedIn} />
+      <SiteHeader signedIn={signedIn} canRegister={canRegister} />
       <a
         className="development-label floating-development-label"
         href="#progress"
@@ -270,9 +271,19 @@ export default async function Home() {
           </h2>
           <a
             className="button button-primary"
-            href={signedIn ? "/console" : "/auth/login?mode=signup"}
+            href={
+              signedIn
+                ? "/console"
+                : canRegister
+                  ? "/auth/login?mode=signup"
+                  : "/auth/login"
+            }
           >
-            {signedIn ? "Open workspace" : "Create your account"}{" "}
+            {signedIn
+              ? "Open workspace"
+              : canRegister
+                ? "Create your account"
+                : "Sign in to console"}{" "}
             <span aria-hidden="true">↗</span>
           </a>
           <p className="closing-note">

@@ -13,7 +13,13 @@ Authoritative scheduling, trust, and accounting rules belong to the Spring Boot 
 
 ## Requester console setup
 
-The console needs the requester API, S3 storage, and a real OIDC issuer. For loopback development, use the [Keycloak profile](../../infrastructure/identity/README.md). Set `HYPERLOOMS_WEB_ORIGIN`, `HYPERLOOMS_WEB_API_ORIGIN`, `HYPERLOOMS_WEB_OIDC_ISSUER`, `HYPERLOOMS_WEB_OIDC_CLIENT_ID`, and a fresh 32-byte base64 `HYPERLOOMS_WEB_SESSION_KEY` in the web process. To generate the key in PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`. Use `HYPERLOOMS_WEB_ALLOW_INSECURE_LOCAL=true` only for literal localhost/127.0.0.1 HTTP development. The session expires with the access token; sign in again rather than storing a refresh token in the browser.
+For [private hosted sign-in](../../docs/development/hosted-backend.md), omit
+`HYPERLOOMS_WEB_API_ORIGIN` until the real compute API is available. This
+provides a signed-in landing page with sign-out and no compute requests.
+Hosted registration defaults to off. Set `HYPERLOOMS_WEB_SIGNUP_ENABLED=true`
+only after the realm supports registration and verified email delivery.
+
+The console needs the requester API, S3 storage, and a real OIDC issuer. For loopback development, use the [Keycloak profile](../../infrastructure/identity/README.md). Set `HYPERLOOMS_WEB_ORIGIN`, `HYPERLOOMS_WEB_API_ORIGIN`, `HYPERLOOMS_WEB_OIDC_ISSUER`, `HYPERLOOMS_WEB_OIDC_CLIENT_ID`, and a fresh 32-byte base64 `HYPERLOOMS_WEB_SESSION_KEY` in the web process. To generate the key in PowerShell: `[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`. Use `HYPERLOOMS_WEB_ALLOW_INSECURE_LOCAL=true` only for literal localhost/127.0.0.1 HTTP development. On the single-process preview, renewable sessions use encrypted HttpOnly handles. Refresh tokens stay in a bounded server-side store. The app renews active access tokens before expiry and signs out on logout, grant rejection, process restart or the eight-hour limit. Without a refresh grant the session ends with the access token. Use shared server-side session storage before enabling multiple web processes.
 
 Use **Get started** to register locally or **Sign in** to use an existing account. For existing local realms and password reset, see the [accounts guide](../../infrastructure/identity/README.md#accounts-and-recovery). An operator must approve the bounded recipe and qualify a provider before a queued job can run. The console deliberately disables submission when no approved recipe exists. It accepts one `request.json` input and builds the canonical v1 manifest server-side. No browser receives S3 credentials or access tokens. The Spring API remains the authority for ownership, scopes and lifecycle decisions.
 

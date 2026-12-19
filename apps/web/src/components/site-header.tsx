@@ -1,7 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 
-export function SiteHeader({ signedIn }: { signedIn: boolean }) {
+export function SiteHeader({
+  signedIn,
+  canRegister,
+}: {
+  signedIn: boolean;
+  canRegister: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [onLight, setOnLight] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -81,10 +87,20 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
           )}
           <a
             className="header-cta"
-            href={signedIn ? "/console" : "/auth/login?mode=signup"}
+            href={
+              signedIn
+                ? "/console"
+                : canRegister
+                  ? "/auth/login?mode=signup"
+                  : "https://github.com/appalla-karthik/Hyperlooms"
+            }
             onClick={() => setOpen(false)}
           >
-            {signedIn ? "Open workspace" : "Get started"}{" "}
+            {signedIn
+              ? "Open workspace"
+              : canRegister
+                ? "Get started"
+                : "Explore GitHub"}{" "}
             <span aria-hidden="true">↗</span>
           </a>
         </nav>

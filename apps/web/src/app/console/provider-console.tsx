@@ -42,7 +42,7 @@ export function ProviderConsole({
   pairing: boolean;
   onPair: () => void;
   onClose: () => void;
-  onOverview?: (overview: ProviderOverview | null) => void;
+  onOverview?: (overview: ProviderOverview | null, expired?: boolean) => void;
 }) {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
@@ -164,6 +164,13 @@ export function ProviderConsole({
         method: "POST",
         cache: "no-store",
       });
+      if (response.status === 401) {
+        setInviteError(
+          "Your session has ended. Close this dialog and sign in again.",
+        );
+        onOverview?.(null, true);
+        return;
+      }
       if (response.status === 404) {
         setInviteError("Private pairing is not enabled on this control plane.");
         return;
@@ -187,10 +194,12 @@ export function ProviderConsole({
   }
 
   const refresh = useCallback(async () => {
+    let expired = false;
     try {
       const response = await fetch("/api/console/providers", {
         cache: "no-store",
       });
+      expired = response.status === 401;
       if (!response.ok) throw new Error("Provider status unavailable");
       const next = (await response.json()) as Provider[];
       setProviders(next);
@@ -198,8 +207,12 @@ export function ProviderConsole({
       setError("");
     } catch {
       setProviders([]);
-      onOverview?.(null);
-      setError("Could not refresh provider status. Try again shortly.");
+      onOverview?.(null, expired);
+      setError(
+        expired
+          ? "Sign in to see your machines."
+          : "Could not refresh provider status. Trying again shortly.",
+      );
     } finally {
       setLoading(false);
     }
@@ -221,12 +234,15 @@ export function ProviderConsole({
 
   useEffect(() => {
     const update = () => {
+      if (document.hidden) return;
       void refresh();
       void loadInvitations();
     };
+    document.addEventListener("visibilitychange", update);
     const initial = window.setTimeout(update, 0);
     const timer = window.setInterval(update, waiting ? 2500 : 10000);
     return () => {
+      document.removeEventListener("visibilitychange", update);
       window.clearTimeout(initial);
       window.clearInterval(timer);
     };

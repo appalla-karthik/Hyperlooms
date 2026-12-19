@@ -408,6 +408,7 @@ test("hosted pairing hides a redeemed code and waits for verified presence", asy
     }),
   );
   await page.goto("/console");
+  await expect(page.getByText("No machines linked")).toBeVisible();
   await page
     .getByRole("button", { name: "Link a machine", exact: true })
     .last()
@@ -425,4 +426,45 @@ test("hosted pairing hides a redeemed code and waits for verified presence", asy
   });
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("service outages retry without asking for login, while expired sessions need sign-in", async ({
+  page,
+}) => {
+  test.skip(
+    Boolean(process.env.PLAYWRIGHT_BASE_URL),
+    "Needs isolated local preview",
+  );
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  let status = 503;
+  await page.route("**/api/console/providers", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route("**/api/console/providers/invites", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route("**/api/console", (route) =>
+    route.fulfill({ status, json: { recipes: [], jobs: [] } }),
+  );
+  await page.goto("/console");
+  await expect(page.getByText(/Retrying automatically/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /sign in again/i })).toHaveCount(
+    0,
+  );
+  status = 200;
+  await page.getByTitle("Refresh jobs").click();
+  await expect(page.getByText("API connected")).toBeVisible();
+  status = 401;
+  await page.getByTitle("Refresh jobs").click();
+  await expect(
+    page.getByRole("link", { name: /sign in again/i }),
+  ).toBeVisible();
 });
