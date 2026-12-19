@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("mariadb")
 @SpringBootTest(properties = {
         "hyperlooms.requester-api.enabled=true",
+        "hyperlooms.hosted-pairing.enabled=true",
         "hyperlooms.requester-api.issuer-uri=https://issuer.example/realms/test",
         "hyperlooms.requester-api.jwk-set-uri=https://issuer.example/realms/test/certs",
         "hyperlooms.requester-api.audience=hyperlooms-api"
@@ -32,6 +33,7 @@ class MariaDbPreviewIntegrationTest {
     private final String owner = "oidc:" + "a".repeat(64);
     private final String other = "oidc:" + "b".repeat(64);
 
+    @Autowired dev.hyperlooms.controlplane.provider.HostedPresenceController hosted;
     @Autowired JdbcTemplate jdbc;
     @Autowired ProviderEnrollmentService invites;
     @Autowired ProviderNodeReadService machines;
@@ -122,5 +124,49 @@ class MariaDbPreviewIntegrationTest {
         var cleaner = new StagingCleanupService(jdbc, transactions, objects, java.time.Duration.ofDays(1));
         assertThat(cleaner.cleanNext().orElseThrow().deleted()).isPositive();
         assertThat(objects.list("jobs/" + id + "/verified/", 2)).isNotEmpty();
+    }
+
+    private static String sign(java.security.KeyPair key, String message) throws Exception {
+        var signer = java.security.Signature.getInstance("Ed25519");
+        signer.initSign(key.getPrivate());
+        signer.update(message.getBytes(StandardCharsets.US_ASCII));
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(signer.sign());
+    }
+
+    @Test
+    void hostedPresenceIsOwnerScopedAndCannotRunWork() throws Exception {
+        var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var key = generator.generateKeyPair();
+        var wrongKey = generator.generateKeyPair();
+        var encoder = java.util.Base64.getUrlEncoder().withoutPadding();
+        String pub = encoder.encodeToString(key.getPublic().getEncoded());
+        var invite = invites.issueHostedInvite(owner);
+        String code = invite.token();
+        var denied = dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class;
+        assertThatThrownBy(() -> invites.redeemInvite(code.substring(4))).isInstanceOf(denied);
+        assertThatThrownBy(() -> hosted.pair(code, pub, sign(wrongKey, "HL2/pair/" + code))).isInstanceOf(denied);
+        String proof = sign(key, "HL2/pair/" + code);
+        UUID id = hosted.pair(code, pub, proof).getBody().nodeId();
+        assertThat(hosted.pair(code, pub, proof).getBody().nodeId()).isEqualTo(id);
+        assertThatThrownBy(() -> hosted.pair(code, encoder.encodeToString(wrongKey.getPublic().getEncoded()),
+                sign(wrongKey, "HL2/pair/" + code))).isInstanceOf(denied);
+        assertThat(machines.recentOwned(owner).get(0).connectionState()).isEqualTo("OFFLINE");
+        long time = System.currentTimeMillis();
+        String beat = "HL2/heartbeat/" + id + "/" + time;
+        assertThatThrownBy(() -> hosted.heartbeat(id, time, sign(wrongKey, beat))).isInstanceOf(denied);
+        hosted.heartbeat(id, time, sign(key, beat));
+        var view = machines.recentOwned(owner).get(0);
+        assertThat(view.connectionState()).isEqualTo("ONLINE");
+        assertThat(view.availabilityState()).isEqualTo("OFFLINE");
+        assertThat(view.directMlRecipeId()).isNull();
+        assertThat(machines.recentOwned(other)).isEmpty();
+        assertThatThrownBy(() -> hosted.heartbeat(id, time, sign(key, beat))).isInstanceOf(denied);
+        assertThatThrownBy(() -> hosted.pair(code, pub, proof)).isInstanceOf(denied);
+        jdbc.update("UPDATE provider_nodes SET last_seen_at = CURRENT_TIMESTAMP - INTERVAL 100 SECOND WHERE id = ?", id);
+        assertThat(machines.recentOwned(owner).get(0).connectionState()).isEqualTo("OFFLINE");
+        jdbc.update("UPDATE provider_nodes SET enrollment_state = 'REVOKED' WHERE id = ?", id);
+        assertThatThrownBy(() -> hosted.heartbeat(id, time + 1,
+                sign(key, "HL2/heartbeat/" + id + "/" + (time + 1)))).isInstanceOf(denied);
+        assertThat(jobs.approvedRecipes()).extracting("name").contains("windows-directml-linear-regression-v1-test");
     }
 }

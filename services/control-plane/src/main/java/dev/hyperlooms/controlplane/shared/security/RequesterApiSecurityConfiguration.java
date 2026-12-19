@@ -43,6 +43,9 @@ public class RequesterApiSecurityConfiguration {
                             "/actuator/health/**", "/actuator/info", "/v3/api-docs/**",
                             "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     if (enabled) {
+                        // The hosted controller validates one-use codes and device signatures.
+                        auth.requestMatchers(HttpMethod.POST, "/api/v1/presence/pair",
+                                "/api/v1/presence/heartbeat").permitAll();
                         auth.requestMatchers(HttpMethod.POST, "/api/v1/jobs")
                                 .hasAuthority("SCOPE_jobs:write");
                         auth.requestMatchers(HttpMethod.PUT, "/api/v1/jobs/*/inputs/**")

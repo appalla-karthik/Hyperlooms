@@ -28,6 +28,9 @@ import org.springframework.web.server.ResponseStatusException;
 @ConditionalOnProperty(name = "hyperlooms.requester-api.enabled", havingValue = "true")
 public class ProviderNodeController {
 
+    @Value("${hyperlooms.hosted-pairing.enabled:false}")
+    private boolean hosted;
+
     private final ProviderNodeReadService reads;
     private final ProviderEnrollmentService enrollment;
     private final ProviderNodeNamingService naming;
@@ -86,7 +89,8 @@ public class ProviderNodeController {
         try {
             String owner = RequesterIdentity.fromVerifiedJwt(jwt);
             var server = pairing.getIfAvailable();
-            ProviderEnrollmentInvite issued = server == null ? enrollment.issueOwnerInvite(owner) : server.issue(owner);
+            ProviderEnrollmentInvite issued = server != null ? server.issue(owner)
+                    : hosted ? enrollment.issueHostedInvite(owner) : enrollment.issueOwnerInvite(owner);
             return ResponseEntity.status(HttpStatus.CREATED)
                     .header("Cache-Control", "no-store")
                     .body(issued);

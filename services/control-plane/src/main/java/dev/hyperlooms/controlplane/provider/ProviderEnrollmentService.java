@@ -82,6 +82,17 @@ public class ProviderEnrollmentService {
         });
     }
 
+    static final String HOSTED_MARKER = sha256("hyperlooms-hosted-presence-v2");
+
+    public ProviderEnrollmentInvite issueHostedInvite(String owner) {
+        return transactions.execute(status -> {
+            var invite = issueOwnerInvite(owner);
+            jdbc.update("UPDATE provider_enrollment_invites SET pairing_server_sha256 = ? WHERE id = ?",
+                    HOSTED_MARKER, invite.inviteId());
+            return new ProviderEnrollmentInvite(invite.inviteId(), "HL2-" + invite.token(), invite.expiresAt());
+        });
+    }
+
     /** Bounded owner-scoped history for the pairing workspace; never selects token material. */
     public List<ProviderInviteView> recentOwnerInvites(String ownerSubject) {
         requireVerifiedOwner(ownerSubject);

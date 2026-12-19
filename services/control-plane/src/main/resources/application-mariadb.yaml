@@ -16,3 +16,7 @@ spring:
   jpa:
     hibernate:
       ddl-auto: none
+
+hyperlooms:
+  hosted-pairing:
+    enabled: ${HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED:false}
