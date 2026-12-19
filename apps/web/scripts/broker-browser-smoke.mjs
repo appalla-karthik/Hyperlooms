@@ -42,6 +42,14 @@ try {
         await link.isVisible(),
         prompt + " missing " + name + " button",
       );
+      assert.match(
+        await link.getAttribute("aria-label"),
+        new RegExp(name, "i"),
+      );
+      assert.ok(
+        await link.locator("img").evaluate((icon) => icon.naturalWidth > 0),
+        prompt + " missing " + name + " icon",
+      );
       const broker = new URL(await link.getAttribute("href"), issuer);
       assert.equal(broker.origin, "http://localhost:8180");
       const result = await page.request.get(broker.href, { maxRedirects: 0 });
@@ -60,6 +68,35 @@ try {
       const scopes = location.searchParams.get("scope")?.split(/[ ,]+/) ?? [];
       assert.ok(scopes.includes(name === "github" ? "user:email" : "email"));
       assert.ok(!location.searchParams.has("client_secret"));
+    }
+    await page.evaluate(() => document.fonts.ready);
+    for (const [width, height] of [
+      [390, 844],
+      [1310, 652],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const google = await page.locator("#social-google").boundingBox();
+      const github = await page.locator("#social-github").boundingBox();
+      assert.equal(google.y, github.y, prompt + " provider buttons stacked");
+      assert.ok(
+        google.x + google.width <= github.x,
+        "provider buttons overlap",
+      );
+      assert.equal(
+        await page.locator("#kc-social-providers a > span:visible").count(),
+        0,
+        "provider links should show only their icons",
+      );
+      for (const box of [google, github]) {
+        assert.ok(box.width >= 100 && box.height >= 44);
+        assert.ok(box.y + box.height <= height, prompt + " provider offscreen");
+      }
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollHeight <= innerHeight,
+        ),
+        prompt + " page overflows at " + width + "x" + height,
+      );
     }
     const art = page.locator(".tapestry");
     assert.equal(

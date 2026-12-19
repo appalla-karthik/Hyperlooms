@@ -334,39 +334,90 @@ html {
 #keycloak-bg .pf-v5-c-login__main-footer .pf-v5-u-color-200 {
   color: var(--muted) !important;
 }
+#keycloak-bg:has(#kc-social-providers) #kc-header-wrapper {
+  margin-bottom: 0;
+}
+#keycloak-bg .kc-login-divider:has(+ #kc-social-providers) {
+  margin: 12px 0;
+}
+#keycloak-bg .kc-login-divider:has(+ #kc-social-providers)::before,
+#keycloak-bg .kc-login-divider:has(+ #kc-social-providers)::after {
+  border-color: #38383b;
+}
+/* PatternFly's spacing and alignment utilities are marked important. */
 #keycloak-bg #kc-social-providers ul {
-  display: grid;
-  gap: 10px;
-  margin: 12px 0 0;
-  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0 !important;
   list-style: none;
+}
+#keycloak-bg #kc-social-providers li {
+  margin: 0;
+  padding: 0 !important;
+  flex: 1 1 120px;
+  max-width: calc(50% - 6px);
 }
 #keycloak-bg #kc-social-providers a {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: center !important;
   gap: 10px;
   padding: 10px 16px;
-  min-height: 46px;
+  min-height: 48px;
   width: 100%;
-  background: #1a1a1d;
+  background: linear-gradient(#ffffff08, transparent) #18181b;
   color: #fafafa;
-  border: 1px solid #3d3d44;
-  border-radius: 8px;
+  border: 1px solid #414145;
+  border-radius: 999px;
+  box-shadow: inset 0 1px #ffffff08;
   font-size: 15px;
+  transition:
+    background-color 150ms,
+    border-color 150ms;
 }
-#keycloak-bg #kc-social-providers a:hover {
-  background: #242427;
-  border-color: #777780;
+/* Echo the landscape's pixel texture at the ends, leaving the marks clear. */
+#keycloak-bg #kc-social-providers a:has(img)::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: radial-gradient(circle, currentColor 0.8px, transparent 1px)
+    center / 6px 6px;
+  mask-image: linear-gradient(90deg, black, transparent 36% 64%, black);
+  opacity: 0.18;
+  pointer-events: none;
+}
+/* Keycloak labels each link with aria-label. Keep the text for unknown providers. */
+#keycloak-bg
+  #kc-social-providers
+  :is(#social-google, #social-github):has(img)
+  > span {
+  display: none;
+}
+#keycloak-bg #kc-social-providers a:is(:hover, :focus-visible) {
+  background-color: #292321;
+  border-color: var(--orange);
   text-decoration: none;
 }
+#keycloak-bg #kc-social-providers a:is(:hover, :focus-visible)::before {
+  color: var(--orange);
+  opacity: 0.5;
+}
 #keycloak-bg #kc-social-providers img {
-  width: 19px;
-  height: 19px;
+  position: static;
+  transform: none;
+  width: 24px;
+  height: 24px;
   margin: 0;
 }
 #keycloak-bg #social-github img {
   filter: invert(1);
+}
+#keycloak-bg #kc-social-providers + #kc-info {
+  margin-top: 18px;
 }
 #keycloak-bg .pf-v5-c-form__label-required {
   color: #ff9b6d;
@@ -468,5 +519,50 @@ html {
   }
   #keycloak-bg #kc-page-title {
     margin-bottom: 26px;
+  }
+}
+@media (max-height: 800px), (max-width: 830px) {
+  #keycloak-bg:has(#kc-social-providers) #kc-register-form {
+    row-gap: 10px;
+  }
+  #keycloak-bg:has(#kc-social-providers) #kc-register-form .instruction {
+    font-size: 14px;
+    line-height: 1.4;
+    margin-bottom: 0;
+  }
+  #keycloak-bg:has(#kc-social-providers) #kc-header {
+    margin-bottom: 18px;
+  }
+}
+@media (width > 830px) and (max-height: 800px) {
+  #keycloak-bg:has(#kc-social-providers) .pf-v5-c-login__container {
+    padding-block: 16px;
+  }
+}
+@media (max-height: 640px) {
+  #keycloak-bg:has(#kc-social-providers) #kc-header {
+    margin-bottom: 12px;
+  }
+  #keycloak-bg .kc-login-divider:has(+ #kc-social-providers) {
+    margin: 7px 0;
+  }
+  #keycloak-bg:has(#kc-social-providers)
+    #kc-register-form
+    .pf-v5-c-form__group-label {
+    padding-bottom: 3px !important;
+  }
+  #keycloak-bg:has(#kc-social-providers) #kc-register-form {
+    row-gap: 7px;
+  }
+  #keycloak-bg:has(#kc-social-providers) #kc-page-title {
+    font-size: 34px;
+  }
+}
+@media (max-width: 830px) {
+  #keycloak-bg:has(#kc-social-providers) {
+    --sky: clamp(64px, 100svh - 640px, 220px);
+  }
+  #keycloak-bg:has(#kc-social-providers) .pf-v5-c-login__container {
+    padding-block: calc(var(--sky) + 26px) 16px;
   }
 }
