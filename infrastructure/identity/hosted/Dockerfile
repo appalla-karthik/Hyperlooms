@@ -4,10 +4,24 @@ RUN apk add --no-cache openssh-client-default && mkdir /client \
     && cp -L /usr/bin/ssh /usr/lib/libcrypto.so.3 /usr/lib/libz.so.1 /client/ \
     && cp -L /lib/ld-musl-*.so.1 /client/loader
 
-FROM quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222 AS base
+FROM quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222 AS keycloak
+
+FROM eclipse-temurin:17-jdk-jammy@sha256:96ac8197b2cbc2bb0f9fbcbf91dbb0015f43b3c76a1cb351892da12e7bb91bed AS mail-build
+COPY --from=keycloak /opt/keycloak/lib/lib/main/ /kc/lib/
+COPY hosted/mail/HyperloomsEmailFactory.java hosted/mail/MailTest.java /src/
+RUN mkdir -p /classes/META-INF/services \
+    && javac -proc:none -classpath '/kc/lib/*' -d /classes /src/HyperloomsEmailFactory.java \
+    && echo dev.hyperlooms.identity.HyperloomsEmailFactory > /classes/META-INF/services/org.keycloak.email.EmailSenderProviderFactory \
+    && jar cf /hyperlooms-mail.jar -C /classes . \
+    && javac -proc:none -classpath '/kc/lib/*:/hyperlooms-mail.jar' -d /tests /src/MailTest.java \
+    && java -classpath '/kc/lib/*:/hyperlooms-mail.jar:/tests' dev.hyperlooms.identity.MailTest \
+    && touch -m --date=@1743465600 /hyperlooms-mail.jar
+
+FROM keycloak AS base
 ARG KC_DB
 ENV KC_DB=${KC_DB} KC_HEALTH_ENABLED=true
-RUN /opt/keycloak/bin/kc.sh build
+COPY --from=mail-build --chown=1000:0 /hyperlooms-mail.jar /opt/keycloak/providers/
+RUN /opt/keycloak/bin/kc.sh build --spi-email-sender--provider=hyperlooms
 COPY --chown=1000:0 themes/hyperlooms/ /opt/keycloak/themes/hyperlooms/
 COPY --chown=1000:0 hosted/hyperlooms-realm.json /opt/keycloak/data/import/hyperlooms-realm.json
 RUN sed -i 's|http://localhost:3000/|https://hyperlooms.adrsk.com/|g' /opt/keycloak/themes/hyperlooms/login/messages/messages_en.properties

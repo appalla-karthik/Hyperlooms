@@ -1,5 +1,7 @@
 # Local OIDC identity provider
 
+For the hosted realm on Render Free, see [verification and recovery over HTTPS](hosted/mail/README.md).
+
 The optional `identity-provider` Compose profile runs a real Keycloak 26.8.2 issuer on **127.0.0.1:8180 only**. It imports a local-development realm with a public OIDC client, PKCE S256, an explicit `hyperlooms-api` access-token audience, and `jobs:read` / `jobs:write` scopes. Local self-registration is enabled. There are no committed user accounts or client secrets. The direct password grant exists only to automate a loopback smoke test. Do not expose this `start-dev` instance or its example admin password to a network.
 
 Start the identity service:
