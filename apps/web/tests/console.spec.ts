@@ -364,17 +364,15 @@ test("hosted pairing hides a redeemed code and waits for verified presence", asy
     Boolean(process.env.PLAYWRIGHT_BASE_URL),
     "Needs isolated local preview",
   );
-  await page
-    .context()
-    .addCookies([
-      {
-        name: "hl_session",
-        value: testSessionCookie(),
-        url: "http://127.0.0.1:3100",
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-    ]);
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
   const id = "cafe0000-0000-4000-8000-000000000099";
   const invite = {
     inviteId: id,
