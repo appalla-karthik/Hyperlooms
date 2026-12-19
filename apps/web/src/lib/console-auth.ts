@@ -158,7 +158,7 @@ export function unseal<T>(encoded: string | undefined): T | null {
   }
 }
 
-export async function oidcConfig() {
+export async function oidcConfig(httpsTimeoutSeconds = 65) {
   const config = settings();
   const issuer = new URL(config.issuer);
   return oidc.discovery(
@@ -168,7 +168,7 @@ export async function oidcConfig() {
     oidc.None(),
     issuer.protocol === "http:"
       ? { execute: [oidc.allowInsecureRequests], timeout: 10 }
-      : { timeout: 65 },
+      : { timeout: httpsTimeoutSeconds },
   );
 }
 

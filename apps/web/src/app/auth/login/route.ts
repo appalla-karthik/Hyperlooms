@@ -24,7 +24,9 @@ export async function GET(request: Request) {
     const state = oidc.randomState();
     const nonce = oidc.randomNonce();
     const challenge = await oidc.calculatePKCECodeChallenge(verifier);
-    const authorization = oidc.buildAuthorizationUrl(await oidcConfig(), {
+    // Render Free can take over a minute to wake Keycloak on the first visit.
+    // Only initial discovery gets the extra time, never token exchanges.
+    const authorization = oidc.buildAuthorizationUrl(await oidcConfig(120), {
       redirect_uri: `${config.origin}/auth/callback`,
       scope: "openid jobs:read jobs:write",
       prompt: registering ? "create" : "login",

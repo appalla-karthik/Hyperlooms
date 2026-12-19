@@ -36,6 +36,12 @@ vi.mock("openid-client", () => ({
     serverMetadata: () => ({ end_session_endpoint: issuer + "/logout" }),
   })),
   None: () => undefined,
+  randomPKCECodeVerifier: () => "verifier",
+  randomState: () => "state",
+  randomNonce: () => "nonce",
+  calculatePKCECodeChallenge: async () => "challenge",
+  buildAuthorizationUrl: (_config: unknown, options: Record<string, string>) =>
+    new URL(issuer + "/auth?" + new URLSearchParams(options)),
   ResponseBodyError: class extends Error {
     error = "invalid_grant";
   },
@@ -90,6 +96,24 @@ it("keeps public signup closed by default on HTTPS", async () => {
   expect(discovery).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["", "login"],
+  ["?mode=signup", "create"],
+])(
+  "allows a cold identity service to start for /auth/login%s",
+  async (query, prompt) => {
+    vi.stubEnv("HYPERLOOMS_WEB_SIGNUP_ENABLED", "true");
+    const response = await login(new Request(site + "/auth/login" + query));
+    expect(response.status).toBe(303);
+    const redirect = new URL(response.headers.get("location")!);
+    expect(redirect.searchParams.get("prompt")).toBe(prompt);
+    expect(redirect.searchParams.get("redirect_uri")).toBe(
+      site + "/auth/callback",
+    );
+    expect(vi.mocked(discovery).mock.calls[0]?.[4]?.timeout).toBe(120);
+  },
+);
+
 it("uses the registered callback behind TLS termination and signs out without an API", async () => {
   const response = await callback(
     new Request("http://localhost:3000/auth/callback?code=a&state=state", {
@@ -99,6 +123,7 @@ it("uses the registered callback behind TLS termination and signs out without an
   expect(vi.mocked(authorizationCodeGrant).mock.calls[0]?.[1].toString()).toBe(
     site + "/auth/callback?code=a&state=state",
   );
+  expect(vi.mocked(discovery).mock.calls[0]?.[4]?.timeout).toBe(65);
   expect(response.headers.get("location")).toBe(site + "/console");
   expect(jar.has("hl_oidc")).toBe(false);
   expect(jar.has("hl_session")).toBe(true);
