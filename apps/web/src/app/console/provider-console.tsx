@@ -49,9 +49,21 @@ export function ProviderConsole({
   const [error, setError] = useState("");
   const [invite, setInvite] = useState<Invite | null>(null);
   const [copyLabel, setCopyLabel] = useState("Copy code");
-  const oneCode = invite?.token.startsWith("HL1-");
-  const [inviteError, setInviteError] = useState("");
   const [inviteHistory, setInviteHistory] = useState<InviteStatus[]>([]);
+  const [hostedId, setHostedId] = useState<string | null>(null);
+  const oneCode = invite && /^HL[12]-/.test(invite.token);
+  const linked = providers.find(
+    (p) =>
+      p.nodeId === hostedId &&
+      p.connectionState === "ONLINE" &&
+      p.enrollmentState === "VERIFIED",
+  );
+  const confirming =
+    !linked &&
+    inviteHistory.some(
+      (row) => row.inviteId === hostedId && row.state === "OPERATOR_REDEEMED",
+    );
+  const [inviteError, setInviteError] = useState("");
   const [inviteHistoryError, setInviteHistoryError] = useState("");
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
@@ -163,7 +175,9 @@ export function ProviderConsole({
         return;
       }
       if (!response.ok) throw new Error("Invite unavailable");
-      setInvite((await response.json()) as Invite);
+      const created = (await response.json()) as Invite;
+      setHostedId(created.token.startsWith("HL2-") ? created.inviteId : null);
+      setInvite(created);
       await loadInvitations();
     } catch {
       setInviteError("Could not create an invitation. Try again later.");
@@ -192,7 +206,9 @@ export function ProviderConsole({
   }, [onOverview]);
 
   const waiting =
-    Boolean(oneCode) || providers.some((p) => p.enrollmentState === "PENDING");
+    Boolean(oneCode) ||
+    (pairing && confirming) ||
+    providers.some((p) => p.enrollmentState === "PENDING");
 
   useEffect(() => {
     if (!invite) return;
@@ -218,7 +234,7 @@ export function ProviderConsole({
 
   const overview = view === "overview";
   const recent = overview ? providers.slice(0, 3) : providers;
-  const manual = mode === "manual";
+
   const pending = inviteHistory.filter(
     (entry) => entry.state === "AWAITING_OPERATOR",
   ).length;
@@ -229,77 +245,110 @@ export function ProviderConsole({
           title="Link a machine"
           onClose={() => {
             setInvite(null);
+            setHostedId(null);
             setInviteError("");
             onClose();
           }}
         >
-          <p className={styles.muted}>
-            {manual
-              ? "This workspace is in manual mode. To pair with one code, start the workspace in LAN mode on a trusted network."
-              : "On the same private network, open Pairing in the Windows provider app. Paste the HL1- code and select Connect this PC."}
-          </p>
-          <p className={styles.note}>
-            <Icon name="clock" size={16} /> Invitations expire in 15 minutes.
-            Share privately.
-          </p>
-          {inviteError && (
-            <p className={styles.warning} role="status">
-              {inviteError}
-            </p>
-          )}
-          {!invite ? (
-            <button
-              className={styles.primary}
-              disabled={issuing}
-              onClick={() => void issueInvite()}
+          {linked || confirming ? (
+            <div
+              className={styles.linkState}
+              data-online={!!linked}
+              role="status"
             >
-              <Icon name="add" />
-              {issuing
-                ? "Creating…"
-                : manual
-                  ? "Create manual invitation"
-                  : "Create pairing code"}
-            </button>
+              <Icon name="machines" size={24} />
+              <div>
+                <strong>{linked ? "PC online" : "Code accepted"}</strong>
+                <p>
+                  {linked
+                    ? "The first heartbeat is verified. GPU sharing is still off."
+                    : "Waiting for the first signed heartbeat. Keep the provider app running."}
+                </p>
+              </div>
+              <button
+                className={styles.secondary}
+                onClick={() => {
+                  setHostedId(null);
+                  setInvite(null);
+                  onClose();
+                }}
+              >
+                Done
+              </button>
+            </div>
           ) : (
-            <div className={styles.inviteResult} role="status">
-              <strong>
-                {oneCode ? "Windows pairing code" : "Manual invitation token"}
-              </strong>
-              <p>
-                {oneCode
-                  ? "Paste into Pairing code in the provider app."
-                  : "Only the operator can redeem this token. Do not paste it into Pending node ID or Pairing code."}
+            <>
+              <p className={styles.muted}>
+                Open <strong>Pairing</strong> in Hyperlooms Provider on Windows.
+                Paste the entire code and select{" "}
+                <strong>Connect this PC</strong>.
+                {mode === "lan" &&
+                  " Both PCs must be on the same private network."}
               </p>
-              <code>{invite.token}</code>
-              <small>
-                Expires {new Date(invite.expiresAt).toLocaleTimeString()}.
-                Hidden when you close this window.
-              </small>
-              <div className={styles.actions}>
+              <p className={styles.note}>
+                <Icon name="clock" size={16} /> Single use. Expires in 15
+                minutes. Share privately.
+              </p>
+              {inviteError && (
+                <p className={styles.warning} role="status">
+                  {inviteError}
+                </p>
+              )}
+              {!invite ? (
                 <button
                   className={styles.primary}
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(invite.token);
-                      setCopyLabel("Copied");
-                    } catch {
-                      setCopyLabel("Select and copy above");
-                    }
-                  }}
+                  disabled={issuing}
+                  onClick={() => void issueInvite()}
                 >
-                  <Icon name="copy" size={16} />
-                  {oneCode || copyLabel !== "Copy code"
-                    ? copyLabel
-                    : "Copy token"}
+                  <Icon name="add" />
+                  {issuing ? "Creating…" : "Create pairing code"}
                 </button>
-                <button
-                  className={styles.secondary}
-                  onClick={() => setInvite(null)}
-                >
-                  Hide
-                </button>
-              </div>
-            </div>
+              ) : (
+                <div className={styles.inviteResult} role="status">
+                  <strong>
+                    {oneCode
+                      ? "Windows pairing code"
+                      : "Manual invitation token"}
+                  </strong>
+                  <p>
+                    {oneCode
+                      ? hostedId
+                        ? "Waiting for your PC. Use Windows preview 0.5 or later."
+                        : "Paste into Pairing code in the provider app."
+                      : "Only the operator can redeem this token. Do not paste it into Pending node ID or Pairing code."}
+                  </p>
+                  <code>{invite.token}</code>
+                  <small>
+                    Expires {new Date(invite.expiresAt).toLocaleTimeString()}.
+                    Hidden when you close this window.
+                  </small>
+                  <div className={styles.actions}>
+                    <button
+                      className={styles.primary}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(invite.token);
+                          setCopyLabel("Copied");
+                        } catch {
+                          setCopyLabel("Select and copy above");
+                        }
+                      }}
+                    >
+                      <Icon name="copy" size={16} />
+                      {oneCode || copyLabel !== "Copy code"
+                        ? copyLabel
+                        : "Copy token"}
+                    </button>
+                    <button
+                      className={styles.secondary}
+                      onClick={() => setInvite(null)}
+                    >
+                      Hide
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
           {inviteHistoryError && (
             <p className={styles.message} role="status">

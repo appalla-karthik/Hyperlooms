@@ -53,16 +53,9 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 export function Brand() {
   return (
     <Link className={styles.brand} href="/" aria-label="Hyperlooms home">
-      <svg
-        aria-hidden="true"
-        width="30"
-        height="30"
-        viewBox="0 0 30 30"
-        fill="currentColor"
-      >
-        <path d="M0 23 7 3h5L5 23z M7 27l7-20h5l-7 20z M15 23l7-20h5l-7 20z M22 27l4-11h4l-4 11z" />
-      </svg>
-      <span>Hyperlooms</span>
+      <b>
+        h<span>yperlooms</span>
+      </b>
     </Link>
   );
 }
@@ -111,64 +104,65 @@ export function Modal({
 }
 
 // Each curve is a thread in the same folded ribbon. No activity data is simulated.
-const threads = Array.from({ length: 68 }, (_, i) => {
-  const t = i / 67;
-  return (
-    "M-10 " +
-    (146 + t * 102) +
-    " C116 " +
-    (20 + t * 194) +
-    " 174 " +
-    (75 + t * 202) +
-    " 291 " +
-    (143 + t * 9) +
-    " S440 " +
-    (258 - t * 282) +
-    " 560 " +
-    (128 - t * 80) +
-    " S705 " +
-    (-35 + t * 226) +
-    " 790 " +
-    (49 + t * 102)
-  );
-});
+// The orbital grid is static. Only the small signal markers move.
+const meridians = Array.from({ length: 13 }, (_, i) => (i + 1) * 7.5);
+const parallels = Array.from({ length: 23 }, (_, i) => (i - 11) * 8.5);
+
 export function Loom() {
   return (
     <div className={styles.loom} aria-hidden="true">
-      <svg viewBox="0 0 760 250" preserveAspectRatio="none" fill="none">
+      <svg viewBox="0 0 570 250" fill="none">
         <defs>
-          <linearGradient id="copper" x1="0" x2="1" y1="0" y2="0">
-            <stop stopColor="#ff4b0b" stopOpacity="0" />
-            <stop offset=".28" stopColor="#fa480d" stopOpacity=".52" />
-            <stop offset=".42" stopColor="#ff8842" />
-            <stop offset=".61" stopColor="#ff5311" />
-            <stop offset=".76" stopColor="#ffae64" />
-            <stop offset=".98" stopColor="#ff5100" />
+          <radialGradient id="horizon" cx=".23" cy=".14" r=".88">
+            <stop stopColor="#b65022" stopOpacity=".58" />
+            <stop offset=".46" stopColor="#442116" />
+            <stop offset="1" stopColor="#101012" />
+          </radialGradient>
+          <linearGradient id="arc" x2=".74" y2="1">
+            <stop stopColor="#ffe1ba" />
+            <stop offset=".4" stopColor="#ff7736" />
+            <stop offset="1" stopColor="#ff6924" stopOpacity=".12" />
           </linearGradient>
         </defs>
-        <g stroke="url(#copper)" strokeWidth=".95">
-          {threads.map((d, i) => (
-            <path key={i} d={d} opacity={0.52 + (0.36 * i) / threads.length} />
+        <g transform="translate(330 127) rotate(-19)">
+          <ellipse rx="230" ry="58" stroke="#ff9057" strokeOpacity=".32" />
+          <circle r="102" fill="url(#horizon)" stroke="url(#arc)" />
+          <g stroke="url(#arc)" strokeWidth=".62" opacity=".74">
+            {meridians.map((rx) => (
+              <ellipse key={rx} rx={rx} ry="102" />
+            ))}
+            {parallels.map((y) => {
+              const x = Number(Math.sqrt(10404 - y * y).toFixed(2));
+              return (
+                <path key={y} d={`M${-x} ${y} q${x} ${x * 0.36} ${2 * x} 0`} />
+              );
+            })}
+          </g>
+          <path d="M-230 0a230 58 0 0 0 460 0" stroke="#ff9154" />
+          <ellipse
+            rx="256"
+            ry="75"
+            stroke="#ffb27c"
+            opacity=".42"
+            strokeDasharray="2 7"
+          />
+          {[
+            [0, 58],
+            [184, 34.8],
+            [-184, -34.8],
+            [230, 0],
+          ].map(([x, y]) => (
+            <g key={x} transform={`translate(${x} ${y})`}>
+              <circle
+                className={styles.signal}
+                r="10"
+                fill="#ff7636"
+                opacity=".24"
+              />
+              <circle r="3.5" fill="#ffe9cf" stroke="#ff7622" />
+            </g>
           ))}
         </g>
-        <g
-          stroke="#ffb37c"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeDasharray=".1 24"
-          className={styles.tracers}
-        >
-          {threads
-            .filter((_, i) => i % 7 === 0)
-            .map((d, i) => (
-              <path key={i} d={d} />
-            ))}
-        </g>
-        <path
-          stroke="#b9967b"
-          opacity=".66"
-          d="M207 51h10m-5-5v10M398 196h10m-5-5v10M666 170h10m-5-5v10M482 33h10m-5-5v10"
-        />
       </svg>
     </div>
   );

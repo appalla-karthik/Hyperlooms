@@ -124,11 +124,63 @@
   padding: 0 22px;
 }
 .brand {
-  gap: 9px;
-  font-weight: 715;
-  font-size: 22px;
-  letter-spacing: -0.055em;
-  line-height: 1.2;
+  font-size: 26px;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+.brand b {
+  font-weight: 740;
+}
+.brand b:after {
+  content: "";
+  display: inline-block;
+  width: 0.17em;
+  height: 0.17em;
+  margin-left: 0.06em;
+  border-radius: 50%;
+  background: #ff712f;
+}
+.linkState {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  background: #141416;
+  border-radius: 12px;
+}
+.linkState svg {
+  color: var(--orange);
+  flex-shrink: 0;
+}
+.linkState[data-online="true"] svg,
+.metrics a[data-live="true"] svg {
+  color: #6cdaa0;
+}
+.linkState p {
+  font-size: 13px;
+  color: #c3c3cd;
+  margin: 4px 0 0;
+}
+.linkState button {
+  margin-left: auto;
+}
+@media (max-width: 480px) {
+  .linkState {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .signal {
+    animation: beacon 3s ease-in-out infinite;
+    transform-origin: 0 0;
+  }
+  @keyframes beacon {
+    50% {
+      transform: scale(1.55);
+      opacity: 0.08;
+    }
+  }
 }
 .nav {
   padding: 7px 14px 24px;
@@ -442,6 +494,7 @@
   border-radius: 14px;
 }
 .metrics {
+  background: linear-gradient(118deg, #201f21, #19191c 55%);
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   overflow: hidden;
@@ -942,6 +995,7 @@ html:has(.modal[open]) {
   color: #c8c8cf;
 }
 .inviteResult code {
+  overflow-wrap: anywhere;
   display: block;
   padding: 12px;
   margin: 12px 0;
@@ -1064,6 +1118,7 @@ html:has(.modal[open]) {
     top: 0;
   }
   .loom svg {
+    right: 23%;
     mask-image: linear-gradient(to right, transparent, #000 55%);
     width: 138%;
     max-width: none;

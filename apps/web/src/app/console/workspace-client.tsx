@@ -214,12 +214,22 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
                   {overview && <span aria-hidden="true">.</span>}
                 </h1>
                 {overview && (
-                  <p>Run AI workloads and manage your GPU machines.</p>
+                  <p>
+                    {providers?.online === 0
+                      ? "Link your first PC to see it here in real time."
+                      : providers?.online && !providers.available
+                        ? "Your PC is online. GPU sharing needs separate approval."
+                        : "Run AI workloads and manage your GPU machines."}
+                  </p>
                 )}
                 <div className={styles.actions}>
                   {view !== "machines" && (
                     <button
-                      className={styles.primary}
+                      className={
+                        overview && providers?.online === 0
+                          ? styles.secondary
+                          : styles.primary
+                      }
                       onClick={() => open("submit")}
                     >
                       <Icon name="add" />
@@ -228,7 +238,11 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
                   )}
                   {(overview || view === "machines") && (
                     <button
-                      className={overview ? styles.secondary : styles.primary}
+                      className={
+                        overview && providers?.online !== 0
+                          ? styles.secondary
+                          : styles.primary
+                      }
                       onClick={() => open("pair")}
                     >
                       <Icon name="link" size={16} />
@@ -251,7 +265,11 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
                 aria-label="Current workspace counts"
               >
                 {counts.map(([section, icon, label, count]) => (
-                  <a href={"#" + section} key={label}>
+                  <a
+                    href={"#" + section}
+                    key={label}
+                    data-live={label === "Online machines" && Boolean(count)}
+                  >
                     <span>
                       <Icon name={icon} size={17} />
                       {label}
@@ -289,9 +307,9 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
           <div className={styles.guide}>
             <h3>Connect a provider</h3>
             <p>
-              Choose Link a machine. In LAN mode, paste the full HL1- code into
-              Pairing in the Windows app. A manual invitation needs an operator
-              to issue a certificate.
+              Choose Link a machine. Paste the full HL2- (hosted) or HL1- (LAN)
+              code into Pairing in the Windows app. A manual invitation needs an
+              operator to issue a certificate.
             </p>
             <h3>Check GPU availability</h3>
             <p>

@@ -356,3 +356,75 @@ test("signed-in workspace separates provider presence from job availability", as
   await expect(page.getByText("Lab PC")).toHaveCount(0);
   await expect(page.getByText("No jobs yet.")).toHaveCount(0);
 });
+
+test("hosted pairing hides a redeemed code and waits for verified presence", async ({
+  page,
+}) => {
+  test.skip(
+    Boolean(process.env.PLAYWRIGHT_BASE_URL),
+    "Needs isolated local preview",
+  );
+  await page
+    .context()
+    .addCookies([
+      {
+        name: "hl_session",
+        value: testSessionCookie(),
+        url: "http://127.0.0.1:3100",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+  const id = "cafe0000-0000-4000-8000-000000000099";
+  const invite = {
+    inviteId: id,
+    token: "HL2-" + "A".repeat(43),
+    expiresAt: new Date(Date.now() + 900000).toISOString(),
+  };
+  let redeemed = false;
+  let online = false;
+  await page.route("**/api/console/providers", (route) =>
+    route.fulfill({
+      json: online
+        ? [
+            {
+              nodeId: id,
+              connectionState: "ONLINE",
+              enrollmentState: "VERIFIED",
+              availabilityState: "OFFLINE",
+              gpuModel: null,
+              gpuVerificationState: null,
+            },
+          ]
+        : [],
+    }),
+  );
+  await page.route("**/api/console/providers/invites", (route) =>
+    route.fulfill({
+      json:
+        route.request().method() === "POST"
+          ? invite
+          : redeemed
+            ? [{ inviteId: id, nodeId: id, state: "OPERATOR_REDEEMED" }]
+            : [],
+    }),
+  );
+  await page.goto("/console");
+  await page
+    .getByRole("button", { name: "Link a machine", exact: true })
+    .last()
+    .click();
+  await page.getByRole("button", { name: "Create pairing code" }).click();
+  await expect(page.getByText(invite.token)).toBeVisible();
+  redeemed = true;
+  await expect(page.getByText("Code accepted", { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.getByText(invite.token)).toHaveCount(0);
+  online = true;
+  await expect(page.getByText("PC online", { exact: true })).toBeVisible({
+    timeout: 15000,
+  });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
