@@ -90,3 +90,34 @@ func TestHostedPairAndHeartbeat(t *testing.T) {
 		t.Fatal("redirect allowed")
 	}
 }
+
+func TestSwitchHostedWithTestServer(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "agent.json")
+	t.Setenv("HYPERLOOMS_AGENT_CONFIG_FILE", path)
+	old := config.ConnectionFile{SchemaVersion: 2, NodeID: "11111111-1111-4111-8111-111111111111", ClientKey: filepath.Join(root, "old"), StateDir: root}
+	if err := config.SaveConnection(path, old); err != nil {
+		t.Fatal(err)
+	}
+	const newID = "22222222-2222-4222-8222-222222222222"
+	code := "HL2-" + base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-HL-Code") != code {
+			w.WriteHeader(403)
+			return
+		}
+		fmt.Fprintf(w, `{"nodeId":"%s"}`, newID)
+	}))
+	defer ts.Close()
+	bad := "HL2-" + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
+	if switchHosted(t.Context(), old.NodeID, bad, root, ts.Client(), ts.URL) == nil {
+		t.Fatal("accepted rejected code")
+	}
+	if err := switchHosted(t.Context(), old.NodeID, code, root, ts.Client(), ts.URL); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil || cfg.NodeID != newID || cfg.ClientKey == old.ClientKey || !cfg.Hosted {
+		t.Fatalf("failed to load switched profile: %v", err)
+	}
+}

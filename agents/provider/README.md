@@ -58,3 +58,9 @@ The `containerruntime` constructs restricted Docker execution for one digest-pin
 For unattended Linux hosts, a hardened [systemd unit and setup notes](packaging/systemd/README.md) are provided. The unit has not yet been qualified on a real NVIDIA host; it does not replace a signed installer or first-run setup flow.
 
 Do not use a self-signed or shared client certificate in a public network. An operator must first create a pending provider node, issue a trusted client certificate containing the URI SAN `urn:hyperlooms:provider:<node-uuid>`, and bind its exact certificate fingerprint to that node. The trusted local CLI and rotation/revocation sequence are documented in [provider identity operations](../../docs/security/provider-identity-operations.md); they are not exposed as a public API.
+
+### Changing hosted workspaces on Windows
+
+Open **Pairing → Switch workspace** and enter a fresh HL2- code from a trusted owner. The agent checks the new code before replacing its local connection. The old workspace stops receiving heartbeats and may show the PC online for another 90 seconds. Sharing stays off until you explicitly allow a job.
+
+**Unpair** disconnects locally and returns to the pairing form. It preserves remote history and existing key files. Use a new code to reconnect. Finish any active job session first. Manual and LAN certificate connections do not use this switch.

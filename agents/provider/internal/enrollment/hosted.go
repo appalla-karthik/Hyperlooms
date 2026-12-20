@@ -46,8 +46,40 @@ func devicePost(ctx context.Context, client *http.Client, origin, path string, h
 	return res, nil
 }
 
-// Persist the seed before sending a proof so the same PC can recover a lost pairing response.
 func pairHosted(ctx context.Context, code, root string, client *http.Client, origin string) (config.ConnectionFile, error) {
+	var empty config.ConnectionFile
+	profile, err := redeemHosted(ctx, code, root, client, origin)
+	if err != nil {
+		return empty, err
+	}
+	encoded, err := json.Marshal(profile)
+	if err != nil || config.EnsureConnectionProfile(encoded) != nil {
+		return empty, ErrProfile
+	}
+	return profile, nil
+}
+
+// Redeem first so a rejected invitation never disconnects the current PC.
+func SwitchHosted(ctx context.Context, node, code string) error {
+	root, err := DefaultRoot()
+	if err != nil {
+		return ErrProfile
+	}
+	client := hostedClient()
+	defer client.CloseIdleConnections()
+	return switchHosted(ctx, node, code, root, client, config.HostedOrigin)
+}
+
+func switchHosted(ctx context.Context, node, code, root string, client *http.Client, origin string) error {
+	next, err := redeemHosted(ctx, strings.TrimSpace(code), root, client, origin)
+	if err != nil {
+		return err
+	}
+	return config.ChangeHosted(node, &next)
+}
+
+// Persist the seed before sending a proof so the same PC can recover a lost pairing response.
+func redeemHosted(ctx context.Context, code, root string, client *http.Client, origin string) (config.ConnectionFile, error) {
 	var empty config.ConnectionFile
 	token, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(code, "HL2-"))
 	if err != nil || len(token) != 32 || len(code) != 47 || !strings.HasPrefix(code, "HL2-") {
@@ -86,10 +118,6 @@ func pairHosted(ctx context.Context, code, root string, client *http.Client, ori
 		return empty, errHosted
 	}
 	profile := config.ConnectionFile{SchemaVersion: 2, NodeID: paired.NodeID, ClientKey: path, StateDir: filepath.Join(dir, "state")}
-	encoded, err := json.Marshal(profile)
-	if err != nil || config.EnsureConnectionProfile(encoded) != nil {
-		return empty, ErrProfile
-	}
 	return profile, nil
 }
 

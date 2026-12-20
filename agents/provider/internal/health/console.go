@@ -43,6 +43,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/setup/runtime/install", s.localOnly(s.runtimeInstallStatus))
 	mux.HandleFunc("POST /api/setup/runtime/install", s.localOnly(s.startRuntimeInstall))
 	mux.HandleFunc("POST /api/setup/identity", s.localOnly(s.identityRequest))
+	mux.HandleFunc("POST /api/setup/workspace", s.localOnly(s.changeWorkspace))
 	mux.HandleFunc("POST /api/setup/pair", s.localOnly(s.pair))
 	mux.HandleFunc("POST /api/setup/activate", s.localOnly(s.activateConnection))
 	return mux

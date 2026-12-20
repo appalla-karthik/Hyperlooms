@@ -854,6 +854,13 @@ dialog {
   border-radius: 16px;
   box-shadow: 0 25px 100px #0008;
 }
+#workspace-actions { margin-top: 18px; }
+#workspace-hint, #workspace-info { margin-top: 12px; font-size: 14px; line-height: 1.55; color: #bebec6; }
+#workspace-field { margin-top: 18px; }
+#workspace-code { margin-top: 8px; }
+#workspace-result { font-size: 14px; margin: 16px 0; color: #ffad80; }
+#workspace-dialog .actions { justify-content: flex-end; }
+#workspace-dialog,
 #confirm {
   padding: 24px;
   width: min(430px, calc(100% - 32px));

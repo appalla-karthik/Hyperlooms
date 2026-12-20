@@ -118,11 +118,21 @@ function showOffline(message) {
 }
 
 function render(data) {
+  if (trialAgent?.nodeId && !data.nodeId) {
+    window.location.reload();
+    return;
+  }
   trialAgent = data;
   renderTrial();
   byId("offline").hidden = true;
   byId("agent-health").dataset.state = "ready";
   set("agent-health-text", "Agent running");
+  byId("workspace-actions").hidden = !data.canChangeWorkspace;
+  const sharing = Boolean(data.trialUntil);
+  byId("switch-workspace").disabled = byId("unpair").disabled = sharing;
+  set("workspace-hint", sharing
+    ? "Wait for the current sharing session to finish before disconnecting."
+    : "Use a code from a trusted workspace. Switching keeps GPU sharing off.");
   set("pair-link-text", data.nodeId ? "Connection details" : "Pair this PC");
   set("pairing-title", data.nodeId ? "Workspace connection" : "Connect this PC");
 
@@ -620,6 +630,56 @@ byId("python-form").addEventListener("submit", async (event) => {
     button.disabled = false;
   }
 });
+const workspaceDialog = byId("workspace-dialog");
+const newCode = byId("workspace-code");
+const applyWorkspace = byId("workspace-submit");
+function openWorkspace(action) {
+  const switching = action === "switch";
+  workspaceDialog.dataset.action = action;
+  workspaceDialog.dataset.node = trialAgent.nodeId;
+  const title = switching ? "Switch workspace" : "Unpair this PC";
+  set("workspace-title", title);
+  set("workspace-submit", title);
+  set("workspace-info", switching
+    ? "This PC will appear in the new owner’s dashboard. Your current connection stays active until the new code is accepted."
+    : "Stop sending updates to this workspace. The PC may appear online for up to 90 seconds. You’ll need a new code to reconnect.");
+  set("workspace-result", "");
+  byId("workspace-field").hidden = !switching;
+  newCode.required = switching;
+  workspaceDialog.showModal();
+  (switching ? newCode : byId("workspace-cancel")).focus();
+}
+byId("switch-workspace").onclick = () => openWorkspace("switch");
+byId("unpair").onclick = () => openWorkspace("unpair");
+byId("workspace-cancel").onclick = () => workspaceDialog.close();
+workspaceDialog.onclose = () => { newCode.value = ""; };
+workspaceDialog.oncancel = (event) => { if (applyWorkspace.disabled) event.preventDefault(); };
+byId("workspace-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (applyWorkspace.disabled) return;
+  const { action, node } = workspaceDialog.dataset;
+  const code = action === "switch" ? newCode.value.trim() : "";
+  applyWorkspace.disabled = byId("workspace-cancel").disabled = newCode.disabled = true;
+  set("workspace-result", code ? "Checking the new code…" : "Disconnecting…");
+  try {
+    const response = await fetch("/api/setup/workspace", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Hyperlooms-Action": "change-workspace" },
+      body: JSON.stringify({ action, nodeId: node, code }),
+    });
+    if (!response.ok) {
+      set("workspace-result", await response.text());
+      return;
+    }
+    newCode.value = "";
+    window.location.reload();
+  } catch {
+    set("workspace-result", "Connection interrupted. Refresh to check your workspace.");
+  } finally {
+    applyWorkspace.disabled = byId("workspace-cancel").disabled = newCode.disabled = false;
+  }
+};
+
 byId("pair-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const input = byId("pair-code");

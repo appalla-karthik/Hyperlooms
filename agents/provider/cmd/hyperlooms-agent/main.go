@@ -154,25 +154,10 @@ func run() int {
 		logger.Error("provider agent startup blocked", "error", err)
 		return 1
 	}
-	if lock != nil {
-		defer func() {
-			if err := lock.Close(); err != nil {
-				logger.Error("release provider agent lock", "error", err)
-			}
-		}()
-	}
 	if cfg.RuntimeRecoveryEnabled {
 		logger.Info("managed container startup recovery complete", "removed", recovered)
 	}
-
 	state := status.New(cfg.AgentID, version, cfg.NodeID, cfg.GrpcAddress)
-	if cfg.ClientCert != "" {
-		if expiresAt, expiryErr := config.ClientCertificateExpiry(cfg.ClientCert); expiryErr == nil {
-			state.SetCertificateExpiry(expiresAt)
-		} else {
-			logger.Warn("client certificate expiry unavailable", "error", expiryErr)
-		}
-	}
 	server := health.NewServer(cfg.HealthAddress, logger, state)
 	server.OnShutdown(stop)
 	var trials chan config.Trial
@@ -180,79 +165,72 @@ func run() int {
 		trials = make(chan config.Trial)
 		server.EnableTrialRequests(trials)
 	}
-	server.SetReady(cfg.GrpcAddress == "" && !cfg.Hosted)
-	runSession := func(current config.Config) {
-		if current.Hosted {
-			state.Configure(current.NodeID, config.HostedOrigin)
-			enrollment.RunHosted(ctx, current, server.SetReady, state, trials)
-			return
-		}
-		session.Run(ctx, current, version, logger, server.SetReady, state, trials)
-	}
 	var workers sync.WaitGroup
 	workers.Add(1)
 	go func() {
 		defer workers.Done()
 		probeHardware(ctx, state)
 	}()
-	if cfg.GrpcAddress != "" || cfg.Hosted {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			runSession(cfg)
-		}()
-	} else {
-		activated := make(chan struct{}, 1)
-		server.OnConnectionActivated(func() {
-			select {
-			case activated <- struct{}{}:
-			default:
+	// Drain the previous session and release its lock before switching identities.
+	var sessionMu sync.Mutex
+	var stopSession = func() {}
+	startSession := func(current config.Config, held io.Closer) {
+		if !current.Hosted && current.GrpcAddress == "" {
+			server.SetReady(true)
+			return
+		}
+		sessionCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		stopSession = func() { cancel(); <-done }
+		if current.Hosted {
+			state.Configure(current.NodeID, config.HostedOrigin)
+		} else {
+			state.Configure(current.NodeID, current.GrpcAddress)
+			if expiry, e := config.ClientCertificateExpiry(current.ClientCert); e == nil {
+				state.SetCertificateExpiry(expiry)
 			}
-		})
-		workers.Add(1)
+		}
+		server.SetReady(false)
 		go func() {
-			defer workers.Done()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-activated:
+			defer close(done)
+			defer func() {
+				if err := held.Close(); err != nil {
+					logger.Error("release session lock", "error", err)
 				}
-				enrolled, err := config.Load()
-				if err != nil {
-					state.Disconnected(fmt.Errorf("read installed connection: %w", err))
-					continue
-				}
-				if enrolled.GrpcAddress == "" && !enrolled.Hosted {
-					state.Disconnected(errors.New("installed connection is incomplete"))
-					continue
-				}
-				lock, _, err := prepareAgent(ctx, enrolled, startupServices{
-					acquire: func(dir string) (io.Closer, error) { return singleinstance.Acquire(dir) },
-					recover: containerruntime.RecoverOrphans,
-				})
-				if err != nil {
-					state.Disconnected(err)
-					continue
-				}
-				if !enrolled.Hosted {
-					state.Configure(enrolled.NodeID, enrolled.GrpcAddress)
-					if expiresAt, expiryErr := config.ClientCertificateExpiry(enrolled.ClientCert); expiryErr == nil {
-						state.SetCertificateExpiry(expiresAt)
-					} else {
-						logger.Warn("client certificate expiry unavailable", "error", expiryErr)
-					}
-				}
-				server.SetReady(false)
-				runSession(enrolled)
-				if lock != nil {
-					if closeErr := lock.Close(); closeErr != nil {
-						logger.Error("release enrolled provider lock", "error", closeErr)
-					}
-				}
+			}()
+			if current.Hosted {
+				enrollment.RunHosted(sessionCtx, current, server.SetReady, state, trials)
 				return
 			}
+			session.Run(sessionCtx, current, version, logger, server.SetReady, state, trials)
 		}()
+	}
+	startSession(cfg, lock)
+	if cfg.GrpcAddress == "" {
+		server.OnConnectionActivated(func() {
+			sessionMu.Lock()
+			defer sessionMu.Unlock()
+			if ctx.Err() != nil {
+				return
+			}
+			stopSession()
+			state.ResetConnection()
+			server.SetReady(false)
+			current, e := config.Load()
+			if e != nil {
+				state.Disconnected(e)
+				return
+			}
+			held, _, e := prepareAgent(ctx, current, startupServices{
+				acquire: func(dir string) (io.Closer, error) { return singleinstance.Acquire(dir) },
+				recover: containerruntime.RecoverOrphans,
+			})
+			if e != nil {
+				state.Disconnected(e)
+				return
+			}
+			startSession(current, held)
+		})
 	}
 
 	logger.Info("provider agent foundation starting",
@@ -264,7 +242,10 @@ func run() int {
 
 	serveErr := server.Run(ctx)
 	stop()
-	workers.Wait() // Keep the state lock until both background workers have exited.
+	sessionMu.Lock()
+	stopSession()
+	sessionMu.Unlock()
+	workers.Wait()
 	if serveErr != nil {
 		logger.Error("provider agent stopped unexpectedly", "error", serveErr)
 		return 1

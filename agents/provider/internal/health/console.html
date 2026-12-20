@@ -245,6 +245,13 @@
                   Codes expire in 15 minutes. GPU sharing stays off.
                 </div>
                 <div data-views="pairing">
+                  <div id="workspace-actions" hidden>
+                    <div class="actions">
+                      <button type="button" class="secondary" id="switch-workspace">Switch workspace</button>
+                      <button type="button" class="secondary" id="unpair">Unpair</button>
+                    </div>
+                    <p id="workspace-hint"></p>
+                  </div>
                   <details class="activation-details" id="manual-setup">
                     <summary>Manual certificate setup</summary>
                     <p>
@@ -622,6 +629,21 @@
         </main>
       </div>
     </div>
+    <dialog id="workspace-dialog" aria-labelledby="workspace-title">
+      <form id="workspace-form">
+        <h2 id="workspace-title"></h2>
+        <p id="workspace-info"></p>
+        <div id="workspace-field">
+          <label for="workspace-code">New pairing code</label>
+          <input id="workspace-code" type="password" maxlength="47" placeholder="Paste HL2- code" autocomplete="off" />
+        </div>
+        <p id="workspace-result" role="status"></p>
+        <div class="actions">
+          <button type="button" class="secondary" id="workspace-cancel">Cancel</button>
+          <button type="submit" class="primary" id="workspace-submit"></button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="confirm" aria-labelledby="confirm-title">
       <h2 id="confirm-title"></h2>
       <p id="confirm-info"></p>

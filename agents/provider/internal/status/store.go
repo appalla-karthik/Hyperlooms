@@ -217,3 +217,10 @@ func (s *Store) appendEvent(kind, message string) {
 		s.snapshot.Events = append([]Event{}, s.snapshot.Events[len(s.snapshot.Events)-maxEvents:]...)
 	}
 }
+
+func (s *Store) ResetConnection() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := s.snapshot
+	s.snapshot = Snapshot{AgentID: old.AgentID, Version: old.Version, GPUs: old.GPUs, ExperimentalGPUs: old.ExperimentalGPUs, HardwareError: old.HardwareError, Connection: "not_configured", Events: []Event{}}
+}

@@ -18,13 +18,15 @@ func (s *Server) EnableTrialRequests(requests chan<- config.Trial) {
 
 type consoleSnapshot struct {
 	status.Snapshot
-	TrialSupported bool   `json:"trialSupported"`
-	TrialUntil     int64  `json:"trialUntil"`
-	RecipeDigest   string `json:"recipeDigest,omitempty"`
+	CanChangeWorkspace bool   `json:"canChangeWorkspace"`
+	TrialSupported     bool   `json:"trialSupported"`
+	TrialUntil         int64  `json:"trialUntil"`
+	RecipeDigest       string `json:"recipeDigest,omitempty"`
 }
 
 func (s *Server) consoleStatus() consoleSnapshot {
 	data := consoleSnapshot{Snapshot: s.state.Get(), TrialSupported: s.trials != nil, TrialUntil: s.trialUntil.Load()}
+	data.CanChangeWorkspace = s.onActivated != nil && data.NodeID != "" && data.ControlPlane == config.HostedOrigin
 	if data.TrialSupported {
 		s.setupMu.RLock()
 		if s.setupResult != nil {

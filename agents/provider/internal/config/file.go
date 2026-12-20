@@ -245,3 +245,35 @@ func writeProfile(path string, connection ConnectionFile) error {
 	}
 	return nil
 }
+
+// ChangeHosted changes the active local profile, never remote account history.
+func ChangeHosted(expected string, next *ConnectionFile) error {
+	path := defaultConfigFile()
+	current, err := readConnectionFile()
+	if err != nil || current.SchemaVersion != 2 || current.NodeID != expected || !filepath.IsAbs(path) {
+		return fmt.Errorf("connection changed; refresh the console")
+	}
+	if next == nil {
+		return os.Remove(path)
+	}
+	if next.SchemaVersion != 2 || !validHosted(*next) || next.NodeID == expected {
+		return fmt.Errorf("invalid replacement workspace")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".switch-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	err = json.NewEncoder(tmp).Encode(next)
+	if err == nil {
+		err = tmp.Sync()
+	}
+	closeErr := tmp.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(tmp.Name(), path)
+}
