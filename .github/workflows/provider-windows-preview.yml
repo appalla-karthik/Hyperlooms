@@ -24,7 +24,7 @@ jobs:
       PREVIEW_VERSION: 0.8.0-private
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: agents/provider/go.mod
           cache-dependency-path: agents/provider/go.sum
