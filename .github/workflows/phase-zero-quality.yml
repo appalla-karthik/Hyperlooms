@@ -405,3 +405,71 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  godaddy-package:
+    name: GoDaddy web build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and smoke test the isolated npm app
+        run: |
+          set -euo pipefail
+          python3 scripts/package-godaddy.py
+          unzip -q dist/hyperlooms-godaddy.zip -d "$RUNNER_TEMP/web"
+          cd "$RUNNER_TEMP/web"
+          npm install --no-audit --no-fund
+          npm run build
+          PORT=3102 npm start &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:3102/ -o "$RUNNER_TEMP/home.html"
+          curl -fsS http://127.0.0.1:3102/console -o "$RUNNER_TEMP/console.html"
+          for page in home console; do
+            grep -Fq 'href="/hyperlooms-h-v1.svg"' "$RUNNER_TEMP/$page.html"
+          done
+          curl -fsS http://127.0.0.1:3102/hyperlooms-h-v1.svg | cmp - public/hyperlooms-h-v1.svg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hyperlooms-godaddy
+          path: dist/hyperlooms-godaddy.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  godaddy-branch:
+    name: Update deploy/godaddy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - control-plane
+      - provider-agent
+      - jetson-agent-build
+      - python-sdk
+      - pytorch-recipe
+      - windows-directml-contract
+      - web
+      - infrastructure
+      - identity-provider
+      - agent-protocol
+      - foundation-smoke
+      - secret-scan
+      - godaddy-package
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hyperlooms-godaddy
+          path: dist
+      - name: Fast-forward the website branch with the tested sources
+        run: bash scripts/godaddy/publish-branch.sh
