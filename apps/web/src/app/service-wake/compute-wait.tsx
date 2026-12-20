@@ -28,7 +28,7 @@ export function ComputeWait() {
         <p>
           {phase === "offline"
             ? "Check your connection. We’ll keep trying while this tab is open."
-            : "The compute service may be napping. Jobs and machines will appear automatically."}
+            : "The compute service may be napping. Retrying automatically every 10 seconds."}
         </p>
       </div>
     </div>
