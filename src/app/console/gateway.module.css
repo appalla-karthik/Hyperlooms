@@ -1,0 +1,227 @@
+.page {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #080706;
+  padding: clamp(24px, 4.8vh, 56px) 5vw;
+}
+.landscape {
+  container-type: size;
+  --anchor: 75%;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/gateway.webp") var(--anchor) center / cover no-repeat;
+}
+/* Match the portal's position in the cover-sized 1672 × 941 landscape. */
+.orbits {
+  --image-width: max(100cqw, 177.68cqh);
+  position: absolute;
+  width: calc(var(--image-width) * 0.5);
+  top: calc(50% - var(--image-width) * 0.0165);
+  left: calc(
+    var(--anchor) + (0.749 - var(--fraction, 0.75)) * var(--image-width)
+  );
+  transform: translate(-50%, -50%);
+  mask-image: linear-gradient(black 55%, transparent 85%);
+}
+.inner,
+.outer {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: orbit 40s linear infinite;
+}
+.inner {
+  animation-duration: 24s;
+  animation-direction: reverse;
+}
+@keyframes orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.page:has(.pause:checked) :is(.outer, .inner) {
+  animation-play-state: paused;
+}
+.page .pause {
+  appearance: none;
+  padding: 0;
+  position: absolute;
+  right: 5vw;
+  bottom: 4vh;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 1px solid #ffe4c345;
+  background: linear-gradient(
+      90deg,
+      #ffe5d6 30%,
+      transparent 30% 70%,
+      #ffe5d6 70%
+    )
+    center / 10px 14px no-repeat #140f0db3;
+}
+.page .pause:checked {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23ffe5d6' d='M4 2l10 6-10 6z'/%3E%3C/svg%3E")
+    center / 16px 16px no-repeat #140f0db3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page .pause {
+    display: none;
+  }
+  .inner,
+  .outer {
+    animation: none;
+  }
+}
+.header,
+.back,
+.actions,
+.actions :is(a, button) {
+  display: flex;
+  align-items: center;
+}
+.header {
+  justify-content: space-between;
+}
+.back {
+  gap: 8px;
+  font-weight: 520;
+  font-size: 14px;
+  color: #f1e7dd;
+}
+.back svg {
+  transform: rotate(-45deg);
+}
+.back:hover {
+  color: #ffac79;
+}
+.content {
+  margin: auto 0 auto 2.5vw;
+  padding: 60px 0;
+  max-width: 48vw;
+}
+.content h1 {
+  font: 430 clamp(56px, 7vw, 132px)/1 var(--serif);
+  letter-spacing: -0.06em;
+  color: #fff9f3;
+  text-wrap: balance;
+}
+.content em {
+  display: block;
+  font-weight: 400;
+  color: #ffc299;
+}
+.content p {
+  color: #d1c9c3;
+  font-size: clamp(16px, 1.26vw, 21px);
+  line-height: 1.6;
+  max-width: 25em;
+  margin-top: 20px;
+  letter-spacing: -0.014em;
+  text-wrap: pretty;
+}
+.content .error {
+  color: #ffac96;
+}
+.actions {
+  flex-wrap: wrap;
+  margin-top: 32px;
+  gap: 12px;
+}
+.actions :is(a, button) {
+  cursor: pointer;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 23px;
+  min-height: 51px;
+  border-radius: 10px;
+  color: #fff7f1;
+  border: 1px solid #fff3e94d;
+  font-weight: 600;
+  font-size: 15px;
+  background: #110f0d8a;
+}
+.actions :is(a, button):first-child {
+  border-color: transparent;
+  background: #ff9b61;
+  color: #21130d;
+}
+.actions a:hover {
+  background: #332821;
+  border-color: #ffbd93;
+}
+.actions :is(a, button):first-child:hover {
+  background: #ffb587;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .landscape {
+    animation: approach 2s cubic-bezier(0.22, 0.74, 0.23, 1);
+  }
+  @keyframes approach {
+    from {
+      transform: scale(1.045);
+      opacity: 0.6;
+    }
+  }
+}
+@media (max-aspect-ratio: 4/3) and (min-width: 801px) {
+  .landscape {
+    --anchor: 84%;
+    --fraction: 0.84;
+    mask-image: linear-gradient(90deg, transparent, #000 64%);
+  }
+}
+@media (max-width: 800px), (max-aspect-ratio: 1/1) {
+  .page {
+    padding: 24px clamp(18px, 6vw, 50px) 36px;
+  }
+  .landscape {
+    height: clamp(310px, 53svh, 620px);
+    --fraction: 0.75;
+    --anchor: 75%;
+    mask-image: linear-gradient(#0006, #000 22%, #000 73%, transparent);
+  }
+  .content {
+    text-align: center;
+    margin: auto;
+    padding: clamp(221px, 37svh, 458px) 0 0;
+    max-width: 100%;
+  }
+  .content h1 {
+    font-size: clamp(43px, 11.7vw, 74px);
+  }
+  .content p {
+    margin: 15px auto 0;
+  }
+  .actions {
+    justify-content: center;
+    margin-top: 24px;
+  }
+  .page .pause {
+    right: 6vw;
+    top: 84px;
+    bottom: auto;
+  }
+  .back {
+    font-size: 13px;
+  }
+}
+@media (max-width: 490px) {
+  .landscape {
+    height: min(112vw, clamp(310px, 53svh, 620px));
+    --anchor: 100%;
+    --fraction: 1;
+  }
+  .actions :is(a, button) {
+    width: 100%;
+  }
+  .page .header a:first-child {
+    font-size: 19px;
+    gap: 6px;
+  }
+}
