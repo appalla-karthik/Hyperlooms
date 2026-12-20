@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { GET as login } from "./login/route";
+import { GET as login, POST as begin } from "./login/start/route";
 import { GET as callback } from "./callback/route";
 import { POST as logout } from "./logout/route";
 import {
@@ -236,4 +236,34 @@ it("does not revive a logged-out session when a renewal finishes late", async ()
   expect(await sessionToken()).toBeNull();
   jar.set("hl_session", cookie);
   expect(await hasSession()).toBe(false);
+});
+
+it("issues exactly one transaction after discovery recovers and preserves signup", async () => {
+  vi.stubEnv("HYPERLOOMS_WEB_SIGNUP_ENABLED", "true");
+  jar.clear();
+  const request = () =>
+    new Request(site + "/auth/login/start?mode=signup", {
+      method: "POST",
+      headers: { origin: site },
+    });
+  vi.mocked(discovery).mockRejectedValueOnce(new Error("cold"));
+  expect((await begin(request())).status).toBe(503);
+  expect(jar.has("hl_oidc")).toBe(false);
+  const reply = await begin(request());
+  expect(reply.headers.get("cache-control")).toBe("no-store");
+  const url = new URL((await reply.json()).authorization);
+  expect(url.searchParams.get("prompt")).toBe("create");
+  expect(url.searchParams.get("redirect_uri")).toBe(site + "/auth/callback");
+  expect(jar.has("hl_oidc")).toBe(true);
+});
+
+it("blocks cross-origin attempts to start sign-in", async () => {
+  const response = await begin(
+    new Request(site + "/auth/login/start", {
+      method: "POST",
+      headers: { origin: "https://other.example" },
+    }),
+  );
+  expect(response.status).toBe(403);
+  expect(discovery).not.toHaveBeenCalled();
 });

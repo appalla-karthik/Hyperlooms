@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { summarizeProviders, type ProviderOverview } from "./workspace-summary";
 import { Icon, MachineArt, Modal } from "./ui";
 import type { View, PairingMode, JobTarget } from "./workspace-client";
@@ -193,7 +193,10 @@ export function ProviderConsole({
     }
   }
 
+  const refreshing = useRef(false);
   const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
     let expired = false;
     try {
       const response = await fetch("/api/console/providers", {
@@ -211,9 +214,10 @@ export function ProviderConsole({
       setError(
         expired
           ? "Sign in to see your machines."
-          : "Could not refresh provider status. Trying again shortly.",
+          : "Reconnecting to your machines…",
       );
     } finally {
+      refreshing.current = false;
       setLoading(false);
     }
   }, [onOverview]);

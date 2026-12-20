@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { summarizeJobs, type JobOverview } from "./workspace-summary";
 import { Icon, Modal } from "./ui";
 import type { View, JobTarget } from "./workspace-client";
@@ -66,7 +66,10 @@ export function JobConsole({
   const [message, setMessage] = useState("");
   const [loadMessage, setLoadMessage] = useState("");
 
+  const refreshing = useRef(false);
   const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
     let expired = false;
     try {
       const response = await fetch("/api/console", { cache: "no-store" });
@@ -75,7 +78,7 @@ export function JobConsole({
         throw new Error(
           expired
             ? "Session expired. Sign in again."
-            : "Control plane unavailable.",
+            : "Reconnecting to job activity…",
         );
       const next = (await response.json()) as Snapshot;
       setSnapshot(next);
@@ -96,6 +99,7 @@ export function JobConsole({
         error instanceof Error ? error.message : "Could not load jobs",
       );
     } finally {
+      refreshing.current = false;
       setLoading(false);
     }
   }, [onOverview]);

@@ -468,3 +468,47 @@ test("service outages retry without asking for login, while expired sessions nee
     page.getByRole("link", { name: /sign in again/i }),
   ).toBeVisible();
 });
+
+test("sleeping compute recovers without a second login", async ({ page }) => {
+  test.setTimeout(60000);
+  test.skip(
+    Boolean(process.env.PLAYWRIGHT_BASE_URL),
+    "Needs isolated local preview",
+  );
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  let status = 503;
+  await page.route("**/api/console/providers/invites", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route("**/api/console/providers", (route) =>
+    route.fulfill({ status, json: [] }),
+  );
+  await page.route("**/api/console", (route) =>
+    route.fulfill({ status, json: { jobs: [], recipes: [] } }),
+  );
+  await page.goto("/console");
+  const waking = page.getByText("Waking up your workspace");
+  await expect(waking).toBeVisible();
+  await expect(page.getByText("Sign in again", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("compute.png") });
+  status = 200;
+  await expect(page.getByText("API connected", { exact: true })).toBeVisible({
+    timeout: 14000,
+  });
+  await expect(waking).toHaveCount(0);
+  status = 401;
+  await page
+    .getByRole("region", { name: "Activity" })
+    .getByRole("button", { name: "Refresh" })
+    .click();
+  await expect(page.getByText("Sign in again", { exact: true })).toBeVisible();
+  await expect(waking).toHaveCount(0);
+});

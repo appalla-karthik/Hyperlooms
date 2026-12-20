@@ -11,7 +11,7 @@ it.each(["", "?mode=signup"])(
   "keeps unconfigured auth%s on the preview domain",
   async (query) => {
     const response = await GET(
-      new Request("http://localhost:3000/auth/login" + query, {
+      new Request("http://localhost:3000/auth/login/start" + query, {
         headers: { "x-forwarded-host": "internal.invalid" },
       }),
     );
