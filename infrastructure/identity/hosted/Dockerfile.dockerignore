@@ -8,3 +8,4 @@
 !hosted/mail/
 !hosted/mail/HyperloomsEmailFactory.java
 !hosted/mail/MailTest.java
+!hosted/mail/MailThemeTest.java

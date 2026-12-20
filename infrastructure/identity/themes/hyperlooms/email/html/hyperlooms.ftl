@@ -29,7 +29,7 @@
                     style="border-radius:12px;color:#faf9f6;font:800 37px/50px Arial,Helvetica,sans-serif;letter-spacing:-2px">h<span style="color:#ff712f;font-family:Georgia,serif">.</span></td></tr>
           </table>
           <h1 style="margin:28px 0 12px;font-size:32px;line-height:38px;letter-spacing:-1.2px">${title}</h1>
-          <p style="margin:0 0 24px;color:#505055;font-size:16px;line-height:25px">${description}</p>
+          <p style="margin:0 0 24px;color:#505055;font-size:16px;line-height:25px;overflow-wrap:anywhere;word-break:break-word">${description}</p>
           <table role="presentation" cellpadding="0" cellspacing="0" border="0">
             <tr><td bgcolor="#ff783d" align="center" style="border-radius:9px;mso-padding-alt:14px 22px">
               <a href="${link}" style="display:inline-block;padding:14px 22px;color:#19120e;text-decoration:none;font:bold 16px/20px Arial,Helvetica,sans-serif">${button}&nbsp;&nbsp;<span aria-hidden="true">&rarr;</span></a>

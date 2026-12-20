@@ -17,12 +17,17 @@ RUN mkdir -p /classes/META-INF/services \
     && java -classpath '/kc/lib/*:/hyperlooms-mail.jar:/tests' dev.hyperlooms.identity.MailTest \
     && touch -m --date=@1743465600 /hyperlooms-mail.jar
 
+COPY themes/hyperlooms/email/ /email/
+COPY hosted/mail/MailThemeTest.java /src/
+RUN java -classpath '/kc/lib/*' /src/MailThemeTest.java /email
+
 FROM keycloak AS base
 ARG KC_DB
 ENV KC_DB=${KC_DB} KC_HEALTH_ENABLED=true
 COPY --from=mail-build --chown=1000:0 /hyperlooms-mail.jar /opt/keycloak/providers/
 RUN /opt/keycloak/bin/kc.sh build --spi-email-sender--provider=hyperlooms
-COPY --chown=1000:0 themes/hyperlooms/ /opt/keycloak/themes/hyperlooms/
+COPY --chown=1000:0 themes/hyperlooms/login/ /opt/keycloak/themes/hyperlooms/login/
+COPY --from=mail-build --chown=1000:0 /email/ /opt/keycloak/themes/hyperlooms/email/
 COPY --chown=1000:0 hosted/hyperlooms-realm.json /opt/keycloak/data/import/hyperlooms-realm.json
 RUN sed -i 's|http://localhost:3000/|https://hyperlooms.adrsk.com/|g' /opt/keycloak/themes/hyperlooms/login/messages/messages_en.properties
 ENV KC_HTTP_ENABLED=true KC_HTTP_PORT=8080 KC_PROXY_HEADERS=xforwarded \
