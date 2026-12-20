@@ -11,6 +11,8 @@ type SetupReport struct {
 	HostOS            string       `json:"hostOs"`
 	HostArch          string       `json:"hostArch"`
 	LocalGpuSmokePass bool         `json:"localGpuSmokePass"`
+	SharedMemory      bool         `json:"sharedMemory,omitempty"`
+	RecipeDigest      string       `json:"recipeDigest,omitempty"`
 	AdapterName       string       `json:"adapterName,omitempty"`
 	GPUUUID           string       `json:"gpuUuid,omitempty"`
 	TorchVersion      string       `json:"torchVersion,omitempty"`
@@ -31,31 +33,38 @@ func CheckSetup(ctx context.Context) SetupReport {
 			Checks:        []SetupCheck{{Name: "host_platform", Detail: "private DirectML test requires native Windows amd64"}},
 			Qualification: "Local setup check only; this host is not in the Windows DirectML test lane."}
 	}
-	return checkSetupWith(ctx, Discover, Smoke)
+	return checkSetupWith(ctx, Discover, smokeWith)
 }
 
 func checkSetupWith(ctx context.Context,
 	discover func(context.Context) ([]Adapter, error),
-	smoke func(context.Context) (SmokeResult, error)) SetupReport {
+	smoke func(context.Context, string) (SmokeResult, error)) SetupReport {
 	report := SetupReport{HostOS: "windows", HostArch: "amd64", Checks: []SetupCheck{},
 		Qualification: "Local GPU smoke only; enrollment, operator GPU review, remote execution, isolation and recovery remain separate gates."}
 	adapters, err := discover(ctx)
 	if err != nil {
-		report.Checks = append(report.Checks, SetupCheck{Name: "amd_discovery", Detail: err.Error()})
+		report.Checks = append(report.Checks, SetupCheck{Name: "gpu_discovery", Detail: err.Error()})
 		return report
 	}
-	var discrete int
+	var discrete, shared int
 	for _, adapter := range adapters {
 		if adapter.DiscreteCandidate {
 			discrete++
+		} else if adapter.SharedCandidate {
+			shared++
 		}
 	}
-	report.Checks = append(report.Checks, SetupCheck{Name: "amd_discovery", Passed: discrete > 0,
-		Detail: fmt.Sprintf("%d discrete AMD candidate(s) found", discrete)})
-	if discrete == 0 {
+	report.Checks = append(report.Checks, SetupCheck{Name: "gpu_discovery", Passed: discrete+shared > 0,
+		Detail: fmt.Sprintf("%d Radeon RX and %d Intel UHD 620 candidate(s) found", discrete, shared)})
+	if discrete+shared == 0 {
 		return report
 	}
-	result, err := smoke(ctx)
+	// Keep the existing Radeon path on dual-adapter laptops.
+	script := approvedRecipe
+	if discrete == 0 {
+		script = intelRecipe
+	}
+	result, err := smoke(ctx, script)
 	if err != nil {
 		report.Checks = append(report.Checks, SetupCheck{Name: "directml_smoke", Detail: err.Error()})
 		return report
@@ -70,27 +79,29 @@ func checkSetupWith(ctx context.Context,
 	var matched *Adapter
 	for index := range adapters {
 		adapter := &adapters[index]
-		if !adapter.DiscreteCandidate || !SameRXModel(adapter.Name, result.AdapterName) {
+		if adapter.SharedCandidate != (discrete == 0) || !adapter.matches(result.AdapterName) {
 			continue
 		}
 		if matched != nil {
 			report.Checks = append(report.Checks, SetupCheck{Name: "adapter_match",
-				Detail: "DirectML result matches more than one discrete AMD adapter"})
+				Detail: "DirectML result matches more than one Windows adapter"})
 			return report
 		}
 		matched = adapter
 	}
 	if matched == nil {
 		report.Checks = append(report.Checks, SetupCheck{Name: "adapter_match",
-			Detail: "DirectML smoke did not run on a matching discrete AMD adapter"})
+			Detail: "DirectML smoke did not run on a matching Windows adapter"})
 		return report
 	}
 	report.Checks = append(report.Checks, SetupCheck{Name: "directml_smoke", Passed: true,
 		Detail: "256 GPU values computed and verified"},
 		SetupCheck{Name: "adapter_match", Passed: true,
-			Detail: "DirectML smoke matched one discrete AMD adapter"})
+			Detail: "DirectML smoke matched one Windows adapter"})
 	report.LocalGpuSmokePass = true
 	report.AdapterName = matched.Name
+	report.SharedMemory = matched.SharedCandidate
+	report.RecipeDigest = TrialDigest(matched.Name)
 	report.GPUUUID = matched.GPUUUID
 	report.TorchVersion = result.TorchVersion
 	report.DirectMLVersion = result.DirectMLVersion

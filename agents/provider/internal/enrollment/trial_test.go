@@ -19,7 +19,7 @@ import (
 )
 
 func TestHostedTrial(t *testing.T) {
-	for _, mode := range []string{"success", "tamper", "stop", "reject", "upload"} {
+	for _, mode := range []string{"success", "intel", "tamper", "stop", "reject", "upload"} {
 		t.Run(mode, func(t *testing.T) {
 			pub, priv, err := ed25519.GenerateKey(rand.Reader)
 			if err != nil {
@@ -27,8 +27,16 @@ func TestHostedTrial(t *testing.T) {
 			}
 			const node = "47fc7339-9785-4486-8f57-00daa36aca19"
 			const lease = "4366bd9c-a572-4126-8281-e996cbd3571b"
+			model, memory, repository := "AMD Radeon RX 6500M", uint64(4<<30), windowsdirectml.BuiltinRepository
+			if mode == "intel" {
+				model, memory, repository = windowsdirectml.Intel620Model, 0, windowsdirectml.IntelRepository
+			}
 			input := []byte(`{"schemaVersion":1,"features":[[1],[2]],"targets":[2,4],"epochs":5,"learningRate":0.01}`)
 			output := []byte(`{"schemaVersion":1,"device":"directml","epochs":5,"weights":[1.99],"bias":0.01,"meanSquaredError":0.002}`)
+			if mode == "intel" {
+				input = []byte(`{"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}`)
+				output = []byte(`{"schemaVersion":1,"device":"directml","epochs":20,"weights":[1.758315],"bias":0.558448,"meanSquaredError":0.075109}`)
+			}
 			var running, stored atomic.Bool
 			var last atomic.Int64
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +48,7 @@ func TestHostedTrial(t *testing.T) {
 				var p trialPacket
 				if err != nil || r.Method != "POST" || r.URL.Path != "/api/v1/presence/trial" || r.Header.Get("X-HL-Node") != node ||
 					!ed25519.Verify(pub, []byte(msg), proof) || ms <= last.Swap(ms) ||
-					json.Unmarshal(body, &p) != nil || !nodeIDPattern.MatchString(p.Grant) || p.GPU != "GPU-test" || p.Digest != windowsdirectml.BuiltinDigest() {
+					json.Unmarshal(body, &p) != nil || !nodeIDPattern.MatchString(p.Grant) || p.GPU != "GPU-test" || p.Model != model || p.VRAM != memory || p.Digest != windowsdirectml.TrialDigest(model) {
 					t.Error("invalid signed packet")
 					w.WriteHeader(403)
 					return
@@ -84,10 +92,10 @@ func TestHostedTrial(t *testing.T) {
 			defer server.Close()
 			c := trialClient{client: server.Client(), origin: server.URL, node: node, key: priv, heartbeat: func() {}}
 			calls, ended := 0, 0
-			grant := config.Trial{NodeID: node, GPUUUID: "GPU-test", Model: "AMD Radeon RX 6500M", VRAMBytes: 4 << 30, Deadline: time.Now().Add(8 * time.Second), Done: func() { ended++ }}
+			grant := config.Trial{NodeID: node, GPUUUID: "GPU-test", Model: model, VRAMBytes: memory, Deadline: time.Now().Add(8 * time.Second), Done: func() { ended++ }}
 			err = c.run(context.Background(), grant, func(string) {}, func(ctx context.Context, data []byte, gpu, repo, hash string, limit time.Duration, started func(context.Context) error) ([]byte, error) {
 				calls++
-				if string(data) != string(input) || gpu != grant.GPUUUID || repo != windowsdirectml.BuiltinRepository || hash != windowsdirectml.BuiltinDigest() || limit > 180*time.Second {
+				if string(data) != string(input) || gpu != grant.GPUUUID || repo != repository || hash != windowsdirectml.TrialDigest(model) || limit > 180*time.Second {
 					t.Error("runner arguments changed")
 				}
 				if e := started(ctx); e != nil {
@@ -103,7 +111,7 @@ func TestHostedTrial(t *testing.T) {
 				}
 				return output, nil
 			}, 20*time.Millisecond)
-			if (err == nil) != (mode == "success") || ended != 1 || (calls == 0) != (mode == "reject" || mode == "tamper") || calls > 1 || stored.Load() != (mode == "success" || mode == "upload") {
+			if (err == nil) != (mode == "success" || mode == "intel") || ended != 1 || (calls == 0) != (mode == "reject" || mode == "tamper") || calls > 1 || stored.Load() != (mode == "success" || mode == "intel" || mode == "upload") {
 				t.Fatalf("unexpected err=%v calls=%d ended=%d stored=%t", err, calls, ended, stored.Load())
 			}
 		})

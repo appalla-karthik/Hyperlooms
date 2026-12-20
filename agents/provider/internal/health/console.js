@@ -37,7 +37,7 @@ function renderExperimentalGPU(gpu) {
   name.textContent = gpu.name;
   const detail = document.createElement("div");
   detail.className = "gpu-spec";
-  detail.textContent = `Driver ${gpu.driverVersion || "unknown"} / Hardware ${gpu.hardwareIdHash} / ${gpu.discreteCandidate ? "discrete candidate" : "integrated or unknown"}`;
+  detail.textContent = `Driver ${gpu.driverVersion || "unknown"} / Hardware ${gpu.hardwareIdHash} / ${gpu.sharedCandidate ? "shared memory · fixed sample only" : gpu.discreteCandidate ? "discrete candidate" : "integrated or unknown"}`;
   info.append(name, detail);
   const badge = document.createElement("span");
   badge.className = "gpu-status";
@@ -222,7 +222,7 @@ function render(data) {
 
 function experimentalText(data) {
   return Array.isArray(data.experimentalGpus) && data.experimentalGpus.length
-    ? "No GPU reported to the owner. Local AMD adapters are listed below."
+    ? "No GPU reported to the owner. Local DirectML adapters are listed below."
     : "No supported GPU reported. You can still pair this PC and verify the connection.";
 }
 
@@ -328,12 +328,16 @@ function renderTrial() {
   const lastJob = data.events?.findLast((event) => event.kind === "job");
   document.body.dataset.sharing = active ? "on" : "off";
   byId("trial-panel").hidden = !data.nodeId;
-  const eligible = data.connection === "connected" && data.ready && checkedAdapter && !active;
+  const shared = Boolean(checkedAdapter?.sharedMemory);
+  byId("trial-vram").hidden = shared;
+  byId("trial-vram").disabled = shared;
+  document.querySelector('label[for="trial-vram"]').hidden = shared;
+  const eligible = data.connection === "connected" && data.ready && checkedAdapter && !active && (!shared || hosted);
   byId("trial-form").hidden = !eligible;
   byId("trial-evidence").hidden = !checkedAdapter;
   set(
     "trial-identifiers",
-    "Node: " + data.nodeId + "\nGPU: " + checkedAdapter?.gpuUuid + "\nRecipe: " + data.recipeDigest +
+    "Node: " + data.nodeId + "\nGPU: " + checkedAdapter?.gpuUuid + "\nRecipe: " + (checkedAdapter?.recipeDigest || data.recipeDigest) +
       (hosted && checkedAdapter ? "\nOperator device: " + data.nodeId + ":" + checkedAdapter.gpuUuid : ""),
   );
   set(
@@ -352,8 +356,12 @@ function renderTrial() {
         : "One DirectML job allowed. Operator review and availability are still required. Use Stop agent to cancel and end sharing."
       : eligible
         ? checkedAdapter.adapterName +
-          " · Allow the paired workspace to run one built-in linear regression job within 15 minutes. Use dedicated VRAM only, excluding shared memory."
-        : "Connect to the workspace and pass the local DirectML check on a discrete AMD GPU to allow one job.",
+          (shared
+            ? " · Shared memory. Allow one fixed sample within 15 minutes (4 rows, 20 training rounds)."
+            : " · Allow one linear regression job within 15 minutes. Enter only dedicated VRAM.")
+        : shared && !hosted
+          ? "Intel UHD 620 requires a hosted pairing code."
+          : "Connect to the workspace and pass the DirectML check on a Radeon RX or Intel UHD 620.",
   );
 }
 byId("trial-form").addEventListener("submit", async (event) => {
@@ -362,7 +370,7 @@ byId("trial-form").addEventListener("submit", async (event) => {
   const grant = {
     nodeId: trialAgent.nodeId,
     gpuUuid: checkedAdapter.gpuUuid,
-    vramGiB: byId("trial-vram").valueAsNumber,
+    vramGiB: checkedAdapter.sharedMemory ? 0 : byId("trial-vram").valueAsNumber,
   };
   if (
     !(await ask(
@@ -399,7 +407,7 @@ function renderSetupReport(report) {
   details.replaceChildren();
   const labels = {
     host_platform: "Host platform",
-    amd_discovery: "AMD adapter",
+    gpu_discovery: "Windows GPU",
     directml_smoke: "GPU compute",
     adapter_match: "Adapter match",
   };

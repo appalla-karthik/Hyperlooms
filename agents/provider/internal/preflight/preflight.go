@@ -58,16 +58,16 @@ func CheckHost(ctx context.Context) Report {
 func checkWindowsAMDWith(ctx context.Context, discover func(context.Context) ([]windowsdirectml.Adapter, error)) Report {
 	report := Report{
 		HostOS: "windows", HostArch: runtime.GOARCH, GPUs: []GPU{}, Checks: []Check{},
-		Qualification: "Diagnostic only: this command never enrolls a GPU. The private DirectML test lane requires explicit opt-in, a passing smoke, mTLS enrollment, and operator review; hardware execution, isolation, and crash recovery remain unqualified.",
+		Qualification: "Diagnostic only: this command never enrolls a GPU. The private DirectML test lane requires explicit opt-in, a passing smoke, pairing, and operator review; hardware execution, isolation, and crash recovery remain unqualified.",
 	}
 	adapters, err := discover(ctx)
 	if err != nil {
-		report.Checks = append(report.Checks, Check{Name: "amd_discovery", Detail: err.Error()})
+		report.Checks = append(report.Checks, Check{Name: "gpu_discovery", Detail: err.Error()})
 	} else {
 		report.ExperimentalGPUs = adapters
 		report.Checks = append(report.Checks, Check{
-			Name: "amd_discovery", Passed: len(adapters) > 0,
-			Detail: fmt.Sprintf("%d healthy AMD display adapter(s) observed; WMI memory is only a hint", len(adapters)),
+			Name: "gpu_discovery", Passed: len(adapters) > 0,
+			Detail: fmt.Sprintf("%d healthy AMD or Intel UHD 620 display adapter(s) observed; WMI memory is only a hint", len(adapters)),
 		})
 	}
 	report.Checks = append(report.Checks, Check{

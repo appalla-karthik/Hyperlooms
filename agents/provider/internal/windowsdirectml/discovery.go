@@ -16,6 +16,15 @@ import (
 
 const discoveryCommand = "Get-CimInstance Win32_VideoController | Select-Object Name,PNPDeviceID,DriverVersion,AdapterRAM,Status | ConvertTo-Json -Compress"
 
+const Intel620Model = "Intel(R) UHD Graphics 620"
+
+var intel620 = regexp.MustCompile(`(?i)^Intel(?:\(R\))?\s+UHD\s+Graphics\s+620$`)
+
+func (a Adapter) matches(name string) bool {
+	return (a.DiscreteCandidate && SameRXModel(a.Name, name)) ||
+		(a.SharedCandidate && a.Name == Intel620Model && intel620.MatchString(strings.TrimSpace(name)))
+}
+
 var rxModel = regexp.MustCompile(`(?i)\bRX\s+[0-9]{3,5}[A-Z]*\b`)
 
 // SameRXModel compares the discrete model token, tolerating vendor branding
@@ -34,6 +43,7 @@ type Adapter struct {
 	DriverVersion           string `json:"driverVersion"`
 	HardwareIDHash          string `json:"hardwareIdHash"`
 	ReportedAdapterRAMBytes uint64 `json:"reportedAdapterRamBytes"`
+	SharedCandidate         bool   `json:"sharedCandidate,omitempty"`
 	DiscreteCandidate       bool   `json:"discreteCandidate"`
 }
 
@@ -47,7 +57,7 @@ type cimAdapter struct {
 
 func Discover(ctx context.Context) ([]Adapter, error) {
 	if runtime.GOOS != "windows" {
-		return nil, errors.New("Windows AMD discovery requires native Windows")
+		return nil, errors.New("Windows GPU discovery requires native Windows")
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -80,7 +90,11 @@ func parseAdapters(output []byte) ([]Adapter, error) {
 	for _, entry := range entries {
 		name := strings.TrimSpace(entry.Name)
 		id := strings.ToUpper(strings.TrimSpace(entry.PNPDeviceID))
-		if name == "" || id == "" || !strings.Contains(id, "VEN_1002") ||
+		shared := strings.HasPrefix(id, "PCI\\VEN_8086&") && intel620.MatchString(name)
+		if shared {
+			name = Intel620Model
+		}
+		if name == "" || (!shared && !strings.HasPrefix(id, "PCI\\VEN_1002&")) ||
 			!strings.EqualFold(strings.TrimSpace(entry.Status), "OK") {
 			continue
 		}
@@ -92,6 +106,7 @@ func parseAdapters(output []byte) ([]Adapter, error) {
 				"-" + gpuID[16:20] + "-" + gpuID[20:32],
 			HardwareIDHash:          hex.EncodeToString(hash[:8]),
 			ReportedAdapterRAMBytes: entry.AdapterRAM,
+			SharedCandidate:         shared,
 			DiscreteCandidate: strings.Contains(strings.ToUpper(name), " RADEON") &&
 				strings.Contains(strings.ToUpper(name), " RX "),
 		})

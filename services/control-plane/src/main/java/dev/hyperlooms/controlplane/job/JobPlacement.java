@@ -67,10 +67,22 @@ public final class JobPlacement {
             WHERE g.node_id = n.id AND ? AND
             """ + DIRECT_ML + " AND " + READY + " LIMIT 1";
 
-    static final String PINNED = DIRECT_ML + """
+    static final String AMD_PIN = DIRECT_ML + """
             AND r.image_digest = 'sha256:d8f65e3e3fa22be74451f28805b1c1d3dca8ccfd157a96108849331f65f8a983'
             AND r.max_runtime_seconds = 180 AND r.min_vram_bytes = 1073741824
             """;
+
+    static final String INTEL_DIGEST = "sha256:874011834f4b8cf5e6d758bae4b433aeb16a84d7d996d7f63c4ebb126172e573";
+    static final String INTEL_MODEL = "Intel(R) UHD Graphics 620";
+    static final String INTEL_PIN = """
+            r.execution_backend = 'windows_directml'
+            AND r.name = 'windows-directml-uhd620-linear-v1-test'
+            AND r.image_repository = 'builtin.hyperlooms/windows-directml-uhd620-linear-v1'
+            AND r.state = 'APPROVED' AND r.approved_at IS NOT NULL
+            AND r.max_runtime_seconds = 180 AND r.min_vram_bytes = 0
+            """ + " AND r.image_digest = '" + INTEL_DIGEST + "'";
+    static final String PINNED = "((g.vram_bytes >= 1073741824 AND " + AMD_PIN
+            + ") OR (g.vram_bytes = 0 AND g.model = '" + INTEL_MODEL + "' AND " + INTEL_PIN + "))";
 
     // The private HTTPS path has no certificate and never enters the general scheduler.
     public String eligibleRecipe() {

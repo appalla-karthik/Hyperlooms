@@ -61,17 +61,17 @@ func provisionRuntimeWith(ctx context.Context, progress func(string),
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("inspect managed runtime: %w", err)
 	}
-	progressStep(progress, "Checking local AMD hardware")
+	progressStep(progress, "Checking local DirectML hardware")
 	adapters, err := discover(ctx)
 	if err != nil {
-		return "", fmt.Errorf("read local AMD adapters: %w", err)
+		return "", fmt.Errorf("read local DirectML adapters: %w", err)
 	}
 	compatibleCandidate := false
 	for _, adapter := range adapters {
-		compatibleCandidate = compatibleCandidate || adapter.DiscreteCandidate
+		compatibleCandidate = compatibleCandidate || adapter.DiscreteCandidate || adapter.SharedCandidate
 	}
 	if !compatibleCandidate {
-		return "", errors.New("no discrete AMD GPU candidate was found; no runtime was downloaded")
+		return "", errors.New("no discrete AMD RX or Intel UHD 620 candidate was found; no runtime was downloaded")
 	}
 	progressStep(progress, "Checking Python 3.11 x64 and disk space")
 	basePython, baseArgs, err := findPython311(ctx)

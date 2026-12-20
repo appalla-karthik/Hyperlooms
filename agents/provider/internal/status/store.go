@@ -89,7 +89,7 @@ func (s *Store) ReportExperimentalGPUs(gpus []windowsdirectml.Adapter) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !slices.Equal(s.snapshot.ExperimentalGPUs, gpus) || s.snapshot.HardwareError != "" {
-		s.appendEvent("hardware", "Experimental Windows AMD inventory updated")
+		s.appendEvent("hardware", "Experimental Windows DirectML inventory updated")
 	}
 	s.snapshot.ExperimentalGPUs = append([]windowsdirectml.Adapter{}, gpus...)
 	s.snapshot.HardwareError = ""
@@ -99,7 +99,7 @@ func (s *Store) ExperimentalHardwareFailed(err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil && s.snapshot.HardwareError != err.Error() {
-		s.appendEvent("hardware", "Windows AMD diagnostic discovery failed")
+		s.appendEvent("hardware", "Windows DirectML diagnostic discovery failed")
 	}
 	s.snapshot.ExperimentalGPUs = nil
 	if err != nil {

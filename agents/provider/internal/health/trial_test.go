@@ -63,4 +63,19 @@ func TestTrialRequiresLocalConsentAndCheckedConnectedGPU(t *testing.T) {
 	if s.consoleStatus().TrialUntil != 0 || len(trials) != 0 {
 		t.Fatal("unexpected retained consent")
 	}
+	zero := strings.Replace(body, ":4", ":0", 1)
+	check(origin, zero, 400)
+	s.setupResult = &windowsdirectml.SetupReport{LocalGpuSmokePass: true, GPUUUID: "GPU-a", AdapterName: windowsdirectml.Intel620Model, SharedMemory: true}
+	check(origin, body, 400)
+	state.Configure("node", "operator:9090")
+	state.Connected()
+	check(origin, zero, 400)
+	state.Configure("node", config.HostedOrigin)
+	state.Connected()
+	check(origin, zero, 202)
+	intel := <-trials
+	defer intel.Done()
+	if intel.Model != windowsdirectml.Intel620Model || intel.VRAMBytes != 0 {
+		t.Fatal("shared GPU claimed dedicated memory")
+	}
 }

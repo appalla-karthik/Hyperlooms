@@ -182,6 +182,7 @@ class MariaDbPreviewIntegrationTest {
     private static final UUID PC = UUID.fromString("47fc7339-9785-4486-8f57-00daa36aca19");
     private static final String GPU = "GPU-487885f5-822e-4503-9863-a14c9109a418";
     private static final String DIGEST = "sha256:d8f65e3e3fa22be74451f28805b1c1d3dca8ccfd157a96108849331f65f8a983";
+    private boolean intel;
     private final UUID grant = UUID.randomUUID();
     private long stamp = System.currentTimeMillis();
     private java.security.KeyPair key;
@@ -189,11 +190,14 @@ class MariaDbPreviewIntegrationTest {
     private byte[] file;
 
     private HostedTrialService.Reply send(String action, byte[] output) throws Exception {
-        var packet = new HostedTrialController.Packet(action, grant, GPU, "AMD Radeon RX 6500M", 4L << 30,
-                DIGEST, lease == null ? null : lease.leaseId(), lease == null ? 0 : lease.token(),
+        var packet = new HostedTrialController.Packet(action, grant, GPU,
+                intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", intel ? 0 : 4L << 30,
+                intel ? JobPlacement.INTEL_DIGEST : DIGEST, lease == null ? null : lease.leaseId(), lease == null ? 0 : lease.token(),
                 output, output == null ? null : VerifiedResultService.sha256(output));
         byte[] body = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(packet);
-        String signature = sign(key, "HL2/trial/" + PC + "/" + (++stamp) + "/" + VerifiedResultService.sha256(body));
+        // Spring startup can outlast the signed request window on a cold machine.
+        stamp = Math.max(stamp + 1, System.currentTimeMillis());
+        String signature = sign(key, "HL2/trial/" + PC + "/" + stamp + "/" + VerifiedResultService.sha256(body));
         var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .post("/api/v1/presence/trial").contentType("application/json")
                 .header("X-HL-Node", PC.toString()).header("X-HL-Time", stamp)
@@ -216,11 +220,25 @@ class MariaDbPreviewIntegrationTest {
         assertThatThrownBy(() -> trials.exchange(PC, stamp, sign(key, "HL2/heartbeat/" + PC + "/" + stamp),
                 "{}".getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class);
+        if (intel) {
+            assertThatThrownBy(() -> trialService.exchange(PC, new HostedTrialController.Packet(
+                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 1L << 30, DIGEST, null, 0, null, null)))
+                    .isInstanceOf(LeaseExecutionDeniedException.class);
+            assertThatThrownBy(() -> trialService.exchange(PC, new HostedTrialController.Packet(
+                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 0, DIGEST, null, 0, null, null)))
+                    .isInstanceOf(LeaseExecutionDeniedException.class);
+        }
         assertThat(send("open", null).status()).isEqualTo("waiting");
         assertThat(send("poll", null).status()).isEqualTo("waiting");
         UUID recipe = machines.recentOwned(owner).get(0).directMlRecipeId();
         assertThat(recipe).isNotNull();
-        file = """
+        if (intel) {
+            assertThat(jdbc.queryForObject("SELECT image_digest FROM workload_recipes WHERE id = ?",
+                    String.class, recipe)).isEqualTo(JobPlacement.INTEL_DIGEST);
+        }
+        file = intel ? """
+                {"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}
+                """.getBytes(StandardCharsets.UTF_8) : """
                 {"schemaVersion":1,"features":[[1],[2]],"targets":[2,4],"epochs":5,"learningRate":0.01}
                 """.getBytes(StandardCharsets.UTF_8);
         byte[] manifest = ("{\"files\":[{\"path\":\"request.json\",\"sha256\":\"" + VerifiedResultService.sha256(file)
@@ -247,6 +265,25 @@ class MariaDbPreviewIntegrationTest {
         assertThat(send("running", null).status()).isEqualTo("ok");
         assertThat(send("renew", null).status()).isEqualTo("ok");
         return job;
+    }
+
+    @Test
+    void sharedIntelTrialChecksSampleAndResultBeforeOwnerDownload() throws Exception {
+        intel = true;
+        UUID job = prepare();
+        byte[] output = """
+                {"schemaVersion":1,"device":"directml","epochs":20,"weights":[1.758315],"bias":0.558448,"meanSquaredError":0.075109}
+                """.getBytes(StandardCharsets.UTF_8);
+        byte[] wrong = new String(output, StandardCharsets.UTF_8).replace("1.758315", "0.0")
+                .getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> send("finish", wrong)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThatThrownBy(() -> IntelTrial.checkInput(wrong)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThat(send("finish", output).sha256()).isEqualTo(VerifiedResultService.sha256(output));
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.SUCCEEDED);
+        assertThat(results.readOwned(job, owner)).isEqualTo(output);
+        assertThatThrownBy(() -> results.readOwned(job, other))
+                .isInstanceOf(VerifiedResultService.ResultUnavailableException.class);
+        assertThat(machines.recentOwned(owner).get(0).directMlRecipeId()).isNull();
     }
 
     @Test

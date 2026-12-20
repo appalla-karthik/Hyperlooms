@@ -20,6 +20,19 @@ import (
 //go:embed recipe.py
 var approvedRecipe string
 
+//go:embed intel620.py
+var intelRecipe string
+
+const IntelRepository = "builtin.hyperlooms/windows-directml-uhd620-linear-v1"
+
+func TrialDigest(model string) string {
+	if model == Intel620Model {
+		hash := sha256.Sum256([]byte(intelRecipe))
+		return "sha256:" + hex.EncodeToString(hash[:])
+	}
+	return BuiltinDigest()
+}
+
 const maxArtifactBytes = 1_048_576
 
 const BuiltinRepository = "builtin.hyperlooms/windows-directml-linear-regression-v1"
@@ -51,7 +64,11 @@ type recipeResult struct {
 // Smoke performs one fixed, local DirectML tensor operation. It does not enroll
 // the host, verify isolation, or authorize a remote workload.
 func Smoke(ctx context.Context) (SmokeResult, error) {
-	output, err := runPython(ctx, "--smoke", nil, time.Minute)
+	return smokeWith(ctx, approvedRecipe)
+}
+
+func smokeWith(ctx context.Context, script string) (SmokeResult, error) {
+	output, err := runPython(ctx, script, "--smoke", nil, time.Minute)
 	if err != nil {
 		return SmokeResult{}, err
 	}
@@ -71,7 +88,7 @@ func RunLocalApprovedRecipe(ctx context.Context, input []byte) ([]byte, error) {
 	if len(input) == 0 || len(input) > maxArtifactBytes {
 		return nil, errors.New("recipe input must be 1 byte to 1 MiB")
 	}
-	output, err := runPython(ctx, "--run", input, 3*time.Minute)
+	output, err := runPython(ctx, approvedRecipe, "--run", input, 3*time.Minute)
 	if err != nil {
 		return nil, err
 	}
@@ -86,9 +103,26 @@ func RunLocalApprovedRecipe(ctx context.Context, input []byte) ([]byte, error) {
 // arbitrary Python or untrusted workloads.
 func ExecuteLease(ctx context.Context, input []byte, expectedGPUUUID, repository, digest string,
 	maxRuntime time.Duration, onStarted func(context.Context) error) ([]byte, error) {
-	if runtime.GOOS != "windows" || repository != BuiltinRepository || digest != BuiltinDigest() {
+	if repository != BuiltinRepository || digest != BuiltinDigest() {
 		return nil, errors.New("Windows DirectML recipe identity is not pinned to this agent")
 	}
+	return executeChecked(ctx, approvedRecipe, input, expectedGPUUUID, maxRuntime, onStarted)
+}
+
+// ExecuteHostedLease keeps the integrated GPU path out of the general mTLS runner.
+func ExecuteHostedLease(ctx context.Context, input []byte, expectedGPUUUID, repository, digest string,
+	maxRuntime time.Duration, onStarted func(context.Context) error) ([]byte, error) {
+	if repository == IntelRepository && digest == TrialDigest(Intel620Model) {
+		if len(input) > 32768 {
+			return nil, errors.New("Intel trial sample exceeds 32 KiB")
+		}
+		return executeChecked(ctx, intelRecipe, input, expectedGPUUUID, maxRuntime, onStarted)
+	}
+	return ExecuteLease(ctx, input, expectedGPUUUID, repository, digest, maxRuntime, onStarted)
+}
+
+func executeChecked(ctx context.Context, script string, input []byte, expectedGPUUUID string,
+	maxRuntime time.Duration, onStarted func(context.Context) error) ([]byte, error) {
 	if len(input) == 0 || len(input) > maxArtifactBytes || maxRuntime <= 0 || maxRuntime > 3*time.Minute {
 		return nil, errors.New("Windows DirectML input or runtime exceeds test-lane limits")
 	}
@@ -96,7 +130,7 @@ func ExecuteLease(ctx context.Context, input []byte, expectedGPUUUID, repository
 	if err != nil {
 		return nil, fmt.Errorf("recheck Windows GPU: %w", err)
 	}
-	smoke, err := Smoke(ctx)
+	smoke, err := smokeWith(ctx, script)
 	if err != nil {
 		return nil, fmt.Errorf("recheck DirectML GPU: %w", err)
 	}
@@ -108,7 +142,7 @@ func ExecuteLease(ctx context.Context, input []byte, expectedGPUUUID, repository
 			return nil, fmt.Errorf("authorize DirectML process start: %w", err)
 		}
 	}
-	output, err := runPython(ctx, "--run", input, maxRuntime)
+	output, err := runPython(ctx, script, "--run", input, maxRuntime)
 	if err != nil {
 		return nil, err
 	}
@@ -121,9 +155,8 @@ func ExecuteLease(ctx context.Context, input []byte, expectedGPUUUID, repository
 func matchesExpectedAdapter(adapters []Adapter, gpuUUID, directMLName string) bool {
 	matched := false
 	for _, adapter := range adapters {
-		if adapter.DiscreteCandidate && adapter.GPUUUID == gpuUUID &&
-			SameRXModel(adapter.Name, directMLName) {
-			if matched {
+		if adapter.matches(directMLName) {
+			if matched || adapter.GPUUUID != gpuUUID {
 				return false
 			}
 			matched = true
@@ -166,7 +199,7 @@ func strictJSON(data []byte, value any) error {
 
 func finite(value float64) bool { return !math.IsNaN(value) && !math.IsInf(value, 0) }
 
-func runPython(ctx context.Context, mode string, input []byte, timeout time.Duration) ([]byte, error) {
+func runPython(ctx context.Context, script, mode string, input []byte, timeout time.Duration) ([]byte, error) {
 	if runtime.GOOS != "windows" {
 		return nil, errors.New("DirectML local runner requires native Windows")
 	}
@@ -179,7 +212,7 @@ func runPython(ctx context.Context, mode string, input []byte, timeout time.Dura
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	command := exec.Command(python, "-c", approvedRecipe, mode)
+	command := exec.Command(python, "-c", script, mode)
 	command.WaitDelay = 3 * time.Second
 	command.Stdin = bytes.NewReader(input)
 	var stdout, stderr cappedBuffer

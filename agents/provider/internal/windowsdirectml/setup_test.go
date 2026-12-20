@@ -12,7 +12,7 @@ func TestSetupCheckRequiresSuccessfulSmokeOnMatchingDiscreteAdapter(t *testing.T
 		{Name: "AMD Radeon(TM) RX 6500M", GPUUUID: "GPU-test", DiscreteCandidate: true},
 	}
 	discover := func(context.Context) ([]Adapter, error) { return adapters, nil }
-	smoke := func(context.Context) (SmokeResult, error) {
+	smoke := func(context.Context, string) (SmokeResult, error) {
 		return SmokeResult{SchemaVersion: 1, Backend: "directml",
 			AdapterName: "AMD Radeon RX 6500M", VerifiedValues: 256,
 			TorchVersion: "test", DirectMLVersion: "test"}, nil
@@ -22,17 +22,19 @@ func TestSetupCheckRequiresSuccessfulSmokeOnMatchingDiscreteAdapter(t *testing.T
 		t.Fatalf("unexpected passing setup report: %+v", report)
 	}
 
-	smoke = func(context.Context) (SmokeResult, error) {
+	smoke = func(context.Context, string) (SmokeResult, error) {
 		return SmokeResult{AdapterName: "AMD Radeon RX 6600M"}, nil
 	}
 	if checkSetupWith(context.Background(), discover, smoke).LocalGpuSmokePass {
 		t.Fatal("accepted smoke on a different adapter")
 	}
-	smoke = func(context.Context) (SmokeResult, error) { return SmokeResult{}, errors.New("runtime unavailable") }
+	smoke = func(context.Context, string) (SmokeResult, error) {
+		return SmokeResult{}, errors.New("runtime unavailable")
+	}
 	if checkSetupWith(context.Background(), discover, smoke).LocalGpuSmokePass {
 		t.Fatal("accepted failed smoke")
 	}
-	smoke = func(context.Context) (SmokeResult, error) {
+	smoke = func(context.Context, string) (SmokeResult, error) {
 		return SmokeResult{SchemaVersion: 1, Backend: "directml",
 			AdapterName: "AMD Radeon RX 6500M", VerifiedValues: 256,
 			TorchVersion: "test", DirectMLVersion: "test"}, nil
@@ -48,7 +50,7 @@ func TestSetupCheckDoesNotSmokeWithoutDiscreteCandidate(t *testing.T) {
 	called := false
 	report := checkSetupWith(context.Background(),
 		func(context.Context) ([]Adapter, error) { return []Adapter{{Name: "AMD Radeon Graphics"}}, nil },
-		func(context.Context) (SmokeResult, error) { called = true; return SmokeResult{}, nil })
+		func(context.Context, string) (SmokeResult, error) { called = true; return SmokeResult{}, nil })
 	if called || report.LocalGpuSmokePass || len(report.Checks) != 1 {
 		t.Fatalf("unexpected setup report %+v; smoke called=%v", report, called)
 	}

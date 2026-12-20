@@ -200,6 +200,9 @@ export function JobConsole({
     );
   }
   function specs(r: Recipe) {
+    if (r.name === "windows-directml-uhd620-linear-v1-test") {
+      return `Intel UHD 620 · Shared memory · Fixed sample · ${r.maxRuntimeSeconds}s time limit`;
+    }
     return (
       (r.minVramBytes / 1073741824).toLocaleString(undefined, {
         maximumFractionDigits: 2,
@@ -282,6 +285,13 @@ export function JobConsole({
             {target ? (
               <details className={styles.sample}>
                 <summary>Sample input · 4 rows · 20 epochs</summary>
+                {recipe?.name === "windows-directml-uhd620-linear-v1-test" && (
+                  <p>
+                    Learn to double a number using four examples. Expect a
+                    weight near 1.758, bias near 0.558 and mean squared error
+                    near 0.075.
+                  </p>
+                )}
                 <pre>{example}</pre>
               </details>
             ) : (

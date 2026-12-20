@@ -27,7 +27,7 @@ type trialPacket struct {
 	Grant  string `json:"grantId"`
 	GPU    string `json:"gpu"`
 	Model  string `json:"model,omitempty"`
-	VRAM   uint64 `json:"vram,omitempty"`
+	VRAM   uint64 `json:"vram"`
 	Digest string `json:"digest,omitempty"`
 	Lease  string `json:"leaseId,omitempty"`
 	Token  int64  `json:"token,omitempty"`
@@ -104,7 +104,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	id[6] = (id[6] & 15) | 64
 	id[8] = (id[8] & 63) | 128
 	grantID := fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
-	p := trialPacket{Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.BuiltinDigest()}
+	p := trialPacket{Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.TrialDigest(grant.Model)}
 	reply, err := c.send(ctx, p, "open")
 	if err != nil {
 		return err
@@ -180,7 +180,11 @@ func (c *trialClient) execute(ctx context.Context, p trialPacket, input []byte, 
 			}
 		}
 	}()
-	output, err := run(work, input, p.GPU, windowsdirectml.BuiltinRepository, p.Digest, 165*time.Second, func(context.Context) error {
+	repository := windowsdirectml.BuiltinRepository
+	if p.Model == windowsdirectml.Intel620Model {
+		repository = windowsdirectml.IntelRepository
+	}
+	output, err := run(work, input, p.GPU, repository, p.Digest, 165*time.Second, func(context.Context) error {
 		if err := check("running"); err != nil {
 			return err
 		}

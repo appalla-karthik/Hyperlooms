@@ -68,7 +68,13 @@ public class HostedTrialService {
                 yield Reply.status("ok");
             }
             case "finish" -> {
-                results.completeAuthorized(node, p.leaseId(), p.result(), p.sha256(), () -> current(node, p));
+                results.completeAuthorized(node, p.leaseId(), p.result(), p.sha256(), () -> {
+                    var candidate = current(node, p);
+                    if (JobPlacement.INTEL_DIGEST.equals(p.digest())) {
+                        IntelTrial.checkResult(p.result());
+                    }
+                    return candidate;
+                });
                 yield new Reply("stored", null, 0, null, p.sha256());
             }
             default -> throw new LeaseExecutionDeniedException();
@@ -76,10 +82,11 @@ public class HostedTrialService {
     }
 
     private Reply open(UUID node, Packet p) {
+        boolean shared = JobPlacement.INTEL_MODEL.equals(p.model());
         if (!p.gpu().matches("GPU-[a-f0-9-]{36}") || p.model() == null || p.model().isBlank()
-                || p.model().length() > 150 || p.vram() < (1L << 30) || p.vram() > (64L << 30)
+                || p.model().length() > 150 || (shared ? p.vram() != 0 : p.vram() < (1L << 30) || p.vram() > (64L << 30))
                 || jdbc.queryForList("SELECT r.id FROM workload_recipes r WHERE r.image_digest = ? AND "
-                    + JobPlacement.PINNED, UUID.class, p.digest()).size() != 1
+                    + (shared ? JobPlacement.INTEL_PIN : JobPlacement.AMD_PIN), UUID.class, p.digest()).size() != 1
                 || jdbc.update("""
                     UPDATE provider_nodes SET availability_state = 'AVAILABLE', updated_at = CURRENT_TIMESTAMP
                     WHERE id = ? AND enrollment_state = 'VERIFIED' AND availability_state = 'OFFLINE'
@@ -128,10 +135,10 @@ public class HostedTrialService {
                 WHERE t.node_id = ? AND t.grant_id = ? AND j.state = 'QUEUED' AND j.stop_requested_at IS NULL
                   AND j.request_version = 1 AND j.input_verified_at IS NOT NULL AND j.input_file_count = 1
                   AND g.verification_state = 'VERIFIED' AND g.vram_bytes >= r.min_vram_bytes
-                  AND g.execution_backend = r.execution_backend AND
+                  AND g.execution_backend = r.execution_backend AND r.image_digest = ? AND
                 """ + JobPlacement.PINNED + " FOR UPDATE",
                 (rs, row) -> new Input(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getLong(4)),
-                node, p.grantId());
+                node, p.grantId(), p.digest());
         if (inputs.isEmpty()) {
             // A canceled or invalid queued request consumes the grant. Never pick another job.
             if (!jdbc.queryForList("""
@@ -144,6 +151,9 @@ public class HostedTrialService {
         }
         Input input = inputs.get(0);
         byte[] data = verifiedRequest(input);
+        if (JobPlacement.INTEL_DIGEST.equals(p.digest())) {
+            IntelTrial.checkInput(data);
+        }
         var lease = scheduler.allocateLocked(input.job(), node, p.gpu());
         jdbc.update("""
                 UPDATE gpu_leases SET state = 'ACKNOWLEDGED', acknowledged_at = CURRENT_TIMESTAMP WHERE id = ?
@@ -194,12 +204,12 @@ public class HostedTrialService {
                   AND l.expires_at > clock_timestamp() AND j.stop_requested_at IS NULL
                   AND n.enrollment_state = 'VERIFIED' AND n.availability_state = 'BUSY'
                   AND g.verification_state = 'VERIFIED' AND g.vram_bytes >= r.min_vram_bytes
-                  AND g.execution_backend = r.execution_backend AND
+                  AND g.execution_backend = r.execution_backend AND r.image_digest = ? AND
                 """ + JobPlacement.PINNED + " FOR UPDATE",
                 (rs, i) -> new LeaseRuntimeService.Candidate(rs.getObject(1, UUID.class),
                         rs.getObject(2, UUID.class), rs.getString(3), rs.getString(4), rs.getTimestamp(5).toInstant(),
                         rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant(),
-                        rs.getInt(7), rs.getString(8)), node, p.grantId(), p.gpu(), lease, token);
+                        rs.getInt(7), rs.getString(8)), node, p.grantId(), p.gpu(), lease, token, p.digest());
         if (rows.size() != 1) {
             throw new LeaseExecutionDeniedException();
         }

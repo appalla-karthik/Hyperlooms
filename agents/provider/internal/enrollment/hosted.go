@@ -145,7 +145,7 @@ func RunHosted(ctx context.Context, cfg config.Config, ready func(bool), state *
 				continue
 			}
 			device := trialClient{client: client, origin: config.HostedOrigin, node: cfg.NodeID, key: key, heartbeat: state.Heartbeat, last: time.Now().UnixMilli()}
-			if err := device.run(ctx, grant, state.JobEvent, windowsdirectml.ExecuteLease, 5*time.Second); err != nil {
+			if err := device.run(ctx, grant, state.JobEvent, windowsdirectml.ExecuteHostedLease, 5*time.Second); err != nil {
 				state.JobEvent(err.Error())
 			}
 			// Keep the next presence timestamp strictly newer than the trial proof.
