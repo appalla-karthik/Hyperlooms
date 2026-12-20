@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ComputeWait } from "../service-wake/compute-wait";
 import { JobConsole } from "./job-console";
 import { ProviderConsole } from "./provider-console";
 import { Brand, Icon, Loom, Modal, type IconName } from "./ui";
@@ -268,18 +269,14 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
                 </div>
               </div>
             </section>
-            {unavailable && (
+            {expired ? (
               <p className={styles.warning} role="status">
-                {expired ? (
-                  <>
-                    Your session has ended.{" "}
-                    <a href="/auth/login">Sign in again</a> to continue.
-                  </>
-                ) : (
-                  "Workspace data is temporarily unavailable. Retrying automatically."
-                )}
+                Your session has ended. <a href="/auth/login">Sign in again</a>{" "}
+                to continue.
               </p>
-            )}
+            ) : !ready ? (
+              <ComputeWait />
+            ) : null}
             {overview && (
               <div
                 className={styles.metrics}
