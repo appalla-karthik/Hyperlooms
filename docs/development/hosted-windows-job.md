@@ -4,12 +4,42 @@ This is a private rehearsal between trusted PCs. Only the embedded PyTorch linea
 recipe can run. It runs under the signed-in Windows user without a sandbox. A result hash
 checks transfer and storage integrity. It cannot prove that an untrusted PC used its GPU.
 
-## Before the laptop arrives
+## Intel UHD 620 trial
 
-1. Build the Windows x64 **0.7.0-private** installer using the Windows provider private preview
-   workflow. Keep its checksum with the installer. Older HL2 clients only send presence.
+On 21 December 2026 (IST), a requester used the hosted dashboard to send
+`windows-directml-uhd620-linear-v1-test` to a separate Windows laptop running
+agent `0.8.1-private`. The local check verified 256 computed values and matched
+one Intel UHD Graphics 620 adapter. After device approval and local consent,
+the job reached **Succeeded**. The owner downloaded the JSON result.
+
+The sample fits `y = weight × x + bias` to the pairs (1, 2), (2, 4), (3, 6)
+and (4, 8). It starts at zero and trains for 20 epochs at a learning rate of 0.01.
+
+| Reported device | Weight | Bias | Mean squared error |
+|---|---:|---:|---:|
+| `directml` | 1.758315 | 0.558448 | 0.075109 |
+
+From the repository root, replace the example path with the downloaded file.
+
+```sh
+python scripts/check-directml-sample.py "path/to/result.json"
+```
+
+The [checker](../../scripts/check-directml-sample.py) reproduced the three values
+within 0.001 using standard Python. The dashboard checks the artifact digest,
+while the checker compares the calculated numbers. Neither establishes which
+physical device performed the work. This run did not test throughput, recovery
+after disconnect, another GPU model or multi-machine training.
+
+## Prepare the hosted service
+
+1. Use the [Windows x64 private preview](../../agents/provider/packaging/windows/README.md)
+   and verify its checksum. The tested Intel build is **0.8.1-private**.
 2. Back up the **core** database before rolling out the MariaDB API revision. Flyway V3 adds
-   the hosted_trials table. V4 adds the [Intel UHD 620 sample](intel-uhd620-guide.md) and reserves zero dedicated memory for this shared-memory path. Use the existing [MariaDB service](render-core-mariadb.md).
+   the hosted_trials table. V4 registers the Intel sample and reserves zero dedicated
+   memory on this shared-memory adapter. [V5](../../services/control-plane/src/main/resources/db/mariadb/V5__intel_directml_adapter_name.sql)
+   updates the recipe digest for the Intel adapter name fix. Confirm that the
+   [MariaDB service](render-core-mariadb.md) has applied both migrations.
    Keep scheduling, gRPC and LAN pairing off. No website, Keycloak or new storage settings
    are needed. Leave the device approval empty until the laptop has passed its checks.
 3. For local validation, use the disposable MariaDB test described in the deployment guide.
@@ -22,12 +52,14 @@ checks transfer and storage integrity. It cannot prove that an untrusted PC used
    Stop any older agent. Check the installer SHA-256 against the workflow checksum and
    install the unsigned private preview. Use a fresh dashboard code to pair **this laptop**
    if it has no hosted profile. Leave the other paired PC alone.
-2. In **Compatibility**, install the managed runtime or select an existing compatible Python.
-   Run **Run GPU check**. Stop if it fails or selects the wrong adapter.
+2. In **Compatibility**, choose **Install runtime** (about 230 MiB), or select the full
+   path to a compatible `python.exe` with PyTorch and torch-directml installed.
+   Wait for setup to finish, then select **Run GPU check**. Stop if it fails or
+   selects the wrong adapter.
 3. In **Private GPU session → Details for operator review**, compare the Node with the
    paired laptop, the GPU and its model with the local smoke report, and the recipe SHA-256
-   with the reviewed release. The operator needs only the **Operator device** value
-   (`<node-uuid>:GPU-<adapter-uuid>`). Never share the device seed, profile or pairing code.
+   with the reviewed release. Give the operator the **Operator device** value
+   (`<node-uuid>:GPU-<adapter-uuid>`) privately. Keep device keys and profiles local.
 4. On the existing Render **core API**, set `HYPERLOOMS_LEASE_EXPIRY_ENABLED=true` and
    `HYPERLOOMS_HOSTED_TRIAL_DEVICE` to that exact reviewed value. Deploy the tested revision.
    One adapter is allowed at a time. Wait for the API and agent to reconnect. If the GPU was
@@ -37,15 +69,23 @@ checks transfer and storage integrity. It cannot prove that an untrusted PC used
    to revoke locally. Restarting never restores consent.
 6. In the owner's **Machines** tab select **Send job** on that laptop and confirm the
    four-row example. In **Job activity** check for success, **Training result** and
-   **Download verified artifact**. For the unchanged example with targets [2,4,6,8],
-   20 epochs and learning rate 0.01, the calculated reference values are approximately
-   weight 1.7583, bias 0.5584 and mean squared error 0.0751. Small rounding differences
-   are expected. Record the job ID, reported device, metrics and result checksum.
+   **Download verified artifact**. For the unchanged example, run the
+   [reference check](#intel-uhd-620-trial). Record the job ID, reported device,
+   metrics and result checksum privately.
 7. Verify the laptop is still online but sharing has ended. A second run requires new
    consent. Repeat with cancellation and a deliberate disconnect. Check that Python stops,
    late results cannot be uploaded and no work is replayed. A lost lease can enter
    RETRY_WAIT. Cancel that job before submitting a new one. Remove the device approval
    after the test and keep expiry enabled until every active lease is reconciled.
+
+## If the machine is online but cannot take a job
+
+| Symptom | Check |
+|---|---|
+| Online, GPU not reported | Pairing confirms presence. Check the local GPU result, operator approval and one-job consent separately. |
+| Windows sees the Intel GPU but DirectML cannot match it | Use the tested agent and V5 recipe together. The older matcher could reject a driver name ending in a NUL character. |
+| Allow one job fails after pairing again | Compare the full current **Operator device** with the approved value. Pairing again can change the node ID even if the GPU ID stays the same. Check Windows time, API health and outstanding jobs before retrying. |
+| Send job is missing | Confirm the workspace, adapter approval and active consent. After a restart or expiry, check the GPU again and request fresh consent. |
 
 ## Private transport
 

@@ -34,7 +34,8 @@ This private preview stores bounded objects inside the database. Each file is at
 configure backups. Optional staging cleanup removes only terminal jobs’ old staging data.
 Verified inputs and results persist. V2 seeds one pinned DirectML test recipe and enables
 signed presence for paired PCs. V3 supports a [one-job Windows trial](hosted-windows-job.md)
-with a reviewed adapter and local consent. V4 adds the hosted-only [Intel UHD 620 sample](intel-uhd620-guide.md). Execution defaults to disabled. Neither pairing
+with a reviewed adapter and local consent. V4 adds the hosted-only [Intel UHD 620 sample](hosted-windows-job.md#intel-uhd-620-trial).
+V5 updates its digest for agent `0.8.1-private`. Execution defaults to disabled. Neither pairing
 nor recipe registration authorizes a job. The LAN helper and mTLS port remain private.
 
 ## Test locally

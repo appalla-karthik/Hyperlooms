@@ -1,6 +1,29 @@
 # Roadmap
 
-Roadmap entries are outcome gates, not date promises.
+Each phase closes when its acceptance checks pass.
+
+## From private pairing to a shared pool
+
+**Demonstrated on 21 December 2026.** A workspace owner selected a trusted Windows
+laptop, sent an approved job and downloaded a [checked Intel UHD 620 result](../development/hosted-windows-job.md#intel-uhd-620-trial).
+The owner and provider exchanged a private pairing code. The operator approved
+one node and adapter in the service configuration. The provider allowed one job.
+This works across networks, but requires coordination for each new provider.
+
+**Proposed next steps** build on that trial. Private pairing remains useful for
+personal devices. Shared capacity needs a separate enrollment and consent flow.
+
+| Step | What changes | Acceptance check |
+|---|---|---|
+| Simplify setup | Detect the adapter and offer a verified, isolated runtime on supported PCs. | A clean test PC passes a local check without manual Python setup. Sharing stays off. |
+| Enroll providers | Providers sign in to their own accounts, register a device and opt in to a circle. Operators review or revoke access without redeploying the API. | A provider can withdraw access. A requester never receives a device key or needs to send a pairing code. |
+| Match one job | A requester selects an approved recipe and a circle. The scheduler checks consent, recent contact, runtime, memory and free capacity before issuing a time-limited lease. | With two providers, only one eligible machine gets the job. If neither qualifies, the UI explains why the job is waiting. |
+| Recover safely | Handle stopped agents, expired leases and cancellations. Retry only when the workload permits it. | Disconnect a worker mid-job. A stale lease cannot publish a second result or overwrite the accepted one. |
+| Pilot with a trusted group | Enforce workload isolation, scoped data access, resource limits and audit records before expanding access. | A requester can retrieve only their own results. A provider can stop sharing. Tests cover misuse and unexpected failures. |
+
+The first shared pool would distribute **independent jobs** across machines.
+Training one model across multiple hosts needs separate coordination, networking
+and recovery tests. Open enrollment, credits and payments remain future decisions.
 
 ## Phase 0 — Engineering foundation
 
@@ -17,15 +40,15 @@ Exit criterion: a new developer can understand the system, start dependencies, b
 
 ## Phase 1 — Single-node vertical slice
 
-Status: in progress. The single-node software path connects an authenticated requester console to owner-scoped job APIs, verified input staging, a PostgreSQL lease, certificate-bound gRPC command delivery, default-off execution, bounded renewal/stop, and digest-checked result storage. Linux amd64 NVIDIA remains the Phase 1 qualification target. A separate, private Windows AMD/DirectML test lane now has backend-aware matching and a fixed recipe wired through the same lease/input/result protocol. Focused software and live-PostgreSQL tests pass, but neither lane has a witnessed complete remote GPU job. A signed CUDA PyTorch image is only a **candidate**, not an operator-approved or GPU-tested release. Production identity, provider enrollment/installer, qualified NVIDIA host, runtime crash/restart exercise, full artifact lifecycle cleanup, availability controls, and live remote GPU execution remain open. See the [verification record](../development/phase-one-verification.md) for demonstrated evidence.
+**In progress.** The Linux amd64 NVIDIA target uses PostgreSQL leases, certificate-bound gRPC delivery and S3-compatible storage. Its software and focused database checks have passed. The signed CUDA image still needs approval and testing on a qualified host. The private Windows AMD test uses the same lease and transfer protocol. Both still need a witnessed end-to-end run. The hosted Intel trial used HTTPS and MariaDB, so it leaves these gates open. See the [verification record](../development/phase-one-verification.md).
 
 ### Remaining Phase 1 subphases (exit gates, not dates)
 
-1. **1A — Host qualification:** a read-only provider preflight, then a witnessed Linux amd64 NVIDIA Container Toolkit and restricted-container smoke on the actual provider host. The preflight alone cannot qualify execution. The only currently available physical device is an original Jetson Nano; its [operator-reported host, root-container, and restricted non-root CUDA smokes](../development/jetson-host-survey.md) establish an ARM64 diagnostic baseline. The restricted run verified a kernel result and exact container cleanup, but not the agent's lease-bound runtime, PyTorch, artifact exchange, or remote execution. This does not satisfy the amd64 exit gate or make Jetson schedulable.
+1. **1A — Host qualification:** a read-only provider preflight, then a witnessed Linux amd64 NVIDIA Container Toolkit and restricted-container smoke on the actual provider host. The preflight alone cannot qualify execution. An original Jetson Nano was tested separately; its [operator-reported host, root-container, and restricted non-root CUDA smokes](../development/jetson-host-survey.md) establish an ARM64 diagnostic baseline. The restricted run verified a kernel result and exact container cleanup, but not the agent's lease-bound runtime, PyTorch, artifact exchange, or remote execution. This does not satisfy the amd64 exit gate or make Jetson schedulable.
 2. **1B — Trusted provider:** production certificate issuance and operator authorization, verified hardware evidence, and an explicit, revocable `AVAILABLE` transition. A trusted local manual GPU review record now binds an unchanged report to an operator-supplied evidence digest, but there is no automated attestation, authenticated reviewer, evidence custody, or live host qualification. A GPU report or review must never grant availability by itself.
 3. **1C — Requester intake:** the v1 request contract, Python manifest builder, strict Java parser, opt-in OIDC/JWT API, owner-scoped reads, bounded S3 staging, verified snapshot, and queue transition exist. The Next.js requester console now signs in through a server-side OIDC/BFF flow and submits, tracks, stops, and downloads through those APIs. An opt-in, bounded worker cleans only aged terminal-job staging prefixes; verified inputs and results are retained. Production identity, GPU-host testing and image approval, ingress/abuse controls, bucket policy, and verified/result artifact retention remain open. This is not yet a qualified end-to-end run.
 4. **1D — Orchestration:** bounded default-off claims, fenced lease/command staging, and mTLS verified-input read are wired. The agent now persists an execution-attempt marker, requests fenced start/running transitions, and renews while Docker runs. An owner stop request immediately blocks renewal/result acceptance; reconciliation revokes the lease and marks the job canceled. The agent aborts Docker when renewal fails. This is cooperative stop, not proof of instantaneous remote termination. Do not enable claim polling for real users until the entire execution and recovery path is qualified.
-5. **1E — Execution and evidence:** the default-off Linux amd64 worker invokes a digest-pinned, Cosign-verified image with one GPU, restricted Docker settings, bounded input/output, and cleanup. The private Windows test lane permits only its pinned, bounded DirectML recipe and is **not sandboxed**. Both paths use the agent's mTLS result upload; the server validates backend-specific schema, digest, create-once storage/readback, and fenced completion. Focused database-backed tests pass, but a full agent-to-control-plane GPU run, real NVIDIA host evidence, Windows RX 6500M evidence, crash/restart behavior, and orphan artifact cleanup remain open. Schema/integrity checks do **not** prove an untrusted provider computed an honest answer.
+5. **1E — Execution and evidence:** the default-off Linux amd64 worker invokes a digest-pinned, Cosign-verified image with one GPU, restricted Docker settings, bounded input/output, and cleanup. The private Windows test lane permits only its pinned, bounded DirectML recipe and is **not sandboxed**. Both paths use the agent's mTLS result upload; the server validates backend-specific schema, digest, create-once storage/readback, and fenced completion. Focused database-backed tests pass, but a full mTLS GPU run, real NVIDIA host evidence, Windows RX 6500M evidence, crash/restart behavior, and orphan artifact cleanup remain open. Schema/integrity checks do **not** prove an untrusted provider computed an honest answer.
 6. **1F — Usable delivery:** the requester job console and an owner-scoped, authenticated-contact-based provider status panel are implemented. The [installer and first-run flow](provider-installation-flow.md), authenticated operator pages, observability/runbooks, and a reproducible one-provider/one-requester end-to-end acceptance run remain open.
 
 Phase 1 closes only when all six gates have passing evidence. Software work can proceed while 1A awaits a real Linux NVIDIA host; do not label the system executable or public-ready based on mocked Docker or database tests.

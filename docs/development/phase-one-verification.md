@@ -1,6 +1,14 @@
 # Phase 1 verification record
 
-This is an evidence ledger, not a completion certificate. Phase 1 remains in progress.
+Phase 1 remains in progress.
+
+## 21 December 2026 — Hosted Windows trial
+
+The [Intel UHD 620 trial](hosted-windows-job.md#intel-uhd-620-trial) completed
+one remote DirectML job using signed HTTPS and MariaDB. The downloaded result
+passed the independent sample check. References below to pending remote runs
+cover the separate PostgreSQL and mTLS paths. Linux NVIDIA qualification,
+Windows Radeon testing and recovery after interruption remain open.
 
 ## 2026-12-01 terminal staging lifecycle increment
 

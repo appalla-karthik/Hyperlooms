@@ -1,27 +1,37 @@
 # Hyperlooms
 
-Community-owned, verifiable GPU compute for AI workloads.
+Hyperlooms lets a requester send an approved AI workload to a provider's GPU and retrieve the result through a web dashboard.
 
-> **Development status:** Phase 0 is complete; Phase 1 is in progress. The opt-in requester console, owner-scoped API, PostgreSQL scheduler/lease, certificate-bound gRPC command/input transfer, Linux amd64 Docker worker, bounded renewal/stop, and digest-checked result path are wired in software. A separate, default-off Windows AMD/DirectML test lane is also wired for one fixed recipe; it is not sandboxed or public provider support. Local PostgreSQL/S3, mTLS component, and focused backend-aware database tests have passed, but no complete Go-agent-to-control-plane PyTorch GPU run on either host has passed. A signed CUDA recipe candidate is not an approved public workload. Production PKI, provider onboarding, supported-host qualification, crash/recovery acceptance, and live remote GPU execution remain open; do not treat the repository as a usable public compute network yet.
+> **Private preview · 21 December 2026** — A hosted job completed on a separate Windows laptop with Intel UHD Graphics 620. The dashboard showed **Succeeded** and returned a downloadable training result. The numbers matched an independent reference calculation. [See the run and verification steps](docs/development/hosted-windows-job.md#intel-uhd-620-trial).
 
-Hyperlooms is being built as a distributed compute network in which independently owned provider machines contribute opt-in GPU capacity and consumers submit supported AI workloads without owning equivalent hardware. The initial architecture decentralizes compute ownership while retaining a centrally operated, auditable control plane.
+## What works today
+
+1. **Connect a trusted PC.** The workspace owner generates a single-use pairing code. The Windows agent connects over outbound HTTPS. An online machine can still have sharing switched off.
+2. **Approve one run.** The provider checks DirectML locally. The operator approves the exact node and GPU. The provider then selects **Allow one job** for a window of up to 15 minutes.
+3. **Submit and check the result.** The owner chooses **Machines → Send job** and downloads the result from **Job activity**. The Intel trial runs one built-in, four-row PyTorch regression sample for 20 epochs.
+
+The Windows recipe runs under the local user without a sandbox. Use trusted machines only. The trial establishes a remote round trip for one sample. Public matching, arbitrary code uploads and training one model across several GPUs are outside this preview.
 
 ## Product direction
 
-The first usable product will focus on trusted **Compute Circles**—universities, AI clubs, open-source teams, research groups, and friends pooling compatible GPUs. Providers will eventually earn reciprocal compute credits for useful, measured work, and each node will build a factual Compute Passport from reliability and execution history.
+The next goal is a shared pool inside a trusted **Compute Circle**, such as a university lab or an AI club. Providers would enroll their own machines and choose what to share. Requesters would submit a job to the circle without exchanging device codes with individual providers. The scheduler would match each job to one eligible, consenting machine. See the [roadmap and acceptance criteria](docs/product/roadmap.md#from-private-pairing-to-a-shared-pool).
 
-The first supported execution model is intentionally narrow:
+The first production target is batch inference or fine-tuning on Linux NVIDIA hosts. Each job would use an approved, immutable image, an exclusive GPU lease and object storage for inputs and results. The control plane would coordinate scheduling and accounting. Later phases propose reciprocal compute credits and a **Compute Passport** recording each node's reliability and execution history.
 
-- Linux NVIDIA provider nodes;
-- approved, immutable AI workload images;
-- one exclusive GPU lease per job;
-- batch inference or fine-tuning workloads;
-- centrally coordinated scheduling and accounting;
-- object-storage-based input and result transfer.
+The first release excludes arbitrary containers, public cash payouts, blockchain tokens, worldwide synchronous training, general Windows provider support, GPU time slicing and game streaming.
 
-Arbitrary containers, public cash payouts, blockchain tokens, worldwide synchronous training, Windows providers, GPU time slicing, and game streaming are not part of the first release.
+## Two execution paths
 
-## Architecture at a glance
+| Component | Hosted Windows trial | Phase 1 qualification target |
+|---|---|---|
+| Provider | Windows x64, Intel UHD 620 tested | Linux amd64, NVIDIA |
+| Assignment | Owner selects a reviewed PC | Scheduler selects an eligible GPU |
+| Agent connection | Signed requests over outbound HTTPS | Bidirectional gRPC over mTLS |
+| Storage | MariaDB with bounded artifacts | PostgreSQL and S3-compatible storage |
+| Runtime | Native PyTorch with DirectML | Restricted Docker container with CUDA |
+| Evidence | One successful private sample | [Hardware and recovery checks still open](docs/development/phase-one-verification.md) |
+
+### Phase 1 target architecture
 
 ```text
 Next.js dashboard
@@ -40,9 +50,9 @@ Go provider agent ----------- S3-compatible artifact storage
 Isolated Python/PyTorch workload container -> selected NVIDIA GPU
 ```
 
-The browser-facing API uses REST. OpenAPI is the machine-readable contract for that REST API, enabling interactive documentation, typed client generation, and compatibility checks. Provider agents use gRPC because they require typed, long-lived, bidirectional communication.
+The browser-facing API uses REST. OpenAPI describes the contract for documentation, typed client generation and compatibility checks. The Linux agent uses gRPC for a long-lived, bidirectional connection.
 
-## Technology baseline
+## Phase 1 technology baseline
 
 | Area | Decision |
 |---|---|
@@ -75,7 +85,7 @@ docs/                        Product, architecture, security, and ADRs
 .github/workflows/           CI quality gates
 ```
 
-## Phase 0 quick start
+## Local development quick start
 
 For the current Windows operator/requester preview, the [local workspace launcher](docs/development/local-workspace.md) supervises the identity provider, control plane, and browser console from one PowerShell command:
 
@@ -125,7 +135,7 @@ Local endpoints:
 - SeaweedFS Admin UI: `http://localhost:9001`
 - Provider-agent health: `http://127.0.0.1:9091/health/live`
 
-The Phase 1 agent gRPC listener is disabled by default. Enabling it requires an operator-issued CA, server certificate/key, a bound provider client certificate, and the corresponding `.env.example` settings. The Linux NVIDIA qualification path additionally requires an approved image, qualified host, enabled scheduler/reconciler/input/execution gates, and a witnessed acceptance run. The separate Windows AMD lane is only for the controlled, fixed-recipe test described below; it does not satisfy public execution requirements. Build the control-plane Docker image from the repository root so Gradle can access the shared protocol: `docker build -f services/control-plane/Dockerfile .`.
+The Phase 1 agent gRPC listener is disabled by default. Enabling it requires an operator-issued CA, server certificate/key, a bound provider client certificate, and the corresponding `.env.example` settings. The Linux NVIDIA qualification path additionally requires an approved image, qualified host, enabled scheduler/reconciler/input/execution gates, and a witnessed acceptance run. The separate Windows AMD path is limited to a controlled, fixed-recipe test. Build the control-plane Docker image from the repository root so Gradle can access the shared protocol: `docker build -f services/control-plane/Dockerfile .`.
 
 ## Documentation
 
@@ -137,6 +147,8 @@ The Phase 1 agent gRPC listener is disabled by default. Enabling it requires an 
 - [Execution-core invariants](docs/architecture/execution-core.md)
 - [Threat model](docs/security/threat-model.md)
 - [Provider identity operations](docs/security/provider-identity-operations.md)
+- [Hosted Windows job and Intel trial results](docs/development/hosted-windows-job.md)
+- [Hosted MariaDB setup](docs/development/render-core-mariadb.md)
 - [Private Windows AMD remote-job rehearsal](docs/development/windows-directml-remote-test.md)
 - [Architecture decisions](docs/decisions/README.md)
 - [Engineering standards](docs/development/engineering-standards.md)
