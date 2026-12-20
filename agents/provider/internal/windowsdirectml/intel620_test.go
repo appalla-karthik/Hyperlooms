@@ -16,7 +16,7 @@ func TestIntel620RequiresHealthyMatchingWindowsAndDirectMLAdapters(t *testing.T)
 	if err != nil || len(adapters) != 1 || !adapters[0].SharedCandidate || adapters[0].DiscreteCandidate {
 		t.Fatalf("bad detection %+v, %v", adapters, err)
 	}
-	const digest = "sha256:874011834f4b8cf5e6d758bae4b433aeb16a84d7d996d7f63c4ebb126172e573"
+	const digest = "sha256:7f101f7531b1a736909b99f5aea07331e176c32ee94d4ddc98e67322d7c707bd"
 	name := "Intel UHD Graphics 620"
 	check := func() SetupReport {
 		return checkSetupWith(context.Background(),

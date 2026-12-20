@@ -16,6 +16,20 @@ class IntelTrialTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             intel620.parse_request(b'{"epochs":20,' + json.dumps(sample).encode()[1:])
 
+    def test_windows_nul_terminated_adapter(self):
+        name = "Intel(R) UHD Graphics 620"
+        names = [name + "\x00"]
+        device = SimpleNamespace(type="privateuseone", index=0)
+        dml = SimpleNamespace(device_count=lambda: len(names), device_name=names.__getitem__,
+                              device=lambda index: device)
+        self.assertEqual(intel620.select_adapter(dml), (0, name, device))
+        names.append(name)
+        with self.assertRaises(RuntimeError):
+            intel620.select_adapter(dml)
+        names[:] = [name + "\x00other"]
+        with self.assertRaises(RuntimeError):
+            intel620.select_adapter(dml)
+
     def test_exact_device_no_cpu_or_ambiguous_match(self):
         names = ["Intel HD Graphics 520", "Intel(R) UHD Graphics 620"]
         device = SimpleNamespace(type="privateuseone", index=1)

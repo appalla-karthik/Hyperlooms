@@ -31,9 +31,10 @@ def select_adapter(dml):
     count = dml.device_count()
     if not 1 <= count <= 16:
         raise RuntimeError("invalid DirectML adapter count")
-    names = [dml.device_name(i) for i in range(count)]
+    # Some Windows drivers include a trailing C-string terminator in the name.
+    names = [dml.device_name(i).rstrip("\x00").strip() for i in range(count)]
     matches = [i for i, name in enumerate(names)
-               if re.fullmatch(r"Intel(?:\(R\))?\s+UHD\s+Graphics\s+620", name.strip(), re.I)]
+               if re.fullmatch(r"Intel(?:\(R\))?\s+UHD\s+Graphics\s+620", name, re.I)]
     if len(matches) != 1:
         raise RuntimeError("expected one Intel UHD Graphics 620 DirectML adapter")
     index = matches[0]

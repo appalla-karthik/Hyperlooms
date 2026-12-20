@@ -72,7 +72,7 @@ public final class JobPlacement {
             AND r.max_runtime_seconds = 180 AND r.min_vram_bytes = 1073741824
             """;
 
-    static final String INTEL_DIGEST = "sha256:874011834f4b8cf5e6d758bae4b433aeb16a84d7d996d7f63c4ebb126172e573";
+    static final String INTEL_DIGEST = "sha256:7f101f7531b1a736909b99f5aea07331e176c32ee94d4ddc98e67322d7c707bd";
     static final String INTEL_MODEL = "Intel(R) UHD Graphics 620";
     static final String INTEL_PIN = """
             r.execution_backend = 'windows_directml'
