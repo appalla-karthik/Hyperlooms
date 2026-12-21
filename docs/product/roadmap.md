@@ -21,14 +21,14 @@ with a simulated adapter and no Python on PATH installed, verified and reused
 the runtime. The fresh-install GPU test on physical hardware remains open.
 
 **Next checkpoint · 0.10–0.11.** A provider signs into their own account,
-registers a PC and reports GPU evidence before sharing. A Circle operator
+passes a GPU check and only then registers the PC with that evidence. A Circle operator
 can review two devices without a redeploy. A registered PC can stay private,
 and an approved GPU can stay paused. See the [decision rules](network-plan.md#why-review-exists-and-when-it-disappears).
 
 | Step | What changes | Acceptance check |
 |---|---|---|
 | Simplify setup | Detect the adapter and offer a verified, isolated runtime on supported PCs. | A clean test PC passes a local check without manual Python setup. Sharing stays off. |
-| Enroll providers | Providers sign in to their own accounts, register a device and opt in to a circle. Operators review or revoke access without redeploying the API. | A provider can withdraw access. A requester never receives a device key or needs to send a pairing code. |
+| Enroll providers | Providers sign in to their own accounts, pass the local GPU check, register a device and opt in to a circle. Operators review or revoke access without redeploying the API. | No passing check means no registration. A provider can withdraw access. A requester never receives a device key or needs to send a pairing code. |
 | Match one job | A requester selects an approved recipe and a circle. The scheduler checks consent, recent contact, runtime, memory and free capacity before issuing a time-limited lease. | With two providers, only one eligible machine gets the job. If neither qualifies, the UI explains why the job is waiting. |
 | Recover safely | Handle stopped agents, expired leases and cancellations. Retry only when the workload permits it. | Disconnect a worker mid-job. A stale lease cannot publish a second result or overwrite the accepted one. |
 | Pilot with a trusted group | Enforce workload isolation, scoped data access, resource limits and audit records before expanding access. | A requester can retrieve only their own results. A provider can stop sharing. Tests cover misuse and unexpected failures. |

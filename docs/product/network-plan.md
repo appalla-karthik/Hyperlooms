@@ -7,7 +7,7 @@ Baseline reviewed at `8a6aee5`. The milestones below are proposals. The
 
 **Read by decision**
 
-[Registration and approval](#3-register-once-share-by-choice) ·
+[Registration and approval](#3-check-first-register-once-share-by-choice) ·
 [Provider, requester and operator views](#4-three-views-of-the-same-network) ·
 [Live network](#5-what-the-live-network-should-feel-like) ·
 [Matching](#6-how-matching-should-work) ·
@@ -62,7 +62,7 @@ node ID and invalidate the configured combination.
 **First engineering change:** accept an authenticated hardware report before
 review or sharing. The operator needs to see evidence before deciding.
 
-## 3. Register once, share by choice
+## 3. Check first, register once, share by choice
 
 Keep **Private Compute** for personal machines, labs and trusted teams. Preserve
 existing private pairing. Build the **Shared Network** through invitation-only
@@ -71,8 +71,9 @@ pool. No private device, dataset or failed job moves to a wider scope by default
 
 | Action | Who decides | Result |
 |---|---|---|
-| Sign in and register this PC | Provider, in their own account | The PC appears in **My machines** with sharing off. Registration can happen before the GPU passes. Unsupported PCs get diagnostics and cannot offer compute. |
-| Check this GPU | Agent runs a local test, server checks the signed report | A specific adapter is a candidate for specific recipes. Show “Check passed” or a remediation step. |
+| Sign in | Provider, in their own account | Sign-in alone creates no machine. |
+| Check this GPU | Agent runs a local test | Show “Check passed” for a matching adapter or offer local diagnostics. A missing, failed or stale check blocks registration. |
+| Register this PC | Provider confirms in the browser, server validates the signed report | Only after a successful check may the service create a provider-owned machine. It appears in **My machines** with sharing off. Existing private pairing stays separate. |
 | Request to join a Circle | Provider chooses a Circle they belong to | A passing report and membership create a review request. The Circle reviewer can see it. Other requesters cannot schedule it. |
 | Approve this GPU for this Circle | Designated operator during the pilot | The GPU enters the approved inventory. It can remain paused, offline or busy. Approval itself never turns on sharing. |
 | Allow one job or start sharing | Provider on the PC | A bounded permission becomes active. Only eligible requests in the selected scope can use it. |
@@ -222,7 +223,7 @@ without claiming that a production gate passed.
 | Increment | Deliverable | Evidence required to move on |
 |---|---|---|
 | **0.9 follow-up** | Finish the physical automatic setup check. | Fresh Windows x64 test on an actual supported GPU. Install, restart, reuse, test the adapter, run the known sample and compare results. Check that existing Python and editor settings stay unchanged. |
-| **0.10 · Provider identity** | Browser sign-in, provider-owned registration, hardware report, personal inventory and device revocation. | Two accounts register independently. Repeated registration is idempotent. An unsupported PC remains visible only to its owner. Expired, replayed or mismatched sign-in attempts fail. |
+| **0.10 · Provider identity** | Browser sign-in, mandatory GPU check, provider-owned registration, hardware report, personal inventory and device revocation. | Two accounts register independently. Repeated registration is idempotent. Unsupported PCs stay local. Expired, replayed or mismatched sign-in attempts fail. |
 | **0.11 · Approval without redeploy** | Minimal Circle membership, reviewer role, evidence snapshots, persistent policy decisions, audit and local one-job permission. | An operator approves two different devices without touching Render. Approval survives an API restart. A report change invalidates stale approval. A normal member cannot approve. Approved but paused machines receive no work. |
 | **0.12 · Shared allocation** | Circle-scoped jobs, automatic matching, optional pinning, truthful availability and queue reasons. | Two distinct accounts complete one public-data sample inside a trusted Circle. Race two requests for one device, then test two eligible providers. No private job falls into the shared queue. |
 | **0.13 · Reliability** | Pause, drain, emergency stop, interruption recovery, bounded retry, Passport evidence and decision explanations. | Disconnect a busy provider, submit its late result, restart the API and replay completion. Only one result wins. Stop and revoke block further work. Show stale data correctly during an outage. |
@@ -283,7 +284,8 @@ existing fixed sample. Save redacted evidence in the verification record.
 
 | Action | Expected observation |
 |---|---|
-| B signs in, registers and passes a GPU check. | B sees their machine. A cannot dispatch. No pairing code is exchanged with A. |
+| B signs in and tries to register before a successful GPU check. | Registration is blocked. No machine, GPU or approval request is created. |
+| B passes a GPU check and registers. | B sees their machine. A cannot dispatch. No pairing code is exchanged with A. |
 | B requests Circle access. The reviewer approves. | The decision persists. No Render changes. A sees zero available capacity while B is paused. |
 | B allows one job. A selects the Circle and runs the sample. | Exactly one attempt owns the GPU. The UI explains the match. C cannot list, claim or download anything from this Circle. |
 | A retrieves the JSON. | The [reference checker](../../scripts/check-directml-sample.py) passes. B returns to sharing off. The operator cannot initiate a second job without B's permission. |
