@@ -10,6 +10,8 @@ With Hyperlooms, you can start an approved training job on a teammate’s PC, tr
 
 The [0.10–0.11 rollout guide](docs/development/provider-registration.md) explains how providers register after a successful GPU check, how an operator reviews signed reports from **Machines**, and how to revoke access. This requires a coordinated API, web and agent update. Private jobs remain owner-only.
 
+[Preview Circle 0.12](docs/development/preview-circle.md) adds a separate one-sample sharing option for approved testers. The requester can select an offer or let the server match the oldest available GPU. A live cross-account run is still pending.
+
 ## What works today
 
 1. **Connect a trusted PC.** The workspace owner generates a single-use pairing code. The Windows agent connects over outbound HTTPS. An online machine can still have sharing switched off.

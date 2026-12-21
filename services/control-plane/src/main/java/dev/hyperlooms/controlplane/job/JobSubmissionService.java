@@ -58,6 +58,13 @@ public class JobSubmissionService {
             throw new RecipeUnavailableException();
         }
 
+        return insertEligible(command);
+    }
+
+    // The Circle matcher holds the selected grant lock and supplies the fixed recipe and input.
+    JobSubmissionResult insertEligible(JobSubmissionCommand command) {
+        UUID target = command.request().targetNodeId();
+        UUID recipe = command.request().recipeId();
         UUID jobId = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO jobs (id, requester_subject, recipe_id, state, idempotency_key,
@@ -70,7 +77,7 @@ public class JobSubmissionService {
         if (target != null && placement.hostedTrial() && jdbc.update("""
                 UPDATE hosted_trials t JOIN hosted_reviews h ON h.node_id = t.node_id AND h.gpu_uuid = t.gpu_uuid
                 SET t.job_id = ?
-                WHERE t.node_id = ? AND t.job_id IS NULL AND t.poll_until > clock_timestamp()
+                WHERE t.node_id = ? AND t.job_id IS NULL AND t.circle_id IS NULL AND t.poll_until > clock_timestamp()
                   AND t.deadline > clock_timestamp() AND h.decision = 'APPROVED' AND h.owner_subject = ?
                   AND h.digest = (SELECT image_digest FROM workload_recipes WHERE id = ?)
                 """, jobId, target, command.requesterSubject(), recipe) != 1) {

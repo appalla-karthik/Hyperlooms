@@ -19,7 +19,7 @@ import (
 )
 
 func TestHostedTrial(t *testing.T) {
-	for _, mode := range []string{"success", "intel", "tamper", "stop", "reject", "upload"} {
+	for _, mode := range []string{"success", "intel", "circle", "custom", "tamper", "stop", "reject", "upload"} {
 		t.Run(mode, func(t *testing.T) {
 			pub, priv, err := ed25519.GenerateKey(rand.Reader)
 			if err != nil {
@@ -37,6 +37,13 @@ func TestHostedTrial(t *testing.T) {
 				input = []byte(`{"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}`)
 				output = []byte(`{"schemaVersion":1,"device":"directml","epochs":20,"weights":[1.758315],"bias":0.558448,"meanSquaredError":0.075109}`)
 			}
+			scope := ""
+			if mode == "circle" || mode == "custom" {
+				scope = "preview"
+			}
+			if mode == "circle" {
+				input = []byte(circleSample)
+			}
 			var running, stored atomic.Bool
 			var last atomic.Int64
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +55,7 @@ func TestHostedTrial(t *testing.T) {
 				var p trialPacket
 				if err != nil || r.Method != "POST" || r.URL.Path != "/api/v1/presence/trial" || r.Header.Get("X-HL-Node") != node ||
 					!ed25519.Verify(pub, []byte(msg), proof) || ms <= last.Swap(ms) ||
-					json.Unmarshal(body, &p) != nil || !nodeIDPattern.MatchString(p.Grant) || p.GPU != "GPU-test" || p.Model != model || p.VRAM != memory || p.Digest != windowsdirectml.TrialDigest(model) {
+					json.Unmarshal(body, &p) != nil || !nodeIDPattern.MatchString(p.Grant) || p.GPU != "GPU-test" || p.Model != model || p.VRAM != memory || p.Circle != scope || p.Digest != windowsdirectml.TrialDigest(model) {
 					t.Error("invalid signed packet")
 					w.WriteHeader(403)
 					return
@@ -92,7 +99,7 @@ func TestHostedTrial(t *testing.T) {
 			defer server.Close()
 			c := trialClient{client: server.Client(), origin: server.URL, node: node, key: priv, heartbeat: func() {}}
 			calls, ended := 0, 0
-			grant := config.Trial{NodeID: node, GPUUUID: "GPU-test", Model: model, VRAMBytes: memory, Deadline: time.Now().Add(8 * time.Second), Done: func() { ended++ }}
+			grant := config.Trial{Circle: scope, NodeID: node, GPUUUID: "GPU-test", Model: model, VRAMBytes: memory, Deadline: time.Now().Add(8 * time.Second), Done: func() { ended++ }}
 			err = c.run(context.Background(), grant, func(string) {}, func(ctx context.Context, data []byte, gpu, repo, hash string, limit time.Duration, started func(context.Context) error) ([]byte, error) {
 				calls++
 				if string(data) != string(input) || gpu != grant.GPUUUID || repo != repository || hash != windowsdirectml.TrialDigest(model) || limit > 180*time.Second {
@@ -111,7 +118,7 @@ func TestHostedTrial(t *testing.T) {
 				}
 				return output, nil
 			}, 20*time.Millisecond)
-			if (err == nil) != (mode == "success" || mode == "intel") || ended != 1 || (calls == 0) != (mode == "reject" || mode == "tamper") || calls > 1 || stored.Load() != (mode == "success" || mode == "intel" || mode == "upload") {
+			if (err == nil) != (mode == "success" || mode == "circle" || mode == "intel") || ended != 1 || (calls == 0) != (mode == "reject" || mode == "custom" || mode == "tamper") || calls > 1 || stored.Load() != (mode == "success" || mode == "circle" || mode == "intel" || mode == "upload") {
 				t.Fatalf("unexpected err=%v calls=%d ended=%d stored=%t", err, calls, ended, stored.Load())
 			}
 		})

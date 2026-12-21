@@ -463,7 +463,7 @@
           <div data-views="overview setup" class="trial-slot">
             <section id="trial-panel" class="panel" aria-labelledby="trial-title" hidden>
               <div class="heading">
-                <h2 id="trial-title">Private GPU session</h2>
+                <h2 id="trial-title">GPU sharing</h2>
                 <span id="trial-label" class="subtle">Sharing off</span>
               </div>
               <div class="inside">
@@ -481,6 +481,7 @@
                       placeholder="Check Task Manager → Performance → GPU"
                     />
                     <button class="primary" id="trial-start">Allow one job</button>
+                    <button type="submit" class="secondary" id="circle-start" hidden>Allow one Circle sample</button>
                   </div>
                 </form>
                 <div id="trial-message" role="status" class="setup-check-status"></div>

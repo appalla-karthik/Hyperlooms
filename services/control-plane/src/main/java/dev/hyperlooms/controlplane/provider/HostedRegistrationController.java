@@ -47,7 +47,7 @@ public class HostedRegistrationController {
     public record Report(int version, long checked, boolean passed, int values, String gpu, String model,
                          long vram, String driver, String runtime, String digest) { }
 
-    static String label(Jwt jwt) {
+    public static String label(Jwt jwt) {
         String name = jwt.getClaimAsString("preferred_username");
         return name != null && !name.isBlank() && name.length() <= 180 ? name
                 : RequesterIdentity.fromVerifiedJwt(jwt).substring(0, 17);

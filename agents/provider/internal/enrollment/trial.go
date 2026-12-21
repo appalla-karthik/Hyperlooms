@@ -20,9 +20,12 @@ import (
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
-var errTrial = errors.New("Private job not authorized or stopped. Check workspace approval, job status and Windows time.")
+var errTrial = errors.New("Job not authorized or stopped. Check workspace approval, job status and Windows time.")
+
+const circleSample = `{"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}`
 
 type trialPacket struct {
+	Circle  string `json:"circle,omitempty"`
 	Driver  string `json:"driver"`
 	Runtime string `json:"runtime"`
 	Action  string `json:"action"`
@@ -96,7 +99,7 @@ type runDirectML func(context.Context, []byte, string, string, string, time.Dura
 
 func (c *trialClient) run(parent context.Context, grant config.Trial, event func(string), run runDirectML, interval time.Duration) error {
 	defer grant.Done()
-	if grant.NodeID != c.node || grant.GPUUUID == "" || grant.Deadline.Before(time.Now()) || time.Until(grant.Deadline) > 15*time.Minute {
+	if (grant.Circle != "" && grant.Circle != "preview") || grant.NodeID != c.node || grant.GPUUUID == "" || grant.Deadline.Before(time.Now()) || time.Until(grant.Deadline) > 15*time.Minute {
 		return errTrial
 	}
 	ctx, cancel := context.WithDeadline(parent, grant.Deadline)
@@ -106,7 +109,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	id[6] = (id[6] & 15) | 64
 	id[8] = (id[8] & 63) | 128
 	grantID := fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
-	p := trialPacket{Driver: grant.Driver, Runtime: grant.Runtime, Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.TrialDigest(grant.Model)}
+	p := trialPacket{Circle: grant.Circle, Driver: grant.Driver, Runtime: grant.Runtime, Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.TrialDigest(grant.Model)}
 	reply, err := c.send(ctx, p, "open")
 	if err != nil {
 		return err
@@ -114,7 +117,11 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	if reply.Status != "waiting" {
 		return errTrial
 	}
-	event("Ready for one built-in DirectML job. Choose Send job on this PC in Machines.")
+	if grant.Circle == "preview" {
+		event("Preview Circle sharing is on for one fixed sample.")
+	} else {
+		event("Ready for one built-in DirectML job. Choose Send job on this PC in Machines.")
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for reply.Status == "waiting" {
@@ -128,7 +135,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 			return err
 		}
 	}
-	if reply.Status != "start" || !nodeIDPattern.MatchString(reply.Lease) || reply.Token < 1 ||
+	if (grant.Circle != "" && string(reply.Input) != circleSample) || reply.Status != "start" || !nodeIDPattern.MatchString(reply.Lease) || reply.Token < 1 ||
 		len(reply.Input) == 0 || len(reply.Input) > 32768 || reply.Hash != digest(reply.Input) {
 		return errTrial
 	}

@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** One trusted owner, one reviewed adapter and one pinned workload. No general command delivery. */
+/** One signed grant, one reviewed adapter and one pinned workload. No general command delivery. */
 @Service
 @Profile("mariadb")
 @ConditionalOnProperty(name = {"hyperlooms.hosted-pairing.enabled", "hyperlooms.requester-api.enabled"},
@@ -67,6 +67,18 @@ public class HostedTrialService {
                     """, UUID.class, node, p.gpu(), p.digest(), p.driver(), p.runtime(), p.model(), p.vram()).isEmpty()) {
                 throw new LeaseExecutionDeniedException();
             }
+            if (p.circle() != null && (!"preview".equals(p.circle()) || jdbc.queryForList("""
+                    SELECT m.subject FROM preview_members m JOIN provider_nodes n ON n.owner_subject = m.subject
+                    WHERE n.id = ? AND m.status = 'ACTIVE' FOR UPDATE
+                    """, String.class, node).isEmpty())) {
+                throw new LeaseExecutionDeniedException();
+            }
+            if (!"open".equals(p.action()) && jdbc.queryForList("""
+                    SELECT node_id FROM hosted_trials WHERE node_id = ? AND grant_id = ? AND gpu_uuid = ?
+                      AND circle_id <=> ? FOR UPDATE
+                    """, UUID.class, node, p.grantId(), p.gpu(), p.circle()).isEmpty()) {
+                throw new LeaseExecutionDeniedException();
+            }
             return exchangeApproved(node, p);
         });
     }
@@ -87,7 +99,7 @@ public class HostedTrialService {
             case "finish" -> {
                 results.completeAuthorized(node, p.leaseId(), p.result(), p.sha256(), () -> {
                     var candidate = current(node, p);
-                    if (JobPlacement.INTEL_DIGEST.equals(p.digest())) {
+                    if (p.circle() != null || JobPlacement.INTEL_DIGEST.equals(p.digest())) {
                         IntelTrial.checkResult(p.result());
                     }
                     return candidate;
@@ -113,11 +125,22 @@ public class HostedTrialService {
         }
         jdbc.update("DELETE FROM hosted_trials WHERE node_id = ?", node);
         jdbc.update("""
-                INSERT INTO hosted_trials (node_id, gpu_uuid, grant_id, deadline, poll_until)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP + INTERVAL 15 MINUTE, CURRENT_TIMESTAMP + INTERVAL 30 SECOND)
-                """, node, p.gpu(), p.grantId());
+                INSERT INTO hosted_trials (node_id, gpu_uuid, grant_id, circle_id, offer_id, deadline, poll_until)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP + INTERVAL 15 MINUTE, CURRENT_TIMESTAMP + INTERVAL 30 SECOND)
+                """, node, p.gpu(), p.grantId(), p.circle(), p.circle() == null ? null : UUID.randomUUID());
         return Reply.status("waiting");
     }
+
+    private static final String BOUND_JOB = """
+            JOIN jobs j ON j.id = t.job_id AND (
+                (t.circle_id IS NULL AND j.target_node_id = n.id AND j.requester_subject = n.owner_subject)
+                OR (t.circle_id = 'preview' AND j.target_node_id IS NULL AND EXISTS (
+                    SELECT 1 FROM preview_allocations pa
+                    JOIN preview_members m ON m.subject = pa.requester AND m.status = 'ACTIVE'
+                    WHERE pa.job_id = j.id AND pa.offer_id = t.offer_id AND pa.node_id = n.id
+                      AND pa.provider = n.owner_subject AND pa.requester = j.requester_subject
+                )))
+            """;
 
     private Reply poll(UUID node, Packet p) {
         if (jdbc.update("""
@@ -133,7 +156,7 @@ public class HostedTrialService {
                 SELECT j.id, j.input_artifact_prefix, j.verified_input_manifest_sha256, j.input_total_bytes
                 FROM hosted_trials t JOIN provider_nodes n ON n.id = t.node_id
                 JOIN provider_gpus g ON g.node_id = n.id AND g.gpu_uuid = t.gpu_uuid
-                JOIN jobs j ON j.id = t.job_id AND j.target_node_id = n.id AND j.requester_subject = n.owner_subject
+                """ + BOUND_JOB + """
                 JOIN workload_recipes r ON r.id = j.recipe_id
                 WHERE t.node_id = ? AND t.grant_id = ? AND j.state = 'QUEUED' AND j.stop_requested_at IS NULL
                   AND j.request_version = 1 AND j.input_verified_at IS NOT NULL AND j.input_file_count = 1
@@ -154,7 +177,7 @@ public class HostedTrialService {
         }
         Input input = inputs.get(0);
         byte[] data = verifiedRequest(input);
-        if (JobPlacement.INTEL_DIGEST.equals(p.digest())) {
+        if (p.circle() != null || JobPlacement.INTEL_DIGEST.equals(p.digest())) {
             IntelTrial.checkInput(data);
         }
         var lease = scheduler.allocateLocked(input.job(), node, p.gpu());
@@ -198,7 +221,7 @@ public class HostedTrialService {
                        r.max_runtime_seconds, r.execution_backend
                 FROM hosted_trials t JOIN provider_nodes n ON n.id = t.node_id
                 JOIN provider_gpus g ON g.node_id = n.id AND g.gpu_uuid = t.gpu_uuid
-                JOIN jobs j ON j.id = t.job_id AND j.target_node_id = n.id AND j.requester_subject = n.owner_subject
+                """ + BOUND_JOB + """
                 JOIN workload_recipes r ON r.id = j.recipe_id
                 JOIN job_attempts a ON a.job_id = j.id AND a.node_id = n.id
                 JOIN gpu_leases l ON l.attempt_id = a.id AND l.node_id = n.id AND l.gpu_uuid = g.gpu_uuid
@@ -224,7 +247,8 @@ public class HostedTrialService {
     void expireWaiting() {
         transactions.executeWithoutResult(tx -> {
             var expired = jdbc.query("""
-                    SELECT n.id, t.job_id, n.owner_subject FROM hosted_trials t
+                    SELECT n.id, t.job_id, j.requester_subject FROM hosted_trials t
+                    LEFT JOIN jobs j ON j.id = t.job_id
                     JOIN provider_nodes n ON n.id = t.node_id
                     WHERE n.availability_state = 'AVAILABLE'
                       AND (t.poll_until <= clock_timestamp() OR t.deadline <= clock_timestamp())

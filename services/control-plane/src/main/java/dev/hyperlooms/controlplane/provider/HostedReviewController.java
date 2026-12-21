@@ -39,8 +39,8 @@ public class HostedReviewController {
     public record Queue(String account, boolean operator, List<Review> machines) { }
     public record Decision(UUID node, UUID revision, String decision, String reason) { }
 
-    // Membership in the single preview Circle grants review rights only. No access to another user's jobs.
-    private boolean operator(Jwt jwt) {
+    // The operator role grants review rights only. No access to another user's jobs.
+    public static boolean operator(Jwt jwt) {
         return jwt.getClaim("realm_access") instanceof Map<?, ?> access
                 && access.get("roles") instanceof Collection<?> roles && roles.contains("hyperlooms-operator");
     }

@@ -12,9 +12,10 @@ final class IntelTrial {
     private static final ObjectMapper JSON = new ObjectMapper()
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-    private static final JsonNode SAMPLE = parse("""
+    static final String FIXED_INPUT = """
             {"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}
-            """.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            """.strip();
+    private static final JsonNode SAMPLE = parse(FIXED_INPUT.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
     private IntelTrial() { }
 

@@ -407,6 +407,8 @@ function renderTrial() {
   document.querySelector('label[for="trial-vram"]').hidden = shared;
   const eligible = data.connection === "connected" && data.ready && checkedAdapter && !active && (!shared || hosted);
   byId("trial-form").hidden = !eligible;
+  byId("circle-start").hidden = !hosted;
+  byId("trial-start").title = "Only your own workspace";
   byId("trial-evidence").hidden = !checkedAdapter;
   set(
     "trial-identifiers",
@@ -440,24 +442,29 @@ function renderTrial() {
 byId("trial-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!checkedAdapter || !trialAgent || stopping) return;
+  const circle = event.submitter?.id === "circle-start";
   const grant = {
+    ...(circle ? { circle: "preview" } : {}),
     nodeId: trialAgent.nodeId,
     gpuUuid: checkedAdapter.gpuUuid,
     vramGiB: checkedAdapter.sharedMemory ? 0 : byId("trial-vram").valueAsNumber,
   };
   if (
     !(await ask(
-      "Allow one GPU job?",
-      "Only allow a job from a workspace you trust. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
-      "Allow one job",
+      circle ? "Share with Preview Circle?" : "Allow one GPU job?",
+      circle
+        ? "Another approved member can run one fixed 4-row sample and receive the result. Your GPU model and memory will be visible to members. The built-in script runs as your Windows user without a sandbox. Sharing ends after one job, disconnect or 15 minutes."
+        : "Only allow a job from a workspace you trust. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
+      circle ? "Share one sample" : "Allow one job",
     ))
   )
     return;
+  byId("circle-start").disabled = true;
   byId("trial-start").disabled = true;
   try {
     const response = await fetch("/api/setup/trial", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Hyperlooms-Action": "allow-one-job" },
+      headers: { "Content-Type": "application/json", "X-Hyperlooms-Action": circle ? "allow-one-circle-job" : "allow-one-job" },
       body: JSON.stringify(grant),
     });
     set("trial-message", response.ok ? "" : await response.text());
@@ -465,6 +472,7 @@ byId("trial-form").addEventListener("submit", async (event) => {
   } catch {
     set("trial-message", "Could not confirm consent. Refresh agent status before retrying.");
   } finally {
+    byId("circle-start").disabled = false;
     byId("trial-start").disabled = false;
   }
 });

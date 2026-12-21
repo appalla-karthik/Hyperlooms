@@ -97,6 +97,7 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
         return route.fulfill({
           json: {
             agentId: "test-provider",
+            controlPlane: "https://hyperlooms-core-mariadb.onrender.com",
             version: "test",
             ready: paired,
             trialSupported: true,
@@ -150,6 +151,17 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
           },
         });
       case "/api/setup/trial":
+        if (request.postDataJSON().circle) {
+          expect(request.headers()["x-hyperlooms-action"]).toBe(
+            "allow-one-circle-job",
+          );
+          expect(request.postDataJSON().circle).toBe("preview");
+          return route.fulfill({
+            status: 403,
+            body: "Circle approval required",
+          });
+        }
+        expect(request.headers()["x-hyperlooms-action"]).toBe("allow-one-job");
         consent = request.postDataJSON();
         return route.fulfill({ status: 202 });
       case "/api/setup/pair":
@@ -177,6 +189,15 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
   await expect(page.locator("#trial-form")).toBeHidden();
   await page.locator("#quick-check").click();
   await page.locator("#trial-vram").fill("4");
+  await page.locator("#circle-start").click();
+  await page.locator("#dismiss").click();
+  expect(consent).toBeUndefined();
+  await page.locator("#circle-start").click();
+  await page.locator("#proceed").click();
+  await expect(page.locator("#trial-message")).toContainText(
+    "Circle approval required",
+  );
+  expect(consent).toBeUndefined();
   await page.locator("#trial-start").click();
   await page.locator("#dismiss").click();
   expect(consent).toBeUndefined();

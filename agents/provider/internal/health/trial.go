@@ -38,11 +38,13 @@ func (s *Server) consoleStatus() consoleSnapshot {
 }
 
 func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
-	if !sameOrigin(r) || r.Header.Get("X-Hyperlooms-Action") != "allow-one-job" {
+	action := r.Header.Get("X-Hyperlooms-Action")
+	if !sameOrigin(r) || (action != "allow-one-job" && action != "allow-one-circle-job") {
 		http.Error(w, "same-origin consent required", http.StatusForbidden)
 		return
 	}
 	var input struct {
+		Circle  string `json:"circle"`
 		NodeID  string `json:"nodeId"`
 		GPUUUID string `json:"gpuUuid"`
 		VRAMGiB int    `json:"vramGiB"`
@@ -59,6 +61,11 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 	s.setupMu.RLock()
 	report := s.setupResult
 	s.setupMu.RUnlock()
+	if (input.Circle != "" && (input.Circle != "preview" || current.ControlPlane != config.HostedOrigin)) ||
+		(action == "allow-one-circle-job") != (input.Circle == "preview") {
+		http.Error(w, "Explicit Circle consent required.", http.StatusForbidden)
+		return
+	}
 	if !s.runtimeSupported || s.trials == nil || s.shutdownRequested.Load() || s.trialUntil.Load() != 0 ||
 		s.provisionBusy.Load() || s.setupBusy.Load() || !current.Ready || current.Connection != "connected" ||
 		current.NodeID != input.NodeID || report == nil || !report.LocalGpuSmokePass || report.GPUUUID != input.GPUUUID {
@@ -77,7 +84,7 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 	}
 	deadline := time.Now().Add(15 * time.Minute)
 	s.trialUntil.Store(deadline.Unix())
-	grant := config.Trial{Driver: report.DriverVersion, Runtime: report.TorchVersion + "/" + report.DirectMLVersion, Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
+	grant := config.Trial{Circle: input.Circle, Driver: report.DriverVersion, Runtime: report.TorchVersion + "/" + report.DirectMLVersion, Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
 		Done: func() {
 			s.state.JobEvent("Private job session ended. Sharing is off.")
 			s.trialUntil.Store(0)

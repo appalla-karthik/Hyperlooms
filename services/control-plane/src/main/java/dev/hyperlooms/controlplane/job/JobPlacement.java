@@ -95,7 +95,7 @@ public final class JobPlacement {
                   AND n.last_seen_at > clock_timestamp() - INTERVAL '90 seconds'
                   AND n.enrollment_state = 'VERIFIED' AND n.availability_state = 'AVAILABLE'
                   AND g.verification_state = 'VERIFIED' AND g.execution_backend = 'windows_directml'
-                  AND g.vram_bytes >= r.min_vram_bytes AND t.job_id IS NULL
+                  AND g.vram_bytes >= r.min_vram_bytes AND t.job_id IS NULL AND t.circle_id IS NULL
                   AND t.poll_until > clock_timestamp() AND t.deadline > clock_timestamp()
                   AND
                 """ + PINNED + " LIMIT 1";

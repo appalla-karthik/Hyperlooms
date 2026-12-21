@@ -59,10 +59,10 @@ public class RequesterApiSecurityConfiguration {
                         auth.requestMatchers(HttpMethod.GET, "/api/v1/jobs/*")
                                 .hasAuthority("SCOPE_jobs:read");
                         auth.requestMatchers(HttpMethod.GET, "/api/v1/providers",
-                                "/api/v1/providers/identity", "/api/v1/providers/reviews", "/api/v1/providers/invites")
+                                "/api/v1/providers/identity", "/api/v1/circles/preview", "/api/v1/providers/reviews", "/api/v1/providers/invites")
                                 .hasAuthority("SCOPE_jobs:read");
                         auth.requestMatchers(HttpMethod.POST, "/api/v1/providers/invites",
-                                "/api/v1/providers/authorize", "/api/v1/providers/reviews")
+                                "/api/v1/providers/authorize", "/api/v1/circles/preview", "/api/v1/providers/reviews")
                                 .hasAuthority("SCOPE_jobs:write");
                         auth.requestMatchers(HttpMethod.DELETE, "/api/v1/providers/invites/*")
                                 .hasAuthority("SCOPE_jobs:write");

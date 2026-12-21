@@ -35,6 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "hyperlooms.requester-api.audience=hyperlooms-api"
 })
 @Transactional
+@org.junit.jupiter.api.TestMethodOrder(org.junit.jupiter.api.MethodOrderer.OrderAnnotation.class)
 class MariaDbPreviewIntegrationTest {
     private final Jwt provider = identity("provider", false);
     private final Jwt operator = identity("reviewer", true);
@@ -251,7 +252,8 @@ class MariaDbPreviewIntegrationTest {
     private static final String GPU = "GPU-487885f5-822e-4503-9863-a14c9109a418";
     private static final String DIGEST = "sha256:d8f65e3e3fa22be74451f28805b1c1d3dca8ccfd157a96108849331f65f8a983";
     private boolean intel;
-    private final UUID grant = UUID.randomUUID();
+    private UUID trialNode = PC;
+    private UUID grant = UUID.randomUUID();
     private long stamp = System.currentTimeMillis();
     private java.security.KeyPair key;
     private HostedTrialService.Reply lease;
@@ -261,14 +263,14 @@ class MariaDbPreviewIntegrationTest {
         var packet = new HostedTrialController.Packet(action, grant, GPU,
                 intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", intel ? 0 : 4L << 30,
                 intel ? JobPlacement.INTEL_DIGEST : DIGEST, lease == null ? null : lease.leaseId(), lease == null ? 0 : lease.token(),
-                output, output == null ? null : VerifiedResultService.sha256(output), "31.1", "2.4/0.2");
+                output, output == null ? null : VerifiedResultService.sha256(output), "31.1", "2.4/0.2", scope);
         byte[] body = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(packet);
         // Spring startup can outlast the signed request window on a cold machine.
         stamp = Math.max(stamp + 1, System.currentTimeMillis());
-        String signature = sign(key, "HL2/trial/" + PC + "/" + stamp + "/" + VerifiedResultService.sha256(body));
+        String signature = sign(key, "HL2/trial/" + trialNode + "/" + stamp + "/" + VerifiedResultService.sha256(body));
         var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .post("/api/v1/presence/trial").contentType("application/json")
-                .header("X-HL-Node", PC.toString()).header("X-HL-Time", stamp)
+                .header("X-HL-Node", trialNode.toString()).header("X-HL-Time", stamp)
                 .header("X-HL-Proof", signature).content(body)).andReturn().getResponse();
         if (response.getStatus() == 403) {
             throw new LeaseExecutionDeniedException();
@@ -276,6 +278,123 @@ class MariaDbPreviewIntegrationTest {
         assertThat(response.getStatus()).isEqualTo(200);
         return new com.fasterxml.jackson.databind.ObjectMapper().readValue(
                 response.getContentAsByteArray(), HostedTrialService.Reply.class);
+    }
+
+    private String scope;
+    @Autowired PreviewCircleController circle;
+
+    private void admit(Jwt account) {
+        circle.act(account, new PreviewCircleController.Command("JOIN", null, null, null));
+        var member = circle.list(operator).reviews().stream().filter(m -> m.status().equals("PENDING"))
+                .findFirst().orElseThrow();
+        var decision = new PreviewCircleController.Command("APPROVE", member.revision(), null, null);
+        assertThatThrownBy(() -> circle.act(account, decision))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        circle.act(operator, decision);
+        assertThatThrownBy(() -> circle.act(operator, decision))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    private UUID offer(Jwt account) throws Exception {
+        key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        UUID node = register(account, "31.1", true);
+        long now = System.currentTimeMillis();
+        hosted.heartbeat(node, now, sign(key, "HL2/heartbeat/" + node + "/" + now));
+        review(node, account);
+        admit(account);
+        scope = "preview";
+        grant = UUID.randomUUID();
+        trialNode = node;
+        assertThat(send("open", null).status()).isEqualTo("waiting");
+        return node;
+    }
+
+    @Test
+    void signedCircleSampleIsSingleUseAndOnlyRequesterCanRetrieveIt() throws Exception {
+        intel = true;
+        var requester = identity("requester", false);
+        var outsider = identity("outsider", false);
+        String subject = RequesterIdentity.fromVerifiedJwt(requester);
+        admit(requester);
+        offer(provider);
+        assertThat(machines.recentOwned(owner).get(0).directMlRecipeId()).isNull();
+        assertThat(circle.list(outsider).offers()).isEmpty();
+        assertThat(circle.list(provider).offers()).isEmpty();
+        var command = new PreviewCircleController.Command("RUN", null, null, UUID.randomUUID());
+        assertThatThrownBy(() -> circle.act(outsider, command))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThat(circle.list(requester).offers()).hasSize(1);
+        var receipt = circle.act(requester, command);
+        assertThat(receipt.status()).isEqualTo("MATCHED");
+        assertThat(circle.act(requester, command)).isEqualTo(receipt);
+        assertThat(circle.act(requester, new PreviewCircleController.Command("RUN", null, null, UUID.randomUUID()))
+                .status()).isEqualTo("NO_AVAILABLE");
+        assertThat(scheduler.claimNext()).isEmpty();
+        scope = null;
+        assertThatThrownBy(() -> send("poll", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        scope = "preview";
+        lease = send("poll", null);
+        assertThat(lease.input()).isEqualTo(IntelTrial.FIXED_INPUT.getBytes(StandardCharsets.UTF_8));
+        send("running", null);
+        byte[] output = """
+                {"schemaVersion":1,"device":"directml","epochs":20,"weights":[1.758315],"bias":0.558448,"meanSquaredError":0.075109}
+                """.getBytes(StandardCharsets.UTF_8);
+        assertThat(send("finish", output).status()).isEqualTo("stored");
+        assertThat(results.readOwned(receipt.jobId(), subject)).isEqualTo(output);
+        assertThat(jobs.findOwned(receipt.jobId(), owner)).isEmpty();
+        assertThatThrownBy(() -> results.readOwned(receipt.jobId(), owner))
+                .isInstanceOf(VerifiedResultService.ResultUnavailableException.class);
+    }
+
+    @Test
+    void pinNeverFallsBackAndLeavingBurnsTheReservation() throws Exception {
+        var requester = identity("requester", false);
+        admit(requester);
+        offer(provider);
+        var first = circle.list(requester).offers().get(0);
+        offer(identity("second", false));
+        var offers = circle.list(requester).offers();
+        assertThat(offers).hasSize(2);
+        var pin = offers.stream().filter(o -> !o.id().equals(first.id())).findFirst().orElseThrow().id();
+        var receipt = circle.act(requester, new PreviewCircleController.Command("RUN", null, pin, UUID.randomUUID()));
+        assertThat(receipt.status()).isEqualTo("MATCHED");
+        assertThat(circle.act(requester, new PreviewCircleController.Command("RUN", null, pin, UUID.randomUUID()))
+                .status()).isEqualTo("OFFER_EXPIRED");
+        assertThat(circle.list(requester).offers()).containsExactly(first);
+        circle.act(requester, new PreviewCircleController.Command("LEAVE", null, null, null));
+        trialService.expireWaiting();
+        assertThat(jobs.findOwned(receipt.jobId(), RequesterIdentity.fromVerifiedJwt(requester)).orElseThrow()
+                .state()).isEqualTo(JobState.CANCELED);
+        assertThatThrownBy(() -> send("poll", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+    }
+
+    // Real independent transactions require a disposable database, unlike the rollback-only cases.
+    @Test
+    @org.junit.jupiter.api.Order(Integer.MAX_VALUE)
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HYPERLOOMS_DISPOSABLE_CIRCLE_RACE", matches = "true")
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void twoRequestersRaceForOneOffer() throws Exception {
+        var first = identity("race-a-" + UUID.randomUUID(), false);
+        var second = identity("race-b-" + UUID.randomUUID(), false);
+        admit(first);
+        admit(second);
+        offer(identity("race-provider-" + UUID.randomUUID(), false));
+        UUID pin = circle.list(first).offers().get(0).id();
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        var workers = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var requests = java.util.List.of(first, second).stream().map(account -> workers.submit(() -> {
+                start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return circle.act(account, new PreviewCircleController.Command("RUN", null, pin, UUID.randomUUID()));
+            })).toList();
+            assertThat(java.util.List.of(requests.get(0).get(30, java.util.concurrent.TimeUnit.SECONDS).status(),
+                    requests.get(1).get(30, java.util.concurrent.TimeUnit.SECONDS).status()))
+                    .containsExactlyInAnyOrder("MATCHED", "OFFER_EXPIRED");
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM preview_allocations WHERE offer_id = ?",
+                    Integer.class, pin)).isEqualTo(1);
+        } finally {
+            workers.shutdownNow();
+        }
     }
 
     private UUID submitTrial() throws Exception {
@@ -290,10 +409,10 @@ class MariaDbPreviewIntegrationTest {
                 .isInstanceOf(dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class);
         if (intel) {
             assertThatThrownBy(() -> trialService.exchange(PC, new HostedTrialController.Packet(
-                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 1L << 30, DIGEST, null, 0, null, null, "31.1", "2.4/0.2")))
+                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 1L << 30, DIGEST, null, 0, null, null, "31.1", "2.4/0.2", scope)))
                     .isInstanceOf(LeaseExecutionDeniedException.class);
             assertThatThrownBy(() -> trialService.exchange(PC, new HostedTrialController.Packet(
-                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 0, DIGEST, null, 0, null, null, "31.1", "2.4/0.2")))
+                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 0, DIGEST, null, 0, null, null, "31.1", "2.4/0.2", scope)))
                     .isInstanceOf(LeaseExecutionDeniedException.class);
         }
         assertThat(register(provider, "31.1", true)).isEqualTo(PC);

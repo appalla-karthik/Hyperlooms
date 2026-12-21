@@ -24,6 +24,73 @@ function testSessionCookie() {
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
+test("Circle sharing requires membership and keeps an explicit GPU pin", async ({
+  page,
+}) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_BASE_URL), "Local preview only");
+  const id = "a2ea0123-a042-4433-bc48-b2566c234aaa";
+  const board = {
+    membership: "NONE",
+    operator: true,
+    reviews: [] as { revision: string; label: string; status: string }[],
+    offers: [] as { id: string; model: string; vram: number }[],
+  };
+  const posts: Record<string, string>[] = [];
+  await page.route("**/api/console/**", async (route) => {
+    if (route.request().url().endsWith("/reviews"))
+      return route.fulfill({
+        json: { machines: [], operator: true, account: "tester" },
+      });
+    if (!route.request().url().endsWith("/circle"))
+      return route.fulfill({ json: [] });
+    if (route.request().method() === "POST") {
+      const data = route.request().postDataJSON();
+      posts.push(data);
+      if (data.action === "JOIN") {
+        board.membership = "PENDING";
+        board.reviews = [{ revision: id, label: "tester", status: "PENDING" }];
+      } else if (data.action === "APPROVE") {
+        board.membership = "ACTIVE";
+        board.reviews = [];
+        board.offers = [{ id, model: "Intel UHD 620", vram: 0 }];
+      } else if (data.action === "RUN") {
+        if (posts.length === 3) return route.fulfill({ status: 503 });
+        board.offers = [];
+        return route.fulfill({ json: { status: "MATCHED", jobId: id } });
+      }
+      return route.fulfill({ json: { status: board.membership } });
+    }
+    return route.fulfill({ json: board });
+  });
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.goto("/console#machines");
+  await page.getByText("Request Circle access").click();
+  await expect(page.getByText("Run Circle sample")).toHaveCount(0);
+  await page.getByText("Review memberships", { exact: false }).click();
+  await page.getByText("Approve member").click();
+  await page.getByLabel("Circle GPU").selectOption(id);
+  await page.getByText("Run Circle sample").click();
+  await page.getByText("Retry same request").click();
+  await expect(
+    page.getByText("View job a2ea0123", { exact: false }),
+  ).toBeVisible();
+  expect(posts[1]).toEqual({ action: "APPROVE", revision: id });
+  expect(posts[2]).toEqual({
+    action: "RUN",
+    pin: id,
+    requestId: expect.any(String),
+  });
+  expect(posts[3]).toEqual(posts[2]);
+});
+
 test("browser confirms only the agent challenge and an operator approves the exact report", async ({
   page,
 }) => {
