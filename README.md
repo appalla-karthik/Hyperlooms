@@ -1,14 +1,17 @@
 # Hyperlooms
 
-Hyperlooms lets a requester send an approved AI workload to a provider's GPU and retrieve the result through a web dashboard.
+**Run AI jobs on GPUs shared by people you trust.**
+
+With Hyperlooms, you can start an approved training job on a teammate’s PC, track its progress, and download the result from your browser. Your teammate decides when to share their GPU and can stop the job at any time.
 
 > **Private preview · 21 December 2026** — A hosted job completed on a separate Windows laptop with Intel UHD Graphics 620. The dashboard showed **Succeeded** and returned a downloadable training result. The numbers matched an independent reference calculation. [See the run and verification steps](docs/development/hosted-windows-job.md#intel-uhd-620-trial).
 
 ## What works today
 
 1. **Connect a trusted PC.** The workspace owner generates a single-use pairing code. The Windows agent connects over outbound HTTPS. An online machine can still have sharing switched off.
-2. **Approve one run.** The provider checks DirectML locally. The operator approves the exact node and GPU. The provider then selects **Allow one job** for a window of up to 15 minutes.
-3. **Submit and check the result.** The owner chooses **Machines → Send job** and downloads the result from **Job activity**. The Intel trial runs one built-in, four-row PyTorch regression sample for 20 epochs.
+2. **Set up the GPU.** In agent `0.9.0-private`, choose **Compatibility → Set up automatically**. On a supported Windows PC, the agent [installs its own Python and DirectML runtime](docs/product/provider-installation-flow.md#automatic-windows-runtime) and tests the GPU. Existing Python projects stay untouched.
+3. **Approve one run.** The operator approves the exact node and GPU. The person sharing the PC then selects **Allow one job** for a window of up to 15 minutes.
+4. **Submit and check the result.** The workspace owner chooses **Machines → Send job** and downloads the result from **Job activity**. The Intel trial runs one built-in, four-row PyTorch regression sample for 20 epochs.
 
 The Windows recipe runs under the local user without a sandbox. Use trusted machines only. The trial establishes a remote round trip for one sample. Public matching, arbitrary code uploads and training one model across several GPUs are outside this preview.
 
