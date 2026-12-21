@@ -17,6 +17,8 @@ The Windows recipe runs under the local user without a sandbox. Use trusted mach
 
 ## Product direction
 
+Read the [GPU network plan](docs/product/network-plan.md) for the provider experience, approval rules, shared scheduling, and the tests that will take us from private jobs to a community pilot.
+
 The next goal is a shared pool inside a trusted **Compute Circle**, such as a university lab or an AI club. Providers would enroll their own machines and choose what to share. Requesters would submit a job to the circle without exchanging device codes with individual providers. The scheduler would match each job to one eligible, consenting machine. See the [roadmap and acceptance criteria](docs/product/roadmap.md#from-private-pairing-to-a-shared-pool).
 
 The first production target is batch inference or fine-tuning on Linux NVIDIA hosts. Each job would use an approved, immutable image, an exclusive GPU lease and object storage for inputs and results. The control plane would coordinate scheduling and accounting. Later phases propose reciprocal compute credits and a **Compute Passport** recording each node's reliability and execution history.
@@ -143,6 +145,7 @@ The Phase 1 agent gRPC listener is disabled by default. Enabling it requires an 
 ## Documentation
 
 - [Product vision](docs/product/vision.md)
+- [GPU network plan and release tests](docs/product/network-plan.md)
 - [Scope and non-goals](docs/product/product-scope.md)
 - [Roadmap](docs/product/roadmap.md)
 - [System overview](docs/architecture/system-overview.md)

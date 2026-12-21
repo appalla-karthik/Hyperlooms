@@ -4,6 +4,11 @@ Each phase closes when its acceptance checks pass.
 
 ## From private pairing to a shared pool
 
+Use the [GPU network plan](network-plan.md) for product decisions and the
+[implementation backlog](network-plan.md#first-implementation-backlog) for the next changes.
+Version numbers mark preview increments. The engineering phases below still
+require their own evidence.
+
 **Demonstrated on 21 December 2026.** A workspace owner selected a trusted Windows
 laptop, sent an approved job and downloaded a [checked Intel UHD 620 result](../development/hosted-windows-job.md#intel-uhd-620-trial).
 The owner and provider exchanged a private pairing code. The operator approved
@@ -15,8 +20,10 @@ can provision its own Python and DirectML packages. A Windows integration test
 with a simulated adapter and no Python on PATH installed, verified and reused
 the runtime. The fresh-install GPU test on physical hardware remains open.
 
-**Next steps** build on that trial. Private pairing remains useful for
-personal devices. Shared capacity needs a separate enrollment and consent flow.
+**Next checkpoint · 0.10–0.11.** A provider signs into their own account,
+registers a PC and reports GPU evidence before sharing. A Circle operator
+can review two devices without a redeploy. A registered PC can stay private,
+and an approved GPU can stay paused. See the [decision rules](network-plan.md#why-review-exists-and-when-it-disappears).
 
 | Step | What changes | Acceptance check |
 |---|---|---|
@@ -28,7 +35,8 @@ personal devices. Shared capacity needs a separate enrollment and consent flow.
 
 The first shared pool would distribute **independent jobs** across machines.
 Training one model across multiple hosts needs separate coordination, networking
-and recovery tests. Open enrollment, credits and payments remain future decisions.
+and recovery tests. Internal credits are planned for the Circle pilot. Open
+enrollment and paid access require separate decisions.
 
 ## Phase 0 — Engineering foundation
 

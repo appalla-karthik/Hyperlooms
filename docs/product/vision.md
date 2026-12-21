@@ -41,3 +41,10 @@ Nodes build a factual execution record from successful jobs, benchmark history, 
 ## Guiding question
 
 Can a person with an ordinary laptop complete a useful AI task through Hyperlooms that previously required an expensive GPU workstation—simply, reliably, and at a sensible cost?
+
+## Applying the vision
+
+The [GPU network plan](network-plan.md) turns these four pillars into a first
+Circle pilot, a provider approval policy, and a sequence of measurable tests.
+The [engineering roadmap](roadmap.md) tracks the separate qualification
+requirements for each release.
