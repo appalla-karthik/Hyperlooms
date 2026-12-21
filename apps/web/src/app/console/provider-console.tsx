@@ -525,7 +525,7 @@ export function ProviderConsole({
                         {provider.availabilityState === "BUSY"
                           ? "This machine is busy."
                           : !provider.gpuModel
-                            ? "To run a job, check the GPU and opt in on the provider PC."
+                            ? "Pass the GPU check and submit a report in the agent’s Compatibility tab."
                             : provider.gpuVerificationState !== "VERIFIED"
                               ? "GPU review is required before sending a job."
                               : "DirectML jobs require an enabled test session, an approved recipe and an available PC."}

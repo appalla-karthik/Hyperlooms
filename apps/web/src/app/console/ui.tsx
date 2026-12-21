@@ -5,6 +5,7 @@ import Link from "next/link";
 import styles from "./console.module.css";
 
 const paths = {
+  check: "M4 12l5 5L20 6",
   home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   jobs: "M3 12h4l3-8 4 16 3-8h4",
   recipes: "M12 3 2 8l10 5 10-5z M2 12l10 5 10-5 M2 16l10 5 10-5",

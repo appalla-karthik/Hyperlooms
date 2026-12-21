@@ -9,21 +9,17 @@ import org.springframework.stereotype.Component;
 @Component
 public final class JobPlacement {
     private final boolean directMlEnabled;
-    private final String hostedDevice;
+    private final boolean hostedEnabled;
 
     public boolean hostedTrial() {
-        return !hostedDevice.isBlank();
-    }
-
-    boolean approvedDevice(java.util.UUID node, String gpu) {
-        return hostedDevice.equals(node + ":" + gpu);
+        return hostedEnabled;
     }
 
     public JobPlacement(Environment environment) {
-        hostedDevice = environment.matchesProfiles("mariadb")
+        hostedEnabled = environment.matchesProfiles("mariadb")
                 && environment.getProperty("hyperlooms.hosted-pairing.enabled", Boolean.class, false)
                 && environment.getProperty("hyperlooms.lease-expiry.enabled", Boolean.class, false)
-                ? environment.getProperty("hyperlooms.hosted-trial.device", "") : "";
+                && environment.getProperty("hyperlooms.hosted-trial.enabled", Boolean.class, true);
         directMlEnabled = !hostedTrial() && Stream.of("windows-directml-test.enabled", "scheduler.enabled",
                 "agent-grpc.enabled", "agent.command-staging-enabled", "agent.input-read-enabled",
                 "agent.execution-enabled", "lease-expiry.enabled")
@@ -67,14 +63,14 @@ public final class JobPlacement {
             WHERE g.node_id = n.id AND ? AND
             """ + DIRECT_ML + " AND " + READY + " LIMIT 1";
 
-    static final String AMD_PIN = DIRECT_ML + """
+    public static final String AMD_PIN = DIRECT_ML + """
             AND r.image_digest = 'sha256:d8f65e3e3fa22be74451f28805b1c1d3dca8ccfd157a96108849331f65f8a983'
             AND r.max_runtime_seconds = 180 AND r.min_vram_bytes = 1073741824
             """;
 
     static final String INTEL_DIGEST = "sha256:7f101f7531b1a736909b99f5aea07331e176c32ee94d4ddc98e67322d7c707bd";
-    static final String INTEL_MODEL = "Intel(R) UHD Graphics 620";
-    static final String INTEL_PIN = """
+    public static final String INTEL_MODEL = "Intel(R) UHD Graphics 620";
+    public static final String INTEL_PIN = """
             r.execution_backend = 'windows_directml'
             AND r.name = 'windows-directml-uhd620-linear-v1-test'
             AND r.image_repository = 'builtin.hyperlooms/windows-directml-uhd620-linear-v1'
@@ -93,7 +89,10 @@ public final class JobPlacement {
                 SELECT r.id FROM workload_recipes r
                 CROSS JOIN hosted_trials t
                 JOIN provider_gpus g ON g.node_id = t.node_id AND g.gpu_uuid = t.gpu_uuid
-                WHERE t.node_id = n.id AND CONCAT(t.node_id, ':', t.gpu_uuid) = ?
+                JOIN hosted_reviews h ON h.node_id = t.node_id AND h.gpu_uuid = t.gpu_uuid
+                WHERE t.node_id = n.id AND ? AND h.decision = 'APPROVED' AND h.circle_id = 'preview'
+                  AND h.digest = r.image_digest AND h.owner_subject = n.owner_subject
+                  AND n.last_seen_at > clock_timestamp() - INTERVAL '90 seconds'
                   AND n.enrollment_state = 'VERIFIED' AND n.availability_state = 'AVAILABLE'
                   AND g.verification_state = 'VERIFIED' AND g.execution_backend = 'windows_directml'
                   AND g.vram_bytes >= r.min_vram_bytes AND t.job_id IS NULL
@@ -103,7 +102,7 @@ public final class JobPlacement {
     }
 
     public Object eligibilityParameter() {
-        return hostedTrial() ? hostedDevice : directMlEnabled;
+        return hostedTrial() || directMlEnabled;
     }
 
     // A private job cannot use the shared pool, even after disconnect, retry or ownership change.

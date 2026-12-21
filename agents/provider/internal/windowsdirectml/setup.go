@@ -13,6 +13,8 @@ type SetupReport struct {
 	HostArch          string       `json:"hostArch"`
 	RuntimeRequired   bool         `json:"runtimeRequired,omitempty"`
 	RuntimeTarget     string       `json:"runtimeTarget,omitempty"`
+	DriverVersion     string       `json:"driverVersion,omitempty"`
+	VerifiedValues    int          `json:"verifiedValues,omitempty"`
 	LocalGpuSmokePass bool         `json:"localGpuSmokePass"`
 	SharedMemory      bool         `json:"sharedMemory,omitempty"`
 	RecipeDigest      string       `json:"recipeDigest,omitempty"`
@@ -121,6 +123,8 @@ func checkSetupWith(ctx context.Context,
 		SetupCheck{Name: "adapter_match", Passed: true,
 			Detail: "DirectML smoke matched one Windows adapter"})
 	report.LocalGpuSmokePass = true
+	report.DriverVersion = matched.DriverVersion
+	report.VerifiedValues = result.VerifiedValues
 	report.AdapterName = matched.Name
 	report.SharedMemory = matched.SharedCandidate
 	report.RecipeDigest = TrialDigest(matched.Name)

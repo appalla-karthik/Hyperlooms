@@ -22,6 +22,6 @@ spring:
 
 hyperlooms:
   hosted-trial:
-    device: ${HYPERLOOMS_HOSTED_TRIAL_DEVICE:}
+    enabled: ${HYPERLOOMS_HOSTED_TRIAL_ENABLED:true}
   hosted-pairing:
     enabled: ${HYPERLOOMS_PROVIDER_ONBOARDING_ENABLED:false}

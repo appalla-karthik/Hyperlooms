@@ -3,6 +3,74 @@ import { expect, test } from "@playwright/test";
 
 const assets = resolve(process.cwd(), "../../agents/provider/internal/health");
 
+test("self-registration stays locked until the GPU check passes", async ({
+  page,
+}) => {
+  const origin = "http://127.0.0.1:49091";
+  const actions: string[] = [];
+  const challenge = "c".repeat(64);
+  await page.route(origin + "/**", async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (["/", "/console.css", "/console.js", "/dm-sans.woff2"].includes(path))
+      return route.fulfill({
+        path: resolve(assets, path === "/" ? "console.html" : path.slice(1)),
+      });
+    if (path === "/api/status")
+      return route.fulfill({
+        json: {
+          connection: "not_configured",
+          trialSupported: true,
+          events: [],
+          gpus: [],
+        },
+      });
+    if (path === "/api/setup/progress")
+      return route.fulfill({ json: { steps: [] } });
+    if (path === "/api/setup/check")
+      return route.fulfill({
+        json:
+          req.method() === "POST"
+            ? {
+                localGpuSmokePass: true,
+                sharedMemory: true,
+                gpuUuid: "GPU-test",
+                adapterName: "Intel UHD 620",
+                checks: [],
+              }
+            : {
+                state: "complete",
+                report: { localGpuSmokePass: false, checks: [] },
+              },
+      });
+    if (path === "/api/setup/register") {
+      const body = req.postDataJSON();
+      actions.push(body.action);
+      expect(body.gpu).toBe("GPU-test");
+      if (body.action !== "start") expect(body.challenge).toBe(challenge);
+      return route.fulfill({ json: { challenge, account: "preview-user" } });
+    }
+    return route.fulfill({ json: { state: "selected" } });
+  });
+  await page.goto(origin + "/#setup");
+  await expect(page.locator("#registration-start")).toBeDisabled();
+  await page.locator("#setup-check-button").click();
+  await page.locator("#registration-start").click();
+  await expect(page.locator("#registration-login")).toHaveAttribute(
+    "href",
+    "https://hyperlooms.adrsk.com/register#" + challenge,
+  );
+  await page.locator("#registration-check").click();
+  await expect(page.locator("#registration-status")).toContainText(
+    "preview-user",
+  );
+  await page.locator("#registration-finish").click();
+  await expect(page.locator("#registration-status")).toContainText(
+    "Report submitted",
+  );
+  expect(actions).toEqual(["start", "check", "finish"]);
+});
+
 // Intercept the entire origin so this test never pairs or stops an installed agent.
 test("provider distinguishes pairing, GPU readiness and loss of the local agent", async ({
   page,

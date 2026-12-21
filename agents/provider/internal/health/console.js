@@ -223,7 +223,7 @@ function render(data) {
   set(
     "next-message",
     data.connection === "not_configured"
-      ? "You can pair this PC before running a GPU check. Pairing creates a local key and starts an encrypted connection."
+      ? "To register your own PC, open Compatibility and pass the GPU check. Use Pairing only for a trusted workspace invitation."
       : data.connection === "connected"
         ? "Secure reporting is active. Connection alone does not approve a GPU or enable jobs; check your owner dashboard for review and availability."
         : "The agent is retrying its outbound secure connection. Check the diagnostic, certificate trust and LAN access. GPU qualification is a separate step.",
@@ -232,7 +232,7 @@ function render(data) {
 
 function experimentalText(data) {
   return Array.isArray(data.experimentalGpus) && data.experimentalGpus.length
-    ? "No GPU reported to the owner. Local DirectML adapters are listed below."
+    ? "Local DirectML adapters are listed below. Check Machines in the dashboard for registered GPUs."
     : "No supported GPU reported. You can still pair this PC and verify the connection.";
 }
 
@@ -330,9 +330,72 @@ byId("stop-button").addEventListener("click", async () => {
 });
 let trialAgent;
 let checkedAdapter;
+let registration;
+let registering = false;
+function renderRegistration() {
+  const allowed = !trialAgent.nodeId || trialAgent.controlPlane?.startsWith("https://");
+  byId("registration-panel").hidden = !allowed;
+  const valid = Boolean(checkedAdapter && !trialAgent.trialUntil);
+  const current = registration?.phase || "start";
+  byId("registration-memory").hidden = !valid || checkedAdapter.sharedMemory || current !== "start";
+  for (const action of ["start", "check", "finish", "cancel"]) {
+    const button = byId("registration-" + action);
+    button.hidden = action === "cancel" ? current === "start" : action !== current;
+    button.disabled = registering || (!valid && action !== "cancel");
+  }
+  byId("registration-login").hidden = current !== "check";
+  set("registration-start", trialAgent.nodeId ? "Submit GPU for review" : "Start registration");
+  set("registration-info", valid
+    ? checkedAdapter.adapterName + " · Confirm your own account to submit the GPU check for review. Sharing stays off."
+    : trialAgent.trialUntil ? "Wait for sharing to end before registering." : "Pass the GPU check in Compatibility to register this PC.");
+}
+for (const action of ["start","check","finish","cancel"]) {
+  byId("registration-" + action).addEventListener("click", async () => {
+    if (registering || stopping) return;
+    const gib = checkedAdapter?.sharedMemory ? 0 : byId("registration-gib").valueAsNumber;
+    if (action === "start" && (!Number.isInteger(gib) || gib < (checkedAdapter?.sharedMemory ? 0 : 1) || gib > 64)) {
+      set("registration-status","Enter the dedicated memory in GiB.");
+      return;
+    }
+    registering = true;
+    renderRegistration();
+    set("registration-status","Working…");
+    try {
+      const response = await fetch("/api/setup/register", {
+        method:"POST", headers:{"Content-Type":"application/json","X-Hyperlooms-Action":"register-pc"},
+        body:JSON.stringify({action, challenge:registration?.challenge, gpu:checkedAdapter?.gpuUuid,
+          node:trialAgent.nodeId || "", gib:action === "start" ? gib : 0}),
+      });
+      if (!response.ok) {
+        set("registration-status",await response.text());
+        return;
+      }
+      if (action === "start") {
+        const {challenge} = await response.json();
+        registration = {phase:"check",challenge};
+        byId("registration-login").href = "https://hyperlooms.adrsk.com/register#" + challenge;
+        set("registration-status","Match " + challenge.slice(0,10).toUpperCase() + " in the browser, confirm there, then return here and check your account.");
+      } else if (action === "check") {
+        const {account} = await response.json();
+        registration.phase = "finish";
+        set("registration-status","Register this PC to " + account + "? Cancel if this is not your account.");
+      } else {
+        registration = undefined;
+        set("registration-status",action === "finish" ? "Report submitted. Check Machines in your dashboard for the review decision." : "Registration cancelled.");
+        await refresh();
+      }
+    } catch {
+      set("registration-status","Could not reach this agent. Refresh and try again.");
+    } finally {
+      registering = false;
+      renderRegistration();
+    }
+  });
+}
 function renderTrial() {
   const data = trialAgent;
   if (!data?.trialSupported) return;
+  renderRegistration();
   const active = Boolean(data.trialUntil);
   const hosted = data.controlPlane?.startsWith("https://");
   const lastJob = data.events?.findLast((event) => event.kind === "job");
@@ -348,7 +411,7 @@ function renderTrial() {
   set(
     "trial-identifiers",
     "Node: " + data.nodeId + "\nGPU: " + checkedAdapter?.gpuUuid + "\nRecipe: " + (checkedAdapter?.recipeDigest || data.recipeDigest) +
-      (hosted && checkedAdapter ? "\nOperator device: " + data.nodeId + ":" + checkedAdapter.gpuUuid : ""),
+      (hosted && checkedAdapter ? "\nDriver: " + checkedAdapter.driverVersion : ""),
   );
   set(
     "trial-label",
@@ -370,7 +433,7 @@ function renderTrial() {
             ? " · Shared memory. Allow one fixed sample within 15 minutes (4 rows, 20 training rounds)."
             : " · Allow one linear regression job within 15 minutes. Enter only dedicated VRAM.")
         : shared && !hosted
-          ? "Intel UHD 620 requires a hosted pairing code."
+          ? "Register this PC with your Hyperlooms account first."
           : "Connect to the workspace and pass the DirectML check on a Radeon RX or Intel UHD 620.",
   );
 }
@@ -416,7 +479,7 @@ function renderSetupReport(report) {
   const details = byId("setup-check-details");
   status.className = `setup-check-status ${report.localGpuSmokePass ? "passed" : "failed"}`;
   status.textContent = report.localGpuSmokePass
-    ? `Local GPU check passed on ${report.adapterName}. Enrollment and operator approval are still required.`
+    ? `Local GPU check passed on ${report.adapterName}. Register above or check your existing approval in Machines.`
     : "Local GPU check did not pass. Review the checks below. You can still pair this PC.";
   if (runtimeNeeded || unsupportedGPU) {
     status.className = "setup-check-status";

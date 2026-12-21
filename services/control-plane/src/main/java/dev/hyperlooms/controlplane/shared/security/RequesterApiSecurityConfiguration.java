@@ -45,7 +45,7 @@ public class RequesterApiSecurityConfiguration {
                     if (enabled) {
                         // The hosted controller validates one-use codes and device signatures.
                         auth.requestMatchers(HttpMethod.POST, "/api/v1/presence/pair",
-                                "/api/v1/presence/heartbeat", "/api/v1/presence/trial").permitAll();
+                                "/api/v1/presence/heartbeat", "/api/v1/presence/trial", "/api/v1/presence/register").permitAll();
                         auth.requestMatchers(HttpMethod.POST, "/api/v1/jobs")
                                 .hasAuthority("SCOPE_jobs:write");
                         auth.requestMatchers(HttpMethod.PUT, "/api/v1/jobs/*/inputs/**")
@@ -59,9 +59,10 @@ public class RequesterApiSecurityConfiguration {
                         auth.requestMatchers(HttpMethod.GET, "/api/v1/jobs/*")
                                 .hasAuthority("SCOPE_jobs:read");
                         auth.requestMatchers(HttpMethod.GET, "/api/v1/providers",
-                                "/api/v1/providers/identity", "/api/v1/providers/invites")
+                                "/api/v1/providers/identity", "/api/v1/providers/reviews", "/api/v1/providers/invites")
                                 .hasAuthority("SCOPE_jobs:read");
-                        auth.requestMatchers(HttpMethod.POST, "/api/v1/providers/invites")
+                        auth.requestMatchers(HttpMethod.POST, "/api/v1/providers/invites",
+                                "/api/v1/providers/authorize", "/api/v1/providers/reviews")
                                 .hasAuthority("SCOPE_jobs:write");
                         auth.requestMatchers(HttpMethod.DELETE, "/api/v1/providers/invites/*")
                                 .hasAuthority("SCOPE_jobs:write");

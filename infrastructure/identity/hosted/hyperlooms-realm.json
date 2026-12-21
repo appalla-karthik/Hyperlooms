@@ -11,6 +11,14 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "passwordPolicy": "length(12)",
+  "roles": {
+    "realm": [
+      {
+        "name": "hyperlooms-operator",
+        "description": "Review signed GPU reports in the private preview"
+      }
+    ]
+  },
   "clientScopes": [
     {
       "name": "jobs:read",
@@ -53,6 +61,34 @@
         "jobs:write"
       ],
       "protocolMappers": [
+        {
+          "name": "provider-review-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "provider-account-label",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        },
         {
           "name": "requester-subject",
           "protocol": "openid-connect",

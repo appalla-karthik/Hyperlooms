@@ -438,6 +438,28 @@
           <div data-views="pairing">
             <p id="next-message" class="notice">Checking this agent’s configuration.</p>
           </div>
+          <div data-views="pairing setup" class="trial-slot" id="registration-slot">
+            <section id="registration-panel" class="panel" hidden>
+              <div class="heading">
+                <h2>Register this PC</h2><span class="subtle">Private preview</span>
+              </div>
+              <div class="inside">
+                <p class="panel-note" id="registration-info">Pass the local GPU check before registering.</p>
+                <div class="identity-form" id="registration-memory" hidden>
+                  <label for="registration-gib">Dedicated GPU memory (GiB)</label>
+                  <input type="number" id="registration-gib" min="1" max="64" step="1" placeholder="Check Task Manager → Performance → GPU" />
+                </div>
+                <div class="identity-row">
+                  <button class="primary" id="registration-start" disabled>Start registration</button>
+                  <a id="registration-login" target="_blank" rel="noopener noreferrer" hidden>Sign in to Hyperlooms ↗</a>
+                  <button class="primary" id="registration-check" hidden>Check account</button>
+                  <button class="primary" id="registration-finish" hidden>Register this PC</button>
+                  <button class="setup-check-button" id="registration-cancel" hidden>Cancel</button>
+                </div>
+                <div id="registration-status" class="setup-check-status" role="status"></div>
+              </div>
+            </section>
+          </div>
           <div data-views="overview setup" class="trial-slot">
             <section id="trial-panel" class="panel" aria-labelledby="trial-title" hidden>
               <div class="heading">
@@ -589,7 +611,13 @@
           </section>
           <section class="panel" data-views="guide" aria-label="Quick guide">
             <div class="inside guide">
-              <h2>Connect to a workspace</h2>
+              <h2>Register your own PC</h2>
+              <p>
+                In Compatibility, pass the GPU check and start registration. Sign in to your own
+                account, compare the browser code with the agent and confirm in both places.
+                Review status appears under Machines. Only Allow one job starts a sharing session.
+              </p>
+              <h2>Private pairing by invitation</h2>
               <p>
                 Ask the owner to create a pairing code under Link a machine. Paste the entire
                 code in Pairing. A GPU is optional for connecting. The owner sees this PC online

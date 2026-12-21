@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/enrollment"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
@@ -45,6 +46,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/setup/identity", s.localOnly(s.identityRequest))
 	mux.HandleFunc("POST /api/setup/workspace", s.localOnly(s.changeWorkspace))
 	mux.HandleFunc("POST /api/setup/pair", s.localOnly(s.pair))
+	mux.HandleFunc("POST /api/setup/register", s.localOnly(s.registerDevice))
 	mux.HandleFunc("POST /api/setup/activate", s.localOnly(s.activateConnection))
 	return mux
 }
@@ -211,6 +213,7 @@ func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
 		s.setupMu.Lock()
 		if s.setupGeneration == generation {
 			s.setupResult = &report
+			s.checkedAt = time.Now()
 		}
 		s.setupMu.Unlock()
 	}

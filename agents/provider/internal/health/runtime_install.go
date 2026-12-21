@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
@@ -88,6 +89,7 @@ func (s *Server) installRuntime(parent context.Context) {
 		if ctx.Err() == nil {
 			s.setupMu.Lock()
 			s.setupResult = &report
+			s.checkedAt = time.Now()
 			s.setupMu.Unlock()
 		}
 	}

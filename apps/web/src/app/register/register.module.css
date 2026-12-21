@@ -1,0 +1,46 @@
+.center {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: radial-gradient(ellipse at top, #ff743d14, transparent 64%);
+}
+.card {
+  width: min(100%, 440px);
+  padding: clamp(22px, 5vw, 38px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--tile);
+  overflow-wrap: anywhere;
+}
+.mark {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  background: #ff743d18;
+  color: var(--orange);
+  border-radius: 14px;
+  margin: 40px 0 18px;
+}
+.center .card h1 {
+  font-size: 32px;
+}
+.card p {
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--dim);
+  margin: 16px 0 22px;
+}
+.card strong {
+  color: var(--white);
+}
+.card code {
+  display: block;
+  background: var(--base);
+  font: 600 23px var(--mono);
+  letter-spacing: 0.12em;
+  padding: 16px;
+  border-radius: 10px;
+  text-align: center;
+}

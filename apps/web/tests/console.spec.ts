@@ -24,6 +24,81 @@ function testSessionCookie() {
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
+test("browser confirms only the agent challenge and an operator approves the exact report", async ({
+  page,
+}) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_BASE_URL), "Local preview only");
+  const challenge = "a".repeat(64);
+  const report = {
+    node: "pc-1",
+    revision: "review-1",
+    model: "Intel UHD 620",
+    checked: new Date().toISOString(),
+    decision: "PENDING",
+    verified: true,
+    own: false,
+    ownerRef: "provider",
+    driver: "31.1",
+    runtime: "2.4/0.2",
+    gpu: "GPU-01",
+    digest: "sha256:fixture",
+    vram: 0,
+  };
+  let operator = false;
+  const posts: unknown[] = [];
+  await page.route("**/api/console/**", async (route) => {
+    if (!route.request().url().endsWith("/reviews"))
+      return route.fulfill({ json: [] });
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      posts.push(body);
+      if (body.decision) report.decision = body.decision;
+    }
+    await route.fulfill({
+      json: {
+        account: "preview-user",
+        operator,
+        machines: operator ? [report] : [],
+      },
+    });
+  });
+  await page.goto("/register#" + challenge);
+  await expect(page.getByText("AAAAAAAAAA")).toBeVisible();
+  await page.getByRole("button", { name: "Confirm account" }).click();
+  await expect(page.getByText("Return to your PC")).toBeVisible();
+  expect(posts).toEqual([{ challenge }]);
+  await page
+    .context()
+    .addCookies([
+      {
+        name: "hl_session",
+        value: testSessionCookie(),
+        url: "http://127.0.0.1:3100",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+  await page.goto("/console#machines");
+  await expect(
+    page.getByRole("heading", { name: "My GPU reviews" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  operator = true;
+  await page.getByRole("button", { name: "Refresh GPU reviews" }).click();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Approve", exact: true })
+    .click();
+  await expect(page.getByText("approved", { exact: true })).toBeVisible();
+  expect(posts[1]).toEqual({
+    node: "pc-1",
+    revision: "review-1",
+    decision: "APPROVED",
+    reason: "",
+  });
+});
+
 test("a machine-specific job stays on the selected PC and displays its returned result", async ({
   page,
 }) => {

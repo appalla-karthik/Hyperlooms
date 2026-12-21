@@ -1,0 +1,46 @@
+.state {
+  border-radius: 20px;
+  padding: 4px 10px;
+  color: #ffb48d;
+  background: #ff743d16;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+.state[data-state="APPROVED"] {
+  color: #77e1bf;
+  background: #50dbaa15;
+}
+.state[data-state="REVOKED"] {
+  color: #bababf;
+  background: #ffffff09;
+}
+.report {
+  margin: 12px 0 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.report summary {
+  cursor: pointer;
+  color: #ececf0;
+}
+.report p,
+.confirm p {
+  margin: 6px 0;
+  color: #bdbdc6;
+}
+.confirm {
+  overflow-wrap: anywhere;
+}
+.confirm label {
+  display: block;
+  margin: 18px 0;
+}
+.confirm input {
+  display: block;
+  width: 100%;
+  background: #121214;
+  border: 1px solid #46464a;
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 8px;
+}

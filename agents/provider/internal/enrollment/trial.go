@@ -23,16 +23,18 @@ import (
 var errTrial = errors.New("Private job not authorized or stopped. Check workspace approval, job status and Windows time.")
 
 type trialPacket struct {
-	Action string `json:"action"`
-	Grant  string `json:"grantId"`
-	GPU    string `json:"gpu"`
-	Model  string `json:"model,omitempty"`
-	VRAM   uint64 `json:"vram"`
-	Digest string `json:"digest,omitempty"`
-	Lease  string `json:"leaseId,omitempty"`
-	Token  int64  `json:"token,omitempty"`
-	Result []byte `json:"result,omitempty"`
-	Hash   string `json:"sha256,omitempty"`
+	Driver  string `json:"driver"`
+	Runtime string `json:"runtime"`
+	Action  string `json:"action"`
+	Grant   string `json:"grantId"`
+	GPU     string `json:"gpu"`
+	Model   string `json:"model,omitempty"`
+	VRAM    uint64 `json:"vram"`
+	Digest  string `json:"digest,omitempty"`
+	Lease   string `json:"leaseId,omitempty"`
+	Token   int64  `json:"token,omitempty"`
+	Result  []byte `json:"result,omitempty"`
+	Hash    string `json:"sha256,omitempty"`
 }
 
 type trialReply struct {
@@ -104,7 +106,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	id[6] = (id[6] & 15) | 64
 	id[8] = (id[8] & 63) | 128
 	grantID := fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
-	p := trialPacket{Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.TrialDigest(grant.Model)}
+	p := trialPacket{Driver: grant.Driver, Runtime: grant.Runtime, Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.TrialDigest(grant.Model)}
 	reply, err := c.send(ctx, p, "open")
 	if err != nil {
 		return err

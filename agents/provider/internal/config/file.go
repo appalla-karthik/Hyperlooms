@@ -157,6 +157,15 @@ func EnsureConnectionProfile(data []byte) error {
 	return nil
 }
 
+// HostedProfile returns only the current per-user signing profile.
+func HostedProfile(node string) (ConnectionFile, error) {
+	profile, err := readConnectionFile()
+	if err != nil || profile.SchemaVersion != 2 || profile.NodeID != node || !validHosted(profile) {
+		return ConnectionFile{}, errors.New("hosted device identity unavailable")
+	}
+	return profile, nil
+}
+
 func validHosted(c ConnectionFile) bool {
 	return canonicalNodeID.MatchString(c.NodeID) && c.GrpcAddress == "" && c.ServerCA == "" && c.ClientCert == "" &&
 		filepath.IsAbs(c.ClientKey) && filepath.IsAbs(c.StateDir) && filepath.Dir(c.StateDir) != c.StateDir

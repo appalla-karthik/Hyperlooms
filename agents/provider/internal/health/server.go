@@ -30,6 +30,8 @@ type Server struct {
 	setupMu           sync.RWMutex
 	setupResult       *windowsdirectml.SetupReport
 	setupGeneration   uint64
+	checkedAt         time.Time
+	registration      *enrollment.Registration
 	checkSetup        func(context.Context) windowsdirectml.SetupReport
 	provisionBusy     atomic.Bool
 	provisionMu       sync.RWMutex

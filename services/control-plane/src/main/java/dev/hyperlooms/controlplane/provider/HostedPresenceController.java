@@ -116,7 +116,7 @@ public class HostedPresenceController {
         });
     }
 
-    private static byte[] decode(String encoded, int length) {
+    static byte[] decode(String encoded, int length) {
         try {
             byte[] data = Base64.getUrlDecoder().decode(encoded);
             if (data.length == length) {
@@ -128,7 +128,7 @@ public class HostedPresenceController {
         throw new EnrollmentDeniedException();
     }
 
-    private static void verify(byte[] encoded, String proof, String message) {
+    static void verify(byte[] encoded, String proof, String message) {
         try {
             var key = KeyFactory.getInstance("Ed25519").generatePublic(new X509EncodedKeySpec(encoded));
             var signature = Signature.getInstance("Ed25519");

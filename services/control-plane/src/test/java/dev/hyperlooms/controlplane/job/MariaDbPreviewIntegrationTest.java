@@ -3,7 +3,11 @@ package dev.hyperlooms.controlplane.job;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import dev.hyperlooms.controlplane.provider.HostedRegistrationController;
+import dev.hyperlooms.controlplane.provider.HostedReviewController;
 import dev.hyperlooms.controlplane.provider.ProviderEnrollmentService;
+import dev.hyperlooms.controlplane.shared.security.RequesterIdentity;
+import org.springframework.security.oauth2.jwt.Jwt;
 import dev.hyperlooms.controlplane.provider.ProviderNodeReadService;
 import dev.hyperlooms.controlplane.provider.OwnerInviteLimitExceededException;
 import org.junit.jupiter.api.Tag;
@@ -26,14 +30,78 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "hyperlooms.requester-api.enabled=true",
         "hyperlooms.hosted-pairing.enabled=true",
         "hyperlooms.lease-expiry.enabled=true",
-        "hyperlooms.hosted-trial.device=47fc7339-9785-4486-8f57-00daa36aca19:GPU-487885f5-822e-4503-9863-a14c9109a418",
         "hyperlooms.requester-api.issuer-uri=https://issuer.example/realms/test",
         "hyperlooms.requester-api.jwk-set-uri=https://issuer.example/realms/test/certs",
         "hyperlooms.requester-api.audience=hyperlooms-api"
 })
 @Transactional
 class MariaDbPreviewIntegrationTest {
-    private final String owner = "oidc:" + "a".repeat(64);
+    private final Jwt provider = identity("provider", false);
+    private final Jwt operator = identity("reviewer", true);
+    private final String owner = RequesterIdentity.fromVerifiedJwt(provider);
+    @Autowired HostedRegistrationController registration;
+    @Autowired HostedReviewController reviews;
+
+    private static Jwt identity(String name, boolean operator) {
+        return Jwt.withTokenValue("fixture").header("alg", "RS256").subject(name)
+                .issuer("https://issuer.example/realms/test")
+                .claim("realm_access", java.util.Map.of("roles",
+                        java.util.List.of(operator ? "hyperlooms-operator" : "member"))).build();
+    }
+
+    private UUID register(Jwt account, String driver, boolean passed) throws Exception {
+        var encoder = java.util.Base64.getUrlEncoder().withoutPadding();
+        String pub = encoder.encodeToString(key.getPublic().getEncoded());
+        String nonce = UUID.randomUUID().toString().replace("-", "").repeat(2);
+        String challenge = VerifiedResultService.sha256((pub + "/" + nonce).getBytes(StandardCharsets.US_ASCII));
+        registration.authorize(account, new HostedRegistrationController.Challenge(challenge));
+        var report = new HostedRegistrationController.Report(1, System.currentTimeMillis(), passed, 256, GPU,
+                intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", intel ? 0 : 4L << 30,
+                driver, "2.4/0.2", intel ? JobPlacement.INTEL_DIGEST : DIGEST);
+        String body = encoder.encodeToString(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(report));
+        String prefix = "HL3/register/" + challenge + "/";
+        var bound = registration.register(pub, nonce, "check", body, sign(key, prefix + "check/" + body));
+        assertThat(bound.owner()).isEqualTo(RequesterIdentity.fromVerifiedJwt(account));
+        var signature = sign(key, prefix + bound.owner() + "/" + body);
+        UUID id = registration.register(pub, nonce, bound.owner(), body, signature).nodeId();
+        assertThat(registration.register(pub, nonce, bound.owner(), body, signature).nodeId()).isEqualTo(id);
+        return id;
+    }
+
+    private void review(UUID node, Jwt account) {
+        var item = reviews.list(operator).machines().stream().filter(r -> r.node().equals(node)).findFirst().orElseThrow();
+        var allow = new HostedReviewController.Decision(node, item.revision(), "APPROVED", "");
+        assertThatThrownBy(() -> reviews.decide(account, allow))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        reviews.decide(operator, allow);
+        assertThatThrownBy(() -> reviews.decide(operator, allow))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
+    void registrationNeedsPassingEvidenceAndApprovalIsScopedToSnapshot() throws Exception {
+        key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        assertThatThrownBy(() -> register(provider, "31.1", false))
+                .isInstanceOf(dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class);
+        assertThat(machines.recentOwned(owner)).isEmpty();
+        UUID id = register(provider, "31.1", true);
+        assertThat(reviews.list(provider).machines().get(0).decision()).isEqualTo("PENDING");
+        assertThat(reviews.list(identity("stranger", false)).machines()).isEmpty();
+        long now = System.currentTimeMillis();
+        hosted.heartbeat(id, now, sign(key, "HL2/heartbeat/" + id + "/" + now));
+        review(id, provider);
+        assertThat(register(provider, "31.1", true)).isEqualTo(id);
+        assertThat(reviews.list(provider).machines().get(0).decision()).isEqualTo("APPROVED");
+        assertThat(machines.recentOwned(owner).get(0).directMlRecipeId()).isNull();
+        assertThat(register(provider, "32.2", true)).isEqualTo(id);
+        var item = reviews.list(provider).machines().get(0);
+        assertThat(item.decision()).isEqualTo("PENDING");
+        reviews.decide(provider, new HostedReviewController.Decision(id, item.revision(), "REVOKED", ""));
+        assertThatThrownBy(() -> register(provider, "32.2", true))
+                .isInstanceOf(dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM hosted_review_history WHERE node_id = ?",
+                Integer.class, id)).isEqualTo(4);
+    }
     private final String other = "oidc:" + "b".repeat(64);
 
     @Autowired dev.hyperlooms.controlplane.provider.HostedPresenceController hosted;
@@ -193,7 +261,7 @@ class MariaDbPreviewIntegrationTest {
         var packet = new HostedTrialController.Packet(action, grant, GPU,
                 intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", intel ? 0 : 4L << 30,
                 intel ? JobPlacement.INTEL_DIGEST : DIGEST, lease == null ? null : lease.leaseId(), lease == null ? 0 : lease.token(),
-                output, output == null ? null : VerifiedResultService.sha256(output));
+                output, output == null ? null : VerifiedResultService.sha256(output), "31.1", "2.4/0.2");
         byte[] body = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(packet);
         // Spring startup can outlast the signed request window on a cold machine.
         stamp = Math.max(stamp + 1, System.currentTimeMillis());
@@ -222,12 +290,15 @@ class MariaDbPreviewIntegrationTest {
                 .isInstanceOf(dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class);
         if (intel) {
             assertThatThrownBy(() -> trialService.exchange(PC, new HostedTrialController.Packet(
-                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 1L << 30, DIGEST, null, 0, null, null)))
+                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 1L << 30, DIGEST, null, 0, null, null, "31.1", "2.4/0.2")))
                     .isInstanceOf(LeaseExecutionDeniedException.class);
             assertThatThrownBy(() -> trialService.exchange(PC, new HostedTrialController.Packet(
-                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 0, DIGEST, null, 0, null, null)))
+                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 0, DIGEST, null, 0, null, null, "31.1", "2.4/0.2")))
                     .isInstanceOf(LeaseExecutionDeniedException.class);
         }
+        assertThat(register(provider, "31.1", true)).isEqualTo(PC);
+        assertThatThrownBy(() -> send("open", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        review(PC, provider);
         assertThat(send("open", null).status()).isEqualTo("waiting");
         assertThat(send("poll", null).status()).isEqualTo("waiting");
         UUID recipe = machines.recentOwned(owner).get(0).directMlRecipeId();
@@ -344,6 +415,40 @@ class MariaDbPreviewIntegrationTest {
         jdbc.update("UPDATE gpu_leases SET expires_at = issued_at + INTERVAL 1 MICROSECOND WHERE id = ?", lease.leaseId());
         expiry.expireNext();
         assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.RETRY_WAIT);
+    }
+
+    @Test
+    void twoAccountsCanRegisterAndReceiveIndependentApprovals() throws Exception {
+        var second = identity("second", false);
+        for (var account : java.util.List.of(provider, second)) {
+            key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+            UUID node = register(account, "31.1", true);
+            long now = System.currentTimeMillis();
+            hosted.heartbeat(node, now, sign(key, "HL2/heartbeat/" + node + "/" + now));
+            review(node, account);
+            assertThat(reviews.list(account).machines()).hasSize(1);
+            assertThat(reviews.list(account).machines().get(0).decision()).isEqualTo("APPROVED");
+            intel = true;
+        }
+        assertThat(reviews.list(operator).machines()).hasSize(2);
+        assertThatThrownBy(() -> register(provider, "31.1", true))
+                .isInstanceOf(dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class);
+        var foreign = reviews.list(second).machines().get(0);
+        assertThatThrownBy(() -> reviews.decide(provider, new HostedReviewController.Decision(
+                foreign.node(), foreign.revision(), "REVOKED", "")))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
+    void suspensionBurnsConsentEvenAfterReapproval() throws Exception {
+        UUID job = submitTrial();
+        var item = reviews.list(operator).machines().get(0);
+        reviews.decide(operator, new HostedReviewController.Decision(PC, item.revision(), "SUSPENDED", "Check driver"));
+        assertThatThrownBy(() -> send("poll", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        review(PC, provider);
+        assertThatThrownBy(() -> send("poll", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        trialService.expireWaiting();
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.CANCELED);
     }
 
     @Test

@@ -77,7 +77,7 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 	}
 	deadline := time.Now().Add(15 * time.Minute)
 	s.trialUntil.Store(deadline.Unix())
-	grant := config.Trial{Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
+	grant := config.Trial{Driver: report.DriverVersion, Runtime: report.TorchVersion + "/" + report.DirectMLVersion, Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
 		Done: func() {
 			s.state.JobEvent("Private job session ended. Sharing is off.")
 			s.trialUntil.Store(0)

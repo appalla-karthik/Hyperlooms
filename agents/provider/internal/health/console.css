@@ -663,6 +663,7 @@ textarea {
 .identity-row button {
   min-height: 43px;
 }
+#registration-slot:has(#registration-panel[hidden]),
 .trial-slot:has(#trial-panel[hidden]) {
   display: none;
 }

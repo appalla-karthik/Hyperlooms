@@ -68,10 +68,12 @@ public class JobSubmissionService {
                 command.request().inputManifestSha256(), target);
         // Reserve the grant at submission. Later consent must never run an abandoned job.
         if (target != null && placement.hostedTrial() && jdbc.update("""
-                UPDATE hosted_trials SET job_id = ?
-                WHERE node_id = ? AND job_id IS NULL AND poll_until > clock_timestamp()
-                  AND deadline > clock_timestamp() AND CONCAT(node_id, ':', gpu_uuid) = ?
-                """, jobId, target, placement.eligibilityParameter()) != 1) {
+                UPDATE hosted_trials t JOIN hosted_reviews h ON h.node_id = t.node_id AND h.gpu_uuid = t.gpu_uuid
+                SET t.job_id = ?
+                WHERE t.node_id = ? AND t.job_id IS NULL AND t.poll_until > clock_timestamp()
+                  AND t.deadline > clock_timestamp() AND h.decision = 'APPROVED' AND h.owner_subject = ?
+                  AND h.digest = (SELECT image_digest FROM workload_recipes WHERE id = ?)
+                """, jobId, target, command.requesterSubject(), recipe) != 1) {
             throw new RecipeUnavailableException();
         }
         jdbc.update("""

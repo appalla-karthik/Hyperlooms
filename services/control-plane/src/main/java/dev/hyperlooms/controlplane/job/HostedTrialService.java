@@ -52,10 +52,27 @@ public class HostedTrialService {
 
     Reply exchange(UUID node, Packet p) {
         if (p == null || p.action() == null || p.grantId() == null || p.gpu() == null
-                || !placement.approvedDevice(node, p.gpu())) {
+                || !enabled()) {
             throw new LeaseExecutionDeniedException();
         }
-        return transactions.execute(tx -> switch (p.action()) {
+        return transactions.execute(tx -> {
+            if (jdbc.queryForList("""
+                    SELECT h.node_id FROM hosted_reviews h
+                    JOIN provider_nodes n ON n.id = h.node_id AND n.owner_subject = h.owner_subject
+                    JOIN provider_gpus g ON g.node_id = n.id AND g.gpu_uuid = h.gpu_uuid
+                    WHERE h.node_id = ? AND h.gpu_uuid = ? AND h.digest = ?
+                      AND h.circle_id = 'preview' AND h.decision = 'APPROVED' AND n.enrollment_state = 'VERIFIED'
+                      AND g.verification_state = 'VERIFIED' AND g.driver_version = ? AND h.runtime_versions = ?
+                      AND g.model = ? AND g.vram_bytes = ? FOR UPDATE
+                    """, UUID.class, node, p.gpu(), p.digest(), p.driver(), p.runtime(), p.model(), p.vram()).isEmpty()) {
+                throw new LeaseExecutionDeniedException();
+            }
+            return exchangeApproved(node, p);
+        });
+    }
+
+    private Reply exchangeApproved(UUID node, Packet p) {
+        return switch (p.action()) {
             case "open" -> open(node, p);
             case "poll" -> poll(node, p);
             case "running", "renew", "fail" -> {
@@ -78,7 +95,7 @@ public class HostedTrialService {
                 yield new Reply("stored", null, 0, null, p.sha256());
             }
             default -> throw new LeaseExecutionDeniedException();
-        });
+        };
     }
 
     private Reply open(UUID node, Packet p) {
@@ -92,20 +109,6 @@ public class HostedTrialService {
                     WHERE id = ? AND enrollment_state = 'VERIFIED' AND availability_state = 'OFFLINE'
                     AND NOT EXISTS (SELECT 1 FROM gpu_leases WHERE node_id = ? AND state IN ('ISSUED','ACKNOWLEDGED'))
                     """, node, node) != 1) {
-            throw new LeaseExecutionDeniedException();
-        }
-        // Approval is configured by the operator for this exact node/GPU pair. Never undo a rejection.
-        jdbc.update("""
-                INSERT INTO provider_gpus (node_id, gpu_uuid, model, vram_bytes, driver_version, cuda_version,
-                    verification_state, verified_at, execution_backend)
-                VALUES (?, ?, ?, ?, 'DirectML private test', 'n/a', 'VERIFIED', CURRENT_TIMESTAMP, 'windows_directml')
-                ON DUPLICATE KEY UPDATE reported_at = CURRENT_TIMESTAMP
-                """, node, p.gpu(), p.model(), p.vram());
-        if (jdbc.queryForList("""
-                SELECT node_id FROM provider_gpus WHERE node_id = ? AND gpu_uuid = ?
-                  AND verification_state = 'VERIFIED' AND execution_backend = 'windows_directml'
-                  AND model = ? AND vram_bytes = ? FOR UPDATE
-                """, UUID.class, node, p.gpu(), p.model(), p.vram()).isEmpty()) {
             throw new LeaseExecutionDeniedException();
         }
         jdbc.update("DELETE FROM hosted_trials WHERE node_id = ?", node);
