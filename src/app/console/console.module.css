@@ -539,6 +539,11 @@
   letter-spacing: -0.055em;
   font-variant-numeric: tabular-nums;
 }
+.single {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1.47fr) minmax(0, 1fr);

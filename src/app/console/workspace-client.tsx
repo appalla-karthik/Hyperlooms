@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ComputeWait } from "../service-wake/compute-wait";
 import { JobConsole } from "./job-console";
 import { ProviderConsole } from "./provider-console";
+import { GpuReviews } from "./gpu-reviews";
 import { Brand, Icon, Loom, Modal, type IconName } from "./ui";
 import type { JobOverview, ProviderOverview } from "./workspace-summary";
 import styles from "./console.module.css";
@@ -299,6 +300,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
               </div>
             )}
             <div className={overview ? styles.grid : styles.single}>
+              {view === "machines" && <GpuReviews />}
               <JobConsole
                 view={view}
                 target={target}
