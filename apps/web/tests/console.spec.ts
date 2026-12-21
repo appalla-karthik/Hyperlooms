@@ -67,17 +67,15 @@ test("browser confirms only the agent challenge and an operator approves the exa
   await page.getByRole("button", { name: "Confirm account" }).click();
   await expect(page.getByText("Return to your PC")).toBeVisible();
   expect(posts).toEqual([{ challenge }]);
-  await page
-    .context()
-    .addCookies([
-      {
-        name: "hl_session",
-        value: testSessionCookie(),
-        url: "http://127.0.0.1:3100",
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-    ]);
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
   await page.goto("/console#machines");
   await expect(
     page.getByRole("heading", { name: "My GPU reviews" }),
