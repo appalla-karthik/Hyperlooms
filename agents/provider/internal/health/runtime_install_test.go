@@ -17,6 +17,9 @@ import (
 func TestManagedRuntimeSetupIsLocalOriginBoundAndSerialized(t *testing.T) {
 	server := NewServer("127.0.0.1:0", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	server.runtimeSupported = true // Exercise the HTTP contract on every CI platform.
+	server.checkSetup = func(context.Context) windowsdirectml.SetupReport {
+		return windowsdirectml.SetupReport{RuntimeTarget: "Intel UHD 620", LocalGpuSmokePass: true}
+	}
 	started := make(chan struct{})
 	finish := make(chan struct{})
 	server.provisionRuntime = func(_ context.Context, progress func(string)) (string, error) {
@@ -108,6 +111,11 @@ func TestManagedRuntimeSetupIsLocalOriginBoundAndSerialized(t *testing.T) {
 	}
 	if got := getState(); got.State != "complete" || got.PythonPath == "" {
 		t.Fatalf("completed runtime setup not visible: %+v", got)
+	}
+	server.setupMu.RLock()
+	defer server.setupMu.RUnlock()
+	if server.setupResult == nil || !server.setupResult.LocalGpuSmokePass || server.trialUntil.Load() != 0 {
+		t.Fatal("setup should automatically check the GPU without granting consent")
 	}
 }
 

@@ -34,7 +34,7 @@ after disconnect, another GPU model or multi-machine training.
 ## Prepare the hosted service
 
 1. Use the [Windows x64 private preview](../../agents/provider/packaging/windows/README.md)
-   and verify its checksum. The tested Intel build is **0.8.1-private**.
+   and verify its checksum. The original trial used **0.8.1-private**. Automatic Python setup starts with **0.9.0-private**.
 2. Back up the **core** database before rolling out the MariaDB API revision. Flyway V3 adds
    the hosted_trials table. V4 registers the Intel sample and reserves zero dedicated
    memory on this shared-memory adapter. [V5](../../services/control-plane/src/main/resources/db/mariadb/V5__intel_directml_adapter_name.sql)
@@ -48,14 +48,14 @@ after disconnect, another GPU model or multi-machine training.
 
 ## On the trusted laptop
 
-1. Use Windows x64 with a discrete AMD Radeon RX GPU or an Intel UHD Graphics 620, Python 3.11 x64 and at least 2 GiB free.
+1. Use Windows x64 with a discrete AMD Radeon RX GPU or an Intel UHD Graphics 620 and at least 2 GiB free.
    Stop any older agent. Check the installer SHA-256 against the workflow checksum and
    install the unsigned private preview. Use a fresh dashboard code to pair **this laptop**
    if it has no hosted profile. Leave the other paired PC alone.
-2. In **Compatibility**, choose **Install runtime** (about 230 MiB), or select the full
-   path to a compatible `python.exe` with PyTorch and torch-directml installed.
-   Wait for setup to finish, then select **Run GPU check**. Stop if it fails or
-   selects the wrong adapter.
+2. In **Compatibility**, choose **Set up automatically** and confirm the download
+   (about 255 MiB). The agent installs its own Python, PyTorch and DirectML and
+   runs the local check. If you already have a working runtime, **Run GPU check**
+   reuses it. Stop if the check fails or selects the wrong adapter.
 3. In **Private GPU session → Details for operator review**, compare the Node with the
    paired laptop, the GPU and its model with the local smoke report, and the recipe SHA-256
    with the reviewed release. Give the operator the **Operator device** value

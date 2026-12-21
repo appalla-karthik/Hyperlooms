@@ -498,23 +498,22 @@
               <div class="inside">
                 <div id="managed-runtime" class="managed-runtime">
                   <div>
-                    <strong>Managed DirectML runtime</strong>
+                    <strong id="runtime-target">Automatic DirectML setup</strong>
                     <p>
-                      Optional private-preview setup. Uses an existing Python 3.11 x64 installation to
-                      create an isolated Hyperlooms environment. Downloads about 230 MiB of pinned,
-                      SHA-256-checked PyTorch wheels and requires at least 2 GiB free. No GPU is shared
-                      or enrolled.
+                      Hyperlooms sets up its own Python and PyTorch, then tests your GPU.
+                      Your projects, PATH and VS Code settings stay unchanged.
+                      About 255 MiB to download · 3 GiB free space recommended.
                     </p>
                   </div>
                   <button id="runtime-install-button" class="setup-check-button" type="button">
-                    Install runtime
+                    Set up automatically
                   </button>
                 </div>
                 <div id="runtime-install-status" class="setup-check-status" role="status">
                   Managed runtime setup has not started.
                 </div>
                 <details class="activation-details" id="custom-runtime">
-                  <summary>Use an existing Python installation</summary>
+                  <summary>Advanced · Use an existing Python installation</summary>
                   <form id="python-form" class="identity-form">
                     <label for="python-path">PyTorch/DirectML Python executable</label>
                     <div class="identity-row">
@@ -606,8 +605,8 @@
               ></a>
               <h2>Check your GPU</h2>
               <p>
-                Hardware lists devices the agent can see. Compatibility checks the local Windows DirectML
-                runtime. Passing a check does not turn on GPU sharing.
+                Open Compatibility and choose Set up automatically. Hyperlooms checks for a Radeon RX
+                or Intel UHD 620 before downloading its own runtime. Passing the local check leaves sharing off.
               </p>
               <a class="text-link" href="#setup"
                 >Review compatibility <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg

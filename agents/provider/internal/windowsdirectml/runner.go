@@ -212,7 +212,8 @@ func runPython(ctx context.Context, script, mode string, input []byte, timeout t
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	command := exec.Command(python, "-c", script, mode)
+	command := exec.Command(python, "-I", "-c", script, mode)
+	command.Env = sanitizedRuntimeEnv(command.Environ())
 	command.WaitDelay = 3 * time.Second
 	command.Stdin = bytes.NewReader(input)
 	var stdout, stderr cappedBuffer

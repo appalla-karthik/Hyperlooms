@@ -10,7 +10,12 @@ The owner and provider exchanged a private pairing code. The operator approved
 one node and adapter in the service configuration. The provider allowed one job.
 This works across networks, but requires coordination for each new provider.
 
-**Proposed next steps** build on that trial. Private pairing remains useful for
+**Setup progress in 0.9.0-private.** The [Windows agent](provider-installation-flow.md#automatic-windows-runtime)
+can provision its own Python and DirectML packages. A Windows integration test
+with a simulated adapter and no Python on PATH installed, verified and reused
+the runtime. The fresh-install GPU test on physical hardware remains open.
+
+**Next steps** build on that trial. Private pairing remains useful for
 personal devices. Shared capacity needs a separate enrollment and consent flow.
 
 | Step | What changes | Acceptance check |

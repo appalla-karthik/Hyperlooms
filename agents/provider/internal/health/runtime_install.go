@@ -75,17 +75,31 @@ func (s *Server) startRuntimeInstall(writer http.ResponseWriter, request *http.R
 func (s *Server) installRuntime(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, windowsdirectml.ProvisionTimeout)
 	defer cancel()
-	path, err := s.provisionRuntime(ctx, func(detail string) {
+	progress := func(detail string) {
 		s.provisionMu.Lock()
 		s.provisionState.Detail = detail
 		s.provisionMu.Unlock()
-	})
+	}
+	path, err := s.provisionRuntime(ctx, progress)
+	if err == nil && ctx.Err() == nil {
+		// Keep the setup lock through the smoke test even if the browser closes.
+		progress("Runtime ready. Checking the GPU locally. Sharing stays off.")
+		report := s.checkSetup(ctx)
+		if ctx.Err() == nil {
+			s.setupMu.Lock()
+			s.setupResult = &report
+			s.setupMu.Unlock()
+		}
+	}
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
 	s.provisionMu.Lock()
 	if err != nil {
 		s.provisionState = runtimeInstallState{State: "failed", Detail: err.Error()}
 	} else {
 		s.provisionState = runtimeInstallState{State: "complete",
-			Detail: "Managed runtime installed. Run the local GPU check.", PythonPath: path}
+			Detail: "Private runtime ready. See GPU compatibility for the local test result.", PythonPath: path}
 	}
 	s.provisionMu.Unlock()
 	s.provisionBusy.Store(false)

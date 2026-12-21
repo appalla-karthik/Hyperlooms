@@ -6,6 +6,32 @@ import (
 	"testing"
 )
 
+func TestSetupRecommendsRuntimeBeforePythonIsAvailable(t *testing.T) {
+	intel := Adapter{Name: Intel620Model, SharedCandidate: true}
+	radeon := Adapter{Name: "AMD Radeon RX 6500M", DiscreteCandidate: true}
+	for _, tc := range []struct {
+		adapters       []Adapter
+		target, recipe string
+	}{
+		{[]Adapter{intel}, "Intel UHD 620", intelRecipe},
+		{[]Adapter{intel, radeon}, "Radeon RX", approvedRecipe},
+		{[]Adapter{{Name: "Unsupported"}}, "", ""},
+	} {
+		report := checkSetupWith(context.Background(), func(context.Context) ([]Adapter, error) {
+			return tc.adapters, nil
+		}, func(_ context.Context, script string) (SmokeResult, error) {
+			if tc.recipe == "" || script != tc.recipe {
+				t.Fatal("unexpected GPU recipe")
+			}
+			return SmokeResult{}, errRuntimeRequired
+		})
+		if report.RuntimeTarget != tc.target || report.RuntimeRequired != (tc.target != "") ||
+			report.LocalGpuSmokePass || report.GPUUUID != "" || report.RecipeDigest != "" {
+			t.Fatalf("incorrect pre-install state: %+v", report)
+		}
+	}
+}
+
 func TestSetupCheckRequiresSuccessfulSmokeOnMatchingDiscreteAdapter(t *testing.T) {
 	adapters := []Adapter{
 		{Name: "AMD Radeon(TM) Graphics"},

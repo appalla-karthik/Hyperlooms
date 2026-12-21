@@ -1,13 +1,60 @@
 package windowsdirectml
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestPrivatePythonRejectsModifiedDownloads(t *testing.T) {
+	if err := copyVerifiedPython(io.Discard, strings.NewReader("incomplete")); err == nil {
+		t.Fatal("accepted incomplete Python archive")
+	}
+	if err := copyVerifiedPython(io.Discard, bytes.NewReader(make([]byte, pythonBytes))); err == nil {
+		t.Fatal("accepted same-size Python archive with incorrect digest")
+	}
+}
+
+func TestPrivatePythonArchiveBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		kind    byte
+		allowed bool
+	}{
+		{"python/python.exe", tar.TypeReg, true},
+		{"python/../escape", tar.TypeReg, false},
+		{"python/C:/outside", tar.TypeReg, false},
+		{"python/file:stream", tar.TypeReg, false},
+		{"python/link", tar.TypeSymlink, false},
+		{"sibling/python.exe", tar.TypeReg, false},
+	} {
+		var data bytes.Buffer
+		z := gzip.NewWriter(&data)
+		w := tar.NewWriter(z)
+		if err := w.WriteHeader(&tar.Header{Name: tc.name, Typeflag: tc.kind}); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		err := extractPython(context.Background(), &data, dir)
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil || (err == nil) != tc.allowed || (!tc.allowed && len(entries) != 0) {
+			t.Fatalf("unexpected archive handling for %q: %v", tc.name, err)
+		}
+	}
+}
 
 func TestManagedRuntimeLockIsCompleteAndHashPinned(t *testing.T) {
 	packages := map[string]bool{}
@@ -81,7 +128,7 @@ func TestSelectedManagedRuntimeSurvivesAgentRestartWithoutClaimingGPU(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	python := filepath.Join(filepath.Dir(preference), "runtimes", managedRuntimeDirectory(), "Scripts", "python.exe")
+	python := filepath.Join(filepath.Dir(preference), "runtimes", managedRuntimeDirectory(), "python", "python.exe")
 	if err := os.MkdirAll(filepath.Dir(python), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +163,10 @@ func TestManagedRuntimeProvisioningIntegration(t *testing.T) {
 	fakeAMD := func(context.Context) ([]Adapter, error) {
 		return []Adapter{{Name: "AMD Radeon RX test candidate", DiscreteCandidate: true}}, nil
 	}
-	path, err := provisionRuntimeWith(ctx, nil, fakeAMD)
+	t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
+	t.Setenv("PYTHONHOME", "invalid")
+	t.Setenv("PYTHONPATH", "invalid")
+	path, err := provisionRuntimeWith(ctx, func(detail string) { t.Log(detail) }, fakeAMD)
 	if err != nil {
 		t.Fatal(err)
 	}

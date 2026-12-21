@@ -48,6 +48,8 @@ func TestLoadRejectsCredentialsWithoutAddress(t *testing.T) {
 }
 
 func TestLoadRequiresPrivateStateDirectoryForGrpc(t *testing.T) {
+	// A developer may already have a hosted pairing on this Windows PC.
+	t.Setenv("HYPERLOOMS_AGENT_CONFIG_FILE", "")
 	t.Setenv("HYPERLOOMS_AGENT_GRPC_ADDRESS", "localhost:9090")
 	t.Setenv("HYPERLOOMS_AGENT_NODE_ID", "cafe0000-0000-4000-8000-000000000001")
 	t.Setenv("HYPERLOOMS_AGENT_SERVER_CA", "ca.pem")

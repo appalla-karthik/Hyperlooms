@@ -63,7 +63,9 @@ func buildSetupProgress(snapshot status.Snapshot, report *windowsdirectml.SetupR
 		progress.Steps[1].State = "running"
 		progress.Steps[1].Detail = "A local compatibility check is running."
 	} else if report != nil {
-		if report.LocalGpuSmokePass {
+		if report.RuntimeRequired {
+			progress.Steps[1].Detail = report.RuntimeTarget + " detected. Open Compatibility to set up DirectML."
+		} else if report.LocalGpuSmokePass {
 			progress.Steps[1].State = "complete"
 			progress.Steps[1].Detail = "A local GPU calculation passed; operator review and job sharing are still separate."
 		} else {

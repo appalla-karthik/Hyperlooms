@@ -80,8 +80,8 @@ func (s *Server) saveRuntimeSelection(writer http.ResponseWriter, request *http.
 		http.Error(writer, "Runtime locked during a job session", http.StatusConflict)
 		return
 	}
-	if s.provisionBusy.Load() {
-		http.Error(writer, "managed runtime setup is running", http.StatusConflict)
+	if s.provisionBusy.Load() || s.setupBusy.Load() {
+		http.Error(writer, "another setup action is running", http.StatusConflict)
 		return
 	}
 	request.Body = http.MaxBytesReader(writer, request.Body, 2048)
@@ -98,6 +98,9 @@ func (s *Server) saveRuntimeSelection(writer http.ResponseWriter, request *http.
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.provisionMu.Lock()
+	s.provisionState = runtimeInstallState{State: "not_started", Detail: "Using a manually selected Python."}
+	s.provisionMu.Unlock()
 	s.setupMu.Lock()
 	s.setupResult = nil
 	s.setupGeneration++
@@ -178,7 +181,7 @@ func (s *Server) setupProgress(writer http.ResponseWriter, _ *http.Request) {
 	report := s.setupResult
 	s.setupMu.RUnlock()
 	writer.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(writer).Encode(buildSetupProgress(s.state.Get(), report, s.setupBusy.Load()))
+	_ = json.NewEncoder(writer).Encode(buildSetupProgress(s.state.Get(), report, s.setupBusy.Load() || s.provisionBusy.Load()))
 }
 
 func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {

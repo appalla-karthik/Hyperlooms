@@ -406,6 +406,10 @@ byId("trial-form").addEventListener("submit", async (event) => {
   }
 });
 function renderSetupReport(report) {
+  runtimeNeeded = Boolean(report.runtimeRequired);
+  runtimeTarget = report.runtimeTarget || "";
+  unsupportedGPU = report.checks?.some((check) => check.name === "gpu_discovery" && !check.passed);
+  updateSetupButtons();
   checkedAdapter = report.localGpuSmokePass && report.gpuUuid ? report : undefined;
   renderTrial();
   const status = byId("setup-check-status");
@@ -414,6 +418,12 @@ function renderSetupReport(report) {
   status.textContent = report.localGpuSmokePass
     ? `Local GPU check passed on ${report.adapterName}. Enrollment and operator approval are still required.`
     : "Local GPU check did not pass. Review the checks below. You can still pair this PC.";
+  if (runtimeNeeded || unsupportedGPU) {
+    status.className = "setup-check-status";
+    status.textContent = runtimeNeeded
+      ? `${runtimeTarget} detected. Set up DirectML to finish the local GPU check.`
+      : "No supported GPU detected. You can still pair this PC. No runtime was downloaded.";
+  }
   details.replaceChildren();
   const labels = {
     host_platform: "Host platform",
@@ -434,12 +444,31 @@ function renderSetupReport(report) {
   });
 }
 let setupState = "not_run";
+let runtimeNeeded = false;
+let runtimeTarget = "";
+let unsupportedGPU = false;
+function updateSetupButtons() {
+  const installing = runtimeInstallState === "running";
+  const busy = installing || setupState === "running";
+  const managed = ["selected", "complete"].includes(runtimeInstallState);
+  const button = byId("runtime-install-button");
+  button.disabled = busy || unsupportedGPU || runtimeInstallState === "unavailable";
+  button.textContent = installing ? "Setting up…" : managed ? "Verify runtime" : "Set up automatically";
+  set("runtime-target", runtimeTarget ? `DirectML · ${runtimeTarget}` : "Automatic DirectML setup");
+  byId("python-save-button").disabled = busy;
+  byId("quick-check").disabled = busy;
+  byId("setup-check-button").disabled = busy;
+  const checkText = runtimeNeeded ? "Set up GPU" : "Run GPU check";
+  byId("quick-check").querySelector("span").textContent = checkText;
+  set("setup-check-button", checkText);
+}
 async function loadSetupCheck() {
   try {
     const response = await fetch("/api/setup/check", { cache: "no-store" });
     if (!response.ok) throw new Error(`Compatibility status unavailable (${response.status})`);
     const result = await response.json();
     setupState = result.state;
+    updateSetupButtons();
     if (result.state === "complete" && result.report) {
       renderSetupReport(result.report);
     } else if (result.state === "running") {
@@ -460,15 +489,13 @@ async function loadSetupCheck() {
 async function performSetupCheck() {
   checkedAdapter = undefined;
   renderTrial();
-  const button = byId("setup-check-button");
   const status = byId("setup-check-status");
   const details = byId("setup-check-details");
-  button.disabled = true;
   setupState = "running";
-  byId("quick-check").disabled = true;
+  updateSetupButtons();
   set("compute-label", "Running");
   status.className = "setup-check-status";
-  status.textContent = "Running a bounded local GPU calculation. This can take about a minute.";
+  status.textContent = "Checking Windows graphics and the local runtime…";
   details.replaceChildren();
   try {
     const response = await fetch("/api/setup/check", {
@@ -489,8 +516,7 @@ async function performSetupCheck() {
     status.classList.add("failed");
     status.textContent = error instanceof Error ? error.message : "Compatibility check unavailable.";
   } finally {
-    button.disabled = false;
-    byId("quick-check").disabled = false;
+    updateSetupButtons();
     await loadSetupProgress();
   }
 }
@@ -499,7 +525,11 @@ function runSetupCheck() {
   setupCheckTask = setupCheckTask.catch(() => {}).then(performSetupCheck);
   return setupCheckTask;
 }
-byId("setup-check-button").addEventListener("click", runSetupCheck);
+function checkOrSetUp() {
+  if (runtimeNeeded) byId("runtime-install-button").click();
+  else void runSetupCheck();
+}
+byId("setup-check-button").addEventListener("click", checkOrSetUp);
 async function loadPythonSelection() {
   try {
     const response = await fetch("/api/setup/runtime", { cache: "no-store" });
@@ -524,6 +554,10 @@ async function loadPythonSelection() {
       byId("runtime-install-status").hidden = true;
       return false;
     }
+    if (response.status === 409) {
+      set("python-status", "The saved Python is unavailable. Set up automatically or select a working interpreter.");
+      return true;
+    }
     if (!response.ok) throw new Error("Runtime selection unavailable");
     const selection = await response.json();
     byId("python-path").value = selection.pythonPath || "";
@@ -531,7 +565,7 @@ async function loadPythonSelection() {
       "python-status",
       selection.pythonPath
         ? "Python runtime selected. Run the GPU check to verify it."
-        : "No Python runtime selected. Local check will try python.exe on PATH.",
+        : "No manual selection needed for automatic setup.",
     );
     return true;
   } catch {
@@ -555,15 +589,17 @@ async function loadRuntimeInstallStatus() {
     const status = byId("runtime-install-status");
     status.className = `setup-check-status ${result.state === "complete" ? "passed" : result.state === "failed" ? "failed" : ""}`;
     status.textContent = result.detail;
-    const button = byId("runtime-install-button");
-    button.disabled = result.state === "running" || result.state === "unavailable";
-    button.firstChild.textContent =
-      result.state === "selected" || result.state === "complete"
-        ? "Verify runtime "
-        : "Install runtime ";
-    if (result.state === "complete" && previous === "running") {
-      await loadPythonSelection();
-      void runSetupCheck();
+    updateSetupButtons();
+    if (result.state === "running") {
+      checkedAdapter = undefined;
+      renderTrial();
+      byId("setup-check-status").className = "setup-check-status";
+      set("setup-check-status", "Automatic setup in progress. Sharing stays off.");
+      byId("setup-check-details").replaceChildren();
+    } else if (previous === "running") {
+      if (result.state === "complete") await loadPythonSelection();
+      await loadSetupCheck();
+      await loadSetupProgress();
     }
   } catch {
     set("runtime-install-status", "Could not read managed runtime status. Check the local agent log.");
@@ -573,12 +609,12 @@ byId("runtime-install-button").addEventListener("click", async () => {
   const alreadySelected = runtimeInstallState === "selected" || runtimeInstallState === "complete";
   const confirmation = alreadySelected
     ? "Verify the selected managed DirectML runtime? This does not enroll this PC or enable jobs."
-    : "Install the private-preview DirectML runtime? This downloads about 230 MiB of pinned packages into your user profile and requires Python 3.11 x64. It does not enroll this PC or enable jobs.";
+    : "Download and verify private Python 3.11, PyTorch and DirectML (about 255 MiB), then run a local GPU check? Only Hyperlooms will use this runtime. Sharing stays off.";
   if (
     !(await ask(
-      alreadySelected ? "Verify runtime?" : "Install DirectML runtime?",
+      alreadySelected ? "Verify runtime?" : "Set up " + (runtimeTarget || "DirectML") + "?",
       confirmation,
-      alreadySelected ? "Verify runtime" : "Install runtime",
+      alreadySelected ? "Verify runtime" : "Set up automatically",
     ))
   )
     return;
@@ -596,6 +632,7 @@ byId("runtime-install-button").addEventListener("click", async () => {
         `Runtime setup could not start (${response.status}). Check whether another setup action is running.`,
       );
     runtimeInstallState = "running";
+    updateSetupButtons();
     await loadRuntimeInstallStatus();
   } catch (error) {
     byId("runtime-install-status").className = "setup-check-status failed";
@@ -623,6 +660,7 @@ byId("python-form").addEventListener("submit", async (event) => {
         `Python selection rejected (${response.status}). Use an existing absolute path to python.exe.`,
       );
     set("python-status", "Python path saved locally. Running a GPU check now.");
+    await loadRuntimeInstallStatus();
     await runSetupCheck();
   } catch (error) {
     set("python-status", error instanceof Error ? error.message : "Python selection failed.");
@@ -907,7 +945,7 @@ function updateActiveLink() {
 byId("filter-events").addEventListener("input", renderEvents);
 byId("quick-check").addEventListener("click", () => {
   window.location.hash = "setup";
-  if (!byId("setup-check-button").disabled && setupState !== "running") void runSetupCheck();
+  if (!byId("setup-check-button").disabled && setupState !== "running") checkOrSetUp();
 });
 window.addEventListener("hashchange", updateActiveLink);
 updateActiveLink();
@@ -928,6 +966,7 @@ refresh();
 void (async () => {
   const windowsSetup = await loadPythonSelection();
   if (windowsSetup) await loadRuntimeInstallStatus();
+  if (runtimeInstallState === "running") return;
   const state = await loadSetupCheck();
   if (windowsSetup && state === "not_run") void runSetupCheck();
 })();
