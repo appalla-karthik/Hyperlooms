@@ -6,6 +6,10 @@ With Hyperlooms, you can start an approved training job on a teammate’s PC, tr
 
 > **Private preview · 21 December 2026** — A hosted job completed on a separate Windows laptop with Intel UHD Graphics 620. The dashboard showed **Succeeded** and returned a downloadable training result. The numbers matched an independent reference calculation. [See the run and verification steps](docs/development/hosted-windows-job.md#intel-uhd-620-trial).
 
+## Provider registration in development
+
+The [0.10–0.11 rollout guide](docs/development/provider-registration.md) explains how providers register after a successful GPU check, how an operator reviews signed reports from **Machines**, and how to revoke access. This requires a coordinated API, web and agent update. Private jobs remain owner-only.
+
 ## What works today
 
 1. **Connect a trusted PC.** The workspace owner generates a single-use pairing code. The Windows agent connects over outbound HTTPS. An online machine can still have sharing switched off.
