@@ -1,4 +1,4 @@
-# Hyperlooms
+![Hyperlooms — An AI job travels across a pixel-art skyline to a shared GPU and returns with a verified result.](docs/assets/night-shift.gif)
 
 **Run AI jobs on GPUs shared by people you trust.**
 
