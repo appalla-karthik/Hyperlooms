@@ -46,6 +46,7 @@ export function GpuReviews() {
         const response = await fetch(endpoint, { cache: "no-store" });
         if (!response.ok) throw Error();
         const next = await response.json();
+        if (!Array.isArray(next?.machines)) throw Error();
         if (active) {
           setQueue(next);
           setError("");

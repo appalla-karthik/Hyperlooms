@@ -1,0 +1,50 @@
+.body {
+  display: grid;
+  gap: 14px;
+  padding: var(--inset);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.body p {
+  color: #bbbcc6;
+  margin: 0;
+}
+.body summary {
+  cursor: pointer;
+}
+.line,
+.member {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.line strong,
+.member span {
+  margin-right: auto;
+}
+.line select {
+  background: #121215;
+  color: #faf9f7;
+  border: 1px solid #46464c;
+  border-radius: 8px;
+  min-height: 42px;
+  padding: 0 10px;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.member {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.body button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.body > * {
+  min-width: 0;
+}
