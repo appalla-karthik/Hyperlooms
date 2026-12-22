@@ -19,7 +19,7 @@ The [0.10–0.11 rollout guide](docs/development/provider-registration.md) expla
 3. **Approve one run.** The operator approves the exact node and GPU. The person sharing the PC then selects **Allow one job** for a window of up to 15 minutes.
 4. **Submit and check the result.** The workspace owner chooses **Machines → Send job** and downloads the result from **Job activity**. The Intel trial runs one built-in, four-row PyTorch regression sample for 20 epochs.
 
-The Windows recipe runs under the local user without a sandbox. Use trusted machines only. The trial establishes a remote round trip for one sample. Public matching, arbitrary code uploads and training one model across several GPUs are outside this preview.
+The private Windows job runs under the local user. The 0.13 development agent adds an [experimental Windows AppContainer check](docs/development/circle-isolation.md) for the fixed Preview Circle sample only. Use trusted machines and public sample data. The trial establishes a remote round trip for one sample. Public matching, arbitrary code uploads and training one model across several GPUs are outside this preview.
 
 ## Product direction
 

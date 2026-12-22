@@ -2,6 +2,12 @@
 
 Each phase closes when its acceptance checks pass.
 
+**0.13 in development.** The first reliability work covers withdrawal of a
+single offer, local execution cancellation and rejection of late results.
+The [Windows Circle isolation experiment](../development/circle-isolation.md)
+starts before expanding the network. Qualification on physical GPUs, pause
+and drain, controlled retries and recovery evidence are still open.
+
 ## From private pairing to a shared pool
 
 Use the [GPU network plan](network-plan.md) for product decisions and the

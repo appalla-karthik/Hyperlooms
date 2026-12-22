@@ -1,7 +1,7 @@
 ; Private Windows x64 preview. This installs a local-only agent console, not an
 ; enrolled or workload-enabled provider. The CI artifact is intentionally unsigned.
 #ifndef PackageVersion
-  #define PackageVersion "0.12.0-private"
+  #define PackageVersion "0.13.0-private"
 #endif
 
 [Setup]

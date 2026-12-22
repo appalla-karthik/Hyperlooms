@@ -100,7 +100,7 @@ func TestHostedTrial(t *testing.T) {
 			c := trialClient{client: server.Client(), origin: server.URL, node: node, key: priv, heartbeat: func() {}}
 			calls, ended := 0, 0
 			grant := config.Trial{Circle: scope, NodeID: node, GPUUUID: "GPU-test", Model: model, VRAMBytes: memory, Deadline: time.Now().Add(8 * time.Second), Done: func() { ended++ }}
-			err = c.run(context.Background(), grant, func(string) {}, func(ctx context.Context, data []byte, gpu, repo, hash string, limit time.Duration, started func(context.Context) error) ([]byte, error) {
+			runner := func(ctx context.Context, data []byte, gpu, repo, hash string, limit time.Duration, started func(context.Context) error) ([]byte, error) {
 				calls++
 				if string(data) != string(input) || gpu != grant.GPUUUID || repo != repository || hash != windowsdirectml.TrialDigest(model) || limit > 180*time.Second {
 					t.Error("runner arguments changed")
@@ -117,7 +117,19 @@ func TestHostedTrial(t *testing.T) {
 					}
 				}
 				return output, nil
-			}, 20*time.Millisecond)
+			}
+			closed := false
+			var native runDirectML = runner
+			if scope != "" {
+				native = nil // no native fallback allowed for Circle jobs
+				c.prepareCircle = func(context.Context, string, string) (*windowsdirectml.CircleWorker, error) {
+					return &windowsdirectml.CircleWorker{Run: runner, Close: func() error { closed = true; return nil }}, nil
+				}
+			}
+			err = c.run(context.Background(), grant, func(string) {}, native, 20*time.Millisecond)
+			if closed != (scope != "") {
+				t.Fatal("unexpected sandbox cleanup")
+			}
 			if (err == nil) != (mode == "success" || mode == "circle" || mode == "intel") || ended != 1 || (calls == 0) != (mode == "reject" || mode == "custom" || mode == "tamper") || calls > 1 || stored.Load() != (mode == "success" || mode == "circle" || mode == "intel" || mode == "upload") {
 				t.Fatalf("unexpected err=%v calls=%d ended=%d stored=%t", err, calls, ended, stored.Load())
 			}

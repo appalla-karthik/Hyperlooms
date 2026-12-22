@@ -59,7 +59,34 @@ func TestTrialRequiresLocalConsentAndCheckedConnectedGPU(t *testing.T) {
 		t.Fatal("incorrect trial grant")
 	}
 	check(origin, body, 409)
+	stop := func(from, action, id string, expected int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, origin+"/api/setup/trial/stop", nil)
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Origin", from)
+		req.Header.Set("X-Hyperlooms-Action", action)
+		req.Header.Set("X-Hyperlooms-Trial", id)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != expected {
+			t.Fatalf("stop got %d, expected %d", w.Code, expected)
+		}
+	}
+	id := s.consoleStatus().TrialID
+	stop("http://example.invalid", "stop-sharing", id, 403)
+	stop(origin, "", id, 403)
+	stop(origin, "stop-sharing", "stale", 409)
+	if grant.Consent.Err() != nil {
+		t.Fatal("invalid request stopped grant")
+	}
+	stop(origin, "stop-sharing", id, 202)
+	stop(origin, "stop-sharing", id, 202)
+	if grant.Consent.Err() == nil || !s.consoleStatus().TrialStopping {
+		t.Fatal("consent not revoked")
+	}
+	check(origin, body, 409)
 	grant.Done()
+	stop(origin, "stop-sharing", id, 409)
 	if s.consoleStatus().TrialUntil != 0 || len(trials) != 0 {
 		t.Fatal("unexpected retained consent")
 	}
@@ -75,6 +102,11 @@ func TestTrialRequiresLocalConsentAndCheckedConnectedGPU(t *testing.T) {
 	check(origin, zero, 202)
 	intel := <-trials
 	defer intel.Done()
+	grant.Done()
+	stop(origin, "stop-sharing", id, 409)
+	if intel.Consent.Err() != nil || s.consoleStatus().TrialID == id || s.consoleStatus().TrialStopping {
+		t.Fatal("stale stop affected the new grant")
+	}
 	if intel.Model != windowsdirectml.Intel620Model || intel.VRAMBytes != 0 {
 		t.Fatal("shared GPU claimed dedicated memory")
 	}

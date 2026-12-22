@@ -94,6 +94,9 @@
           <button id="stop-button" aria-label="Stop agent" title="Stop agent">
             <svg class="icon" aria-hidden="true"><use href="#i-power" /></svg><span>Stop agent</span>
           </button>
+          <button id="stop-sharing-nav" aria-label="Stop sharing" title="Stop sharing" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-power" /></svg><span>Stop sharing</span>
+          </button>
         </nav>
         <div class="foot">
           <a href="#guide" title="Quick guide" aria-label="Quick guide"
@@ -468,6 +471,7 @@
               </div>
               <div class="inside">
                 <p class="panel-note" id="trial-info"></p>
+                <button type="button" class="secondary" id="stop-sharing" hidden>Stop sharing</button>
                 <form id="trial-form" class="identity-form" hidden>
                   <label for="trial-vram">Dedicated GPU memory (GiB)</label>
                   <div class="identity-row">
@@ -616,7 +620,7 @@
               <p>
                 In Compatibility, pass the GPU check and start registration. Sign in to your own
                 account, compare the browser code with the agent and confirm in both places.
-                Review status appears under Machines. Only Allow one job starts a sharing session.
+                Review status appears under Machines. Sharing requires your permission for each job.
               </p>
               <h2>Private pairing by invitation</h2>
               <p>

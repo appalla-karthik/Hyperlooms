@@ -35,6 +35,7 @@ func (s *Server) handler() http.Handler {
 	}))
 	mux.HandleFunc("GET /api/status", s.localOnly(s.status))
 	mux.HandleFunc("POST /api/setup/trial", s.localOnly(s.startTrial))
+	mux.HandleFunc("POST /api/setup/trial/stop", s.localOnly(s.stopTrial))
 	mux.HandleFunc("POST /api/agent/stop", s.localOnly(s.stopAgent))
 	mux.HandleFunc("GET /api/setup/progress", s.localOnly(s.setupProgress))
 	mux.HandleFunc("GET /api/setup/check", s.localOnly(s.setupCheckState))

@@ -42,7 +42,7 @@ func Run(ctx context.Context, cfg config.Config, version string, logger *slog.Lo
 			// Never let two sessions access the same journal or certificate concurrently.
 			cancel()
 			<-done
-			trialCtx, end := context.WithDeadline(ctx, grant.Deadline)
+			trialCtx, end := grant.Bind(ctx)
 			trialCfg := cfg
 			trialCfg.WindowsAMDVRAMBytes = grant.VRAMBytes
 			trialCfg.InputReadEnabled, trialCfg.ExecutionEnabled, trialCfg.WindowsDirectMLExecutionEnabled = true, true, true

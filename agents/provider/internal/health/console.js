@@ -397,6 +397,11 @@ function renderTrial() {
   if (!data?.trialSupported) return;
   renderRegistration();
   const active = Boolean(data.trialUntil);
+  for (const id of ["stop-sharing", "stop-sharing-nav"]) {
+    const button = byId(id);
+    button.hidden = !active || !data.trialId;
+    button.disabled = Boolean(data.trialStopping);
+  }
   const hosted = data.controlPlane?.startsWith("https://");
   const lastJob = data.events?.findLast((event) => event.kind === "job");
   document.body.dataset.sharing = active ? "on" : "off";
@@ -417,7 +422,7 @@ function renderTrial() {
   );
   set(
     "trial-label",
-    active ? "Allowed until " + new Date(data.trialUntil * 1000).toLocaleTimeString() : "Sharing off",
+    data.trialStopping ? "Stopping…" : active ? "Allowed until " + new Date(data.trialUntil * 1000).toLocaleTimeString() : "Sharing off",
   );
   if (hosted && lastJob && byId("trial-message").dataset.event !== lastJob.at) {
     byId("trial-message").dataset.event = lastJob.at;
@@ -427,8 +432,8 @@ function renderTrial() {
     "trial-info",
     active
       ? hosted
-        ? (lastJob?.message || "Requesting permission for this PC.") + " Use Stop agent to end sharing."
-        : "One DirectML job allowed. Operator review and availability are still required. Use Stop agent to cancel and end sharing."
+        ? (data.trialStopping ? "Stopping local work and withdrawing the offer…" : lastJob?.message || "Requesting permission for this PC.")
+        : "One DirectML job allowed. Stop sharing cancels this session and keeps the PC paired."
       : eligible
         ? checkedAdapter.adapterName +
           (shared
@@ -439,6 +444,26 @@ function renderTrial() {
           : "Connect to the workspace and pass the DirectML check on a Radeon RX or Intel UHD 620.",
   );
 }
+async function stopSharing() {
+  const id = trialAgent?.trialId;
+  if (!id || trialAgent.trialStopping) return;
+  byId("stop-sharing").disabled = byId("stop-sharing-nav").disabled = true;
+  set("trial-label", "Stopping…");
+  try {
+    const response = await fetch("/api/setup/trial/stop", {
+      method: "POST",
+      headers: { "X-Hyperlooms-Action": "stop-sharing", "X-Hyperlooms-Trial": id },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) set("trial-message", await response.text());
+    await refresh();
+  } catch {
+    set("trial-message", "Stop unconfirmed. Use Stop agent if sharing is still active.");
+    byId("stop-sharing").disabled = byId("stop-sharing-nav").disabled = false;
+  }
+}
+byId("stop-sharing").addEventListener("click", stopSharing);
+byId("stop-sharing-nav").addEventListener("click", stopSharing);
 byId("trial-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!checkedAdapter || !trialAgent || stopping) return;
@@ -453,7 +478,7 @@ byId("trial-form").addEventListener("submit", async (event) => {
     !(await ask(
       circle ? "Share with Preview Circle?" : "Allow one GPU job?",
       circle
-        ? "Another approved member can run one fixed 4-row sample and receive the result. Your GPU model and memory will be visible to members. The built-in script runs as your Windows user without a sandbox. Sharing ends after one job, disconnect or 15 minutes."
+        ? "One approved member can run the fixed 4-row sample and receive its result. Members see your GPU model and memory. This experimental Windows AppContainer check needs the managed runtime and 2 GiB free. If isolation fails, no offer is sent. Sharing ends after one sample or 15 minutes. Use only with trusted members."
         : "Only allow a job from a workspace you trust. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
       circle ? "Share one sample" : "Allow one job",
     ))

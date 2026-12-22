@@ -66,6 +66,17 @@ func run() int {
 		}
 		return 0
 	}
+	if len(os.Args) == 2 && os.Args[1] == "circle-sandbox-check" {
+		ctx, cancel := context.WithTimeout(context.Background(), windowsdirectml.CircleSetupTimeout+3*time.Minute)
+		defer cancel()
+		result, err := windowsdirectml.CheckCircle(ctx)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Circle isolation check failed: %v\n", err)
+			return 1
+		}
+		fmt.Println(string(result))
+		return 0
+	}
 	if len(os.Args) == 2 && os.Args[1] == "directml-smoke" {
 		result, err := windowsdirectml.Smoke(context.Background())
 		if err != nil {
@@ -133,7 +144,7 @@ func run() int {
 		return 0
 	}
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "directml-") {
-		fmt.Fprintln(os.Stderr, "usage: hyperlooms-agent directml-provision | directml-setup-check | directml-smoke | directml-recipe | directml-run <local-request.json>")
+		fmt.Fprintln(os.Stderr, "usage: hyperlooms-agent directml-provision | directml-setup-check | directml-smoke | circle-sandbox-check | directml-recipe | directml-run <local-request.json>")
 		return 2
 	}
 

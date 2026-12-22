@@ -72,6 +72,10 @@ func smokeWith(ctx context.Context, script string) (SmokeResult, error) {
 	if err != nil {
 		return SmokeResult{}, err
 	}
+	return parseSmoke(output)
+}
+
+func parseSmoke(output []byte) (SmokeResult, error) {
 	var result SmokeResult
 	if err := strictJSON(output, &result); err != nil || result.SchemaVersion != 1 ||
 		result.Backend != "directml" || result.VerifiedValues != 256 || result.AdapterName == "" ||

@@ -22,7 +22,7 @@ import (
 
 var errTrial = errors.New("Job not authorized or stopped. Check workspace approval, job status and Windows time.")
 
-const circleSample = `{"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}`
+const circleSample = windowsdirectml.CircleSample
 
 type trialPacket struct {
 	Circle  string `json:"circle,omitempty"`
@@ -49,12 +49,13 @@ type trialReply struct {
 }
 
 type trialClient struct {
-	client       *http.Client
-	origin, node string
-	key          ed25519.PrivateKey
-	heartbeat    func()
-	mu           sync.Mutex
-	last         int64
+	prepareCircle func(context.Context, string, string) (*windowsdirectml.CircleWorker, error)
+	client        *http.Client
+	origin, node  string
+	key           ed25519.PrivateKey
+	heartbeat     func()
+	mu            sync.Mutex
+	last          int64
 }
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -63,6 +64,9 @@ func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) 
 func (c *trialClient) send(ctx context.Context, p trialPacket, action string) (trialReply, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if ctx.Err() != nil {
+		return trialReply{}, ctx.Err()
+	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	var out trialReply
@@ -97,19 +101,93 @@ func (c *trialClient) send(ctx context.Context, p trialPacket, action string) (t
 
 type runDirectML func(context.Context, []byte, string, string, string, time.Duration, func(context.Context) error) ([]byte, error)
 
-func (c *trialClient) run(parent context.Context, grant config.Trial, event func(string), run runDirectML, interval time.Duration) error {
+// RunHosted normally sends presence every 25s. Keep that cadence while
+// staging, without opening the grant or suggesting the GPU is available.
+// Join before the first trial proof because both use one replay counter.
+func (c *trialClient) setupPresence(ctx context.Context, interval time.Duration) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(interval)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if hostedHeartbeat(ctx, c.client, c.origin, c.node, c.key) == nil {
+					c.heartbeat()
+				}
+				c.last = max(c.last, time.Now().UnixMilli())
+			}
+		}
+	}()
+	return done
+}
+
+func (c *trialClient) run(parent context.Context, grant config.Trial, event func(string), run runDirectML, interval time.Duration) (runErr error) {
 	defer grant.Done()
 	if (grant.Circle != "" && grant.Circle != "preview") || grant.NodeID != c.node || grant.GPUUUID == "" || grant.Deadline.Before(time.Now()) || time.Until(grant.Deadline) > 15*time.Minute {
 		return errTrial
 	}
-	ctx, cancel := context.WithDeadline(parent, grant.Deadline)
+	ctx, cancel := grant.Bind(parent)
 	defer cancel()
+	if ctx.Err() != nil {
+		return errTrial
+	}
+	if grant.Circle == "preview" {
+		event("Checking DirectML inside Windows AppContainer. No Circle offer yet.")
+		prepare := c.prepareCircle
+		if prepare == nil {
+			prepare = windowsdirectml.PrepareCircle
+		}
+		setup, done := context.WithTimeout(ctx, windowsdirectml.CircleSetupTimeout)
+		presence := c.setupPresence(setup, 25*time.Second)
+		worker, err := prepare(setup, grant.Model, grant.GPUUUID)
+		timedOut := errors.Is(setup.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)
+		done()
+		<-presence
+		if err != nil {
+			if ctx.Err() != nil {
+				return errors.New("Circle preparation stopped. No offer sent.")
+			}
+			if timedOut {
+				return errors.New("Circle setup timed out. Close unused apps and retry. No offer sent.")
+			}
+			return errors.New("Circle isolation check failed. Check the managed runtime, DirectML and 2 GiB free space. No offer sent.")
+		}
+		defer func() {
+			if worker.Close() != nil {
+				runErr = errors.New("Circle cleanup incomplete. Check the temporary runtime before sharing again.")
+			}
+		}()
+		if timedOut || ctx.Err() != nil {
+			return errors.New("Circle preparation stopped or expired. No offer sent.")
+		}
+		run = worker.Run
+	}
 	var id [16]byte
 	rand.Read(id[:])
 	id[6] = (id[6] & 15) | 64
 	id[8] = (id[8] & 63) | 128
 	grantID := fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 	p := trialPacket{Circle: grant.Circle, Driver: grant.Driver, Runtime: grant.Runtime, Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.TrialDigest(grant.Model)}
+	// A canceled poll may already have reserved a job. Withdraw the signed
+	// grant even if we never received a lease. Never include the result.
+	defer func() {
+		if grant.Consent == nil || grant.Consent.Err() == nil || runErr == nil {
+			return
+		}
+		stop, release := context.WithTimeout(parent, 4*time.Second)
+		defer release()
+		p.Result, p.Hash = nil, ""
+		ack, err := c.send(stop, p, "stop")
+		if err != nil || ack.Status != "stopped" {
+			runErr = errors.New("Stopped locally. Server confirmation unavailable. Check Job activity.")
+		} else {
+			runErr = errors.New("Sharing stopped. Check Job activity for any result already submitted.")
+		}
+	}()
 	reply, err := c.send(ctx, p, "open")
 	if err != nil {
 		return err
@@ -118,7 +196,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 		return errTrial
 	}
 	if grant.Circle == "preview" {
-		event("Preview Circle sharing is on for one fixed sample.")
+		event("AppContainer check passed. Waiting for one fixed Circle sample.")
 	} else {
 		event("Ready for one built-in DirectML job. Choose Send job on this PC in Machines.")
 	}
@@ -143,10 +221,13 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	event("Job received. Rechecking the approved GPU.")
 	output, err := c.execute(ctx, p, reply.Input, run, interval, event)
 	if err != nil {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && (grant.Consent == nil || grant.Consent.Err() == nil) {
 			_, _ = c.send(ctx, p, "fail")
 		}
 		return err
+	}
+	if grant.Consent != nil && grant.Consent.Err() != nil {
+		return errTrial
 	}
 	p.Result, p.Hash = output, digest(output)
 	ack, err := c.send(ctx, p, "finish")

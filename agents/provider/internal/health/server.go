@@ -47,6 +47,10 @@ type Server struct {
 	shutdownRequested atomic.Bool
 	trials            chan<- config.Trial
 	trialUntil        atomic.Int64
+	trialMu           sync.Mutex
+	trialID           string
+	trialCancel       context.CancelFunc
+	trialStopping     bool
 }
 
 type response struct {

@@ -1,6 +1,8 @@
 package health
 
 import (
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -21,11 +23,15 @@ type consoleSnapshot struct {
 	CanChangeWorkspace bool   `json:"canChangeWorkspace"`
 	TrialSupported     bool   `json:"trialSupported"`
 	TrialUntil         int64  `json:"trialUntil"`
+	TrialID            string `json:"trialId,omitempty"`
+	TrialStopping      bool   `json:"trialStopping"`
 	RecipeDigest       string `json:"recipeDigest,omitempty"`
 }
 
 func (s *Server) consoleStatus() consoleSnapshot {
-	data := consoleSnapshot{Snapshot: s.state.Get(), TrialSupported: s.trials != nil, TrialUntil: s.trialUntil.Load()}
+	s.trialMu.Lock()
+	data := consoleSnapshot{Snapshot: s.state.Get(), TrialSupported: s.trials != nil, TrialUntil: s.trialUntil.Load(), TrialID: s.trialID, TrialStopping: s.trialStopping}
+	s.trialMu.Unlock()
 	data.CanChangeWorkspace = s.onActivated != nil && data.NodeID != "" && data.ControlPlane == config.HostedOrigin
 	if data.TrialSupported {
 		s.setupMu.RLock()
@@ -35,6 +41,22 @@ func (s *Server) consoleStatus() consoleSnapshot {
 		s.setupMu.RUnlock()
 	}
 	return data
+}
+
+func (s *Server) stopTrial(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) || r.Header.Get("X-Hyperlooms-Action") != "stop-sharing" {
+		http.Error(w, "Same-origin stop required.", http.StatusForbidden)
+		return
+	}
+	s.trialMu.Lock()
+	defer s.trialMu.Unlock()
+	if s.trialCancel == nil || r.Header.Get("X-Hyperlooms-Trial") != s.trialID {
+		http.Error(w, "Sharing session changed. Refresh status.", http.StatusConflict)
+		return
+	}
+	s.trialStopping = true
+	s.trialCancel()
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
@@ -82,18 +104,42 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Select an absolute Python path or install the managed runtime, then rerun the GPU check.", http.StatusConflict)
 		return
 	}
+	if input.Circle != "" {
+		if managed, err := windowsdirectml.SelectedManagedRuntime(); err != nil || managed == "" {
+			http.Error(w, "Circle isolation requires the managed runtime. Use automatic setup first.", http.StatusConflict)
+			return
+		}
+	}
 	deadline := time.Now().Add(15 * time.Minute)
+	s.trialMu.Lock()
+	defer s.trialMu.Unlock()
+	consent, cancel := context.WithCancel(context.Background())
+	id := rand.Text()
+	s.trialID, s.trialCancel = id, cancel
 	s.trialUntil.Store(deadline.Unix())
-	grant := config.Trial{Circle: input.Circle, Driver: report.DriverVersion, Runtime: report.TorchVersion + "/" + report.DirectMLVersion, Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
+	grant := config.Trial{Consent: consent, Circle: input.Circle, Driver: report.DriverVersion, Runtime: report.TorchVersion + "/" + report.DirectMLVersion, Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
 		Done: func() {
-			s.state.JobEvent("Private job session ended. Sharing is off.")
+			s.trialMu.Lock()
+			defer s.trialMu.Unlock()
+			if s.trialID != id {
+				return
+			}
+			cancel()
+			s.trialID, s.trialCancel, s.trialStopping = "", nil, false
+			s.state.JobEvent("Sharing is off. This PC stays paired.")
 			s.trialUntil.Store(0)
 		}}
 	select {
 	case s.trials <- grant:
-		s.state.JobEvent("One private DirectML job allowed for up to 15 minutes")
+		if input.Circle != "" {
+			s.state.JobEvent("Preparing the isolated Circle sample.")
+		} else {
+			s.state.JobEvent("One private DirectML job allowed for up to 15 minutes.")
+		}
 		w.WriteHeader(http.StatusAccepted)
 	default:
+		cancel()
+		s.trialID, s.trialCancel = "", nil
 		s.trialUntil.Store(0)
 		http.Error(w, "Session is changing. Wait for the agent to reconnect.", http.StatusConflict)
 	}

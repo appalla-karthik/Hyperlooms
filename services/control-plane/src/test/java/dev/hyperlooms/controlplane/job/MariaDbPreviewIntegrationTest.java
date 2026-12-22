@@ -310,6 +310,32 @@ class MariaDbPreviewIntegrationTest {
     }
 
     @Test
+    void circleStopWithdrawsOnlyItsOwnOfferBeforeAndAfterMatching() throws Exception {
+        var requester = identity("requester", false);
+        admit(requester);
+        offer(provider);
+        scope = null;
+        assertThatThrownBy(() -> send("stop", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        scope = "preview";
+        assertThat(circle.list(requester).offers()).hasSize(1);
+        assertThat(send("stop", null).status()).isEqualTo("stopped");
+        assertThat(circle.list(requester).offers()).isEmpty();
+        UUID old = grant;
+        grant = UUID.randomUUID();
+        assertThat(send("open", null).status()).isEqualTo("waiting");
+        UUID active = grant;
+        grant = old;
+        assertThatThrownBy(() -> send("stop", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        grant = active;
+        var receipt = circle.act(requester, new PreviewCircleController.Command("RUN", null, null, UUID.randomUUID()));
+        assertThat(receipt.status()).isEqualTo("MATCHED");
+        assertThat(send("stop", null).status()).isEqualTo("stopped");
+        assertThat(jobs.findOwned(receipt.jobId(), RequesterIdentity.fromVerifiedJwt(requester))
+                .orElseThrow().state()).isEqualTo(JobState.CANCELED);
+        assertThatThrownBy(() -> send("poll", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+    }
+
+    @Test
     void signedCircleSampleIsSingleUseAndOnlyRequesterCanRetrieveIt() throws Exception {
         intel = true;
         var requester = identity("requester", false);
@@ -501,6 +527,30 @@ class MariaDbPreviewIntegrationTest {
         assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.RUNNING);
         assertThatThrownBy(() -> results.readOwned(job, owner))
                 .isInstanceOf(VerifiedResultService.ResultUnavailableException.class);
+    }
+
+    @Test
+    void providerStopFencesRunningLeaseAndLateResults() throws Exception {
+        UUID job = prepare();
+        assertThat(send("stop", null).status()).isEqualTo("stopped");
+        assertThatThrownBy(() -> send("renew", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThatThrownBy(() -> send("finish", file)).isInstanceOf(LeaseExecutionDeniedException.class);
+        expiry.expireNext();
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.CANCELED);
+    }
+
+    @Test
+    void onlyCurrentGrantCanWithdrawQueuedWork() throws Exception {
+        UUID job = submitTrial();
+        UUID current = grant;
+        grant = UUID.randomUUID();
+        assertThatThrownBy(() -> send("stop", null)).isInstanceOf(LeaseExecutionDeniedException.class);
+        grant = current;
+        assertThat(send("stop", null).status()).isEqualTo("stopped");
+        assertThat(send("stop", null).status()).isEqualTo("stopped");
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.CANCELED);
+        assertThat(machines.recentOwned(owner).get(0).availabilityState()).isEqualTo("OFFLINE");
+        assertThatThrownBy(() -> send("poll", null)).isInstanceOf(LeaseExecutionDeniedException.class);
     }
 
     @Test

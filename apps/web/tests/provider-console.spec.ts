@@ -102,6 +102,7 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
             ready: paired,
             trialSupported: true,
             trialUntil: consent ? Math.floor(Date.now() / 1000) + 900 : 0,
+            trialId: consent ? "current-offer" : undefined,
             connection: paired ? "connected" : "not_configured",
             nodeId: paired ? "test-node" : undefined,
             gpus: [],
@@ -150,6 +151,12 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
             report: { localGpuSmokePass: false, checks: [] },
           },
         });
+      case "/api/setup/trial/stop":
+        expect(request.method()).toBe("POST");
+        expect(request.headers()["x-hyperlooms-action"]).toBe("stop-sharing");
+        expect(request.headers()["x-hyperlooms-trial"]).toBe("current-offer");
+        consent = undefined;
+        return route.fulfill({ status: 202 });
       case "/api/setup/trial":
         if (request.postDataJSON().circle) {
           expect(request.headers()["x-hyperlooms-action"]).toBe(
@@ -190,6 +197,7 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
   await page.locator("#quick-check").click();
   await page.locator("#trial-vram").fill("4");
   await page.locator("#circle-start").click();
+  await expect(page.locator("#confirm")).toContainText("AppContainer");
   await page.locator("#dismiss").click();
   expect(consent).toBeUndefined();
   await page.locator("#circle-start").click();
@@ -210,6 +218,11 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
     vramGiB: 4,
   });
   await expect(page.locator("#trial-form")).toBeHidden();
+  await page.locator("#stop-sharing").click();
+  await expect(page.locator("#trial-label")).toHaveText("Sharing off");
+  await expect(page.locator("#stop-sharing")).toBeHidden();
+  await expect(connection).toHaveText("Connected");
+  expect(consent).toBeUndefined();
   await page.goto(origin + "#overview");
   offline = true;
   await expect(connection).toHaveText("Offline", { timeout: 10000 });

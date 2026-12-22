@@ -87,6 +87,7 @@ public class HostedTrialService {
         return switch (p.action()) {
             case "open" -> open(node, p);
             case "poll" -> poll(node, p);
+            case "stop" -> stop(node, p);
             case "running", "renew", "fail" -> {
                 var action = switch (p.action()) {
                     case "running" -> LeaseRuntimeService.Action.RUNNING;
@@ -108,6 +109,35 @@ public class HostedTrialService {
             }
             default -> throw new LeaseExecutionDeniedException();
         };
+    }
+
+    // The signed grant is locked in exchange(). Resolve its job server-side:
+    // a provider may have stopped while a poll response was in flight.
+    private Reply stop(UUID node, Packet p) {
+        var rows = jdbc.query("""
+                SELECT t.job_id, j.requester_subject FROM hosted_trials t
+                JOIN provider_nodes n ON n.id = t.node_id
+                LEFT JOIN jobs j ON j.id = t.job_id
+                WHERE t.node_id = ? AND t.grant_id = ? AND n.availability_state IN ('AVAILABLE', 'BUSY')
+                FOR UPDATE
+                """, (rs, i) -> new Waiting(node, rs.getObject(1, UUID.class), rs.getString(2)),
+                node, p.grantId());
+        if (!rows.isEmpty()) {
+            var row = rows.get(0);
+            if (row.job() != null) {
+                cancellation.cancelUnleased(row.job(), row.owner());
+            }
+            jdbc.update("""
+                    UPDATE hosted_trials SET deadline = CURRENT_TIMESTAMP, poll_until = CURRENT_TIMESTAMP
+                    WHERE node_id = ? AND grant_id = ?
+                    """, node, p.grantId());
+            // A busy lease remains occupied until the existing reconciler releases it.
+            jdbc.update("""
+                    UPDATE provider_nodes SET availability_state = 'OFFLINE'
+                    WHERE id = ? AND availability_state = 'AVAILABLE'
+                    """, node);
+        }
+        return Reply.status("stopped");
     }
 
     private Reply open(UUID node, Packet p) {

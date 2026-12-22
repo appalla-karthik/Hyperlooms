@@ -37,7 +37,9 @@ only a label. Membership decisions are revision-checked and recorded in
 4. On B's PC, open **Compatibility** after the local check passes. Choose
    **Allow one Circle sample** and read the confirmation. **Allow one job**
    still reserves the PC for its own workspace. Use **Stop agent** to stop
-   sharing. The process runs under the Windows user without a sandbox.
+   sharing. The 0.12 worker runs under the Windows user without a sandbox.
+   The [0.13 development agent](circle-isolation.md) requires a successful
+   AppContainer check for Circle samples and adds **Stop sharing**.
 5. A opens **Machines → Preview Circle**. Choose automatic selection or
    select a specific offer by its temporary ID. **Run Circle sample** sends
    a server-generated linear regression sample with 20 rounds. A can see
@@ -74,3 +76,22 @@ two independent transactions can race. Set
 `HYPERLOOMS_DISPOSABLE_CIRCLE_RACE=true` only against a fresh disposable
 test database and discard it after the run. Browser tests use simulated
 API responses. A real two-account GPU run remains a separate release check.
+
+## Evidence for a release decision
+
+Keep the private pairing rehearsal separate. An owner running a job on a
+friend's PC paired to the owner's account still exercises just one account.
+
+| Check | Evidence required |
+| --- | --- |
+| Website | The published site serves the registration page and the signed-in Machines tab shows Preview Circle. An operator can review memberships, an ordinary user cannot. |
+| Accounts | Use separate browser profiles. A and B have different account identities. B owns the registered GPU. Both are approved members. No pairing code is exchanged. |
+| Provider consent | B uses the intended agent build, passes the physical GPU check and opts into a Circle sample. A sees one temporary offer. B cannot select it. |
+| Result | A runs the sample, sees the same job finish and downloads its JSON. The sample checker passes. B and an outsider cannot download A's result. |
+| Allocation | With two eligible providers, check automatic selection and then a fresh pinned grant. An expired pin must never switch providers. |
+| Stop and recovery | On fresh grants, interrupt the provider before matching and during work. Check withdrawal, cancellation and late output after API restart. Only one completion may be stored. |
+
+Record the test date, app and agent versions, GPU and driver, job ID,
+checker outcome and stop outcome in a private run log. Omit credentials,
+tokens and personal details. An integration test with simulated accounts
+or a local AppContainer smoke test cannot replace this evidence.

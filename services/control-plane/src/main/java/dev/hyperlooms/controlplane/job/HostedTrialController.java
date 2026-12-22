@@ -40,7 +40,7 @@ public class HostedTrialController {
     }
 
     public record Packet(
-            @Schema(allowableValues = {"open", "poll", "running", "renew", "fail", "finish"})
+            @Schema(allowableValues = {"open", "poll", "running", "renew", "fail", "finish", "stop"})
             String action, UUID grantId, String gpu, String model, long vram,
             String digest, UUID leaseId, long token, byte[] result, String sha256, String driver, String runtime,
             String circle) { }
