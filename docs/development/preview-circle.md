@@ -1,4 +1,4 @@
-# Preview Circle · 0.12
+# Preview Circle and GPU lobby
 
 Preview Circle lets two approved accounts test one fixed DirectML workload
 without exchanging a pairing code. The first live proof in this repository
@@ -20,14 +20,63 @@ only a label. Membership decisions are revision-checked and recorded in
 `preview_membership_history`. There is one moderated Circle, named
 `preview`. It has no public directory.
 
+## GPU lobby · 0.14.1–0.14.2 development
+
+Open **Console → GPU lobby** (`/console#network`). Request access there or
+manage membership and device approval in **Machines**. The provider must
+allow one Circle sample on their PC. Registration alone keeps sharing off.
+
+The oldest available offer comes first. Select a tile to reserve only that
+offer when you press **Run Circle sample**, or leave auto-match selected.
+Filtering by model, short offer ID or memory pins the first visible available
+match at submission. An expired selection never falls back to a different GPU.
+**In use** includes reserved and computing slots. The timer is the remaining
+consent window. An offer can close sooner if the agent stops polling.
+
+The web proxy requests `GET /api/v1/circles/preview?view=pool` every 10 seconds
+while visible. Active members see up to 100 other members' eligible Circle
+offers, with available capacity first. Filters and counts cover the returned
+snapshot. Other accounts get no inventory, including operators without
+membership. The projection omits review records, account labels, stable
+device identifiers and job details. Reservations still use the transactional
+`RUN` command and server-side eligibility checks.
+
+Flyway V8 adds a Circle and deadline index on existing grants. Deploy the
+core before the website. An old core returning the membership board instead
+of a pool snapshot leaves matching disabled in the lobby. The existing
+Machines flow stays available. No new environment variable is needed.
+This is the fixed sample preview. Physical GPU isolation, cross-account
+rehearsal and release checks are still pending.
+
+## GPU spotlight and Circle activity · 0.14.3 development
+
+Spotlight rotates every six seconds when multiple offers are present.
+It starts with a computing GPU if available, then the most used model if
+different, and visits each distinct model before repeating one. **Watch**
+and the arrows pause rotation. **Resume** restarts it. Reduced motion starts
+paused. Watching a GPU leaves the selected offer and matching order unchanged.
+
+**Most used · 7d** counts successful shared Circle samples per model.
+The badge requires two or more models with results, a single leader and
+a visible offer for that model. It measures sample count, not GPU time.
+
+**Now** shows the current offer snapshot. **Completed · 24h** shows the
+latest 12 active minutes in the past day, delayed by at least one minute.
+Both views are restricted to active Circle members. Completion counts and
+ranking require both requester and provider to turn on **Activity sharing**
+before submission. Sharing starts off. Turning it off excludes those runs
+from subsequent snapshots. Turning it back on starts a new consent window.
+The feed omits identities, job IDs, inputs and results.
+
 ## Controlled rollout
 
 1. Follow the [registration guide](provider-registration.md) for Keycloak,
    the hosted API flags and private device review. Start with an isolated
    database. Before a hosted upgrade, back up the core database and drain
    active jobs.
-2. Upgrade the MariaDB core through Flyway V7, then the web app and Windows
-   agent together. V7 adds membership, history and allocation tables and
+2. Upgrade the MariaDB core through Flyway V9 before the web app. V8 adds
+   the pool index and V9 records sharing consent and the allocated GPU model.
+   V7 adds membership, history and allocation tables and
    three columns on `hosted_trials`. Existing grants retain private scope.
    Membership starts empty. No per-device environment variable is needed.
 3. On **Machines → Preview Circle**, requester A and provider B each choose

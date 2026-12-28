@@ -100,6 +100,77 @@ test("Circle sharing requires membership and keeps an explicit GPU pin", async (
   expect(posts[3]).toEqual(posts[2]);
 });
 
+test("GPU lobby keeps filtered runs pinned and never substitutes an expired selection", async ({
+  page,
+}) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_BASE_URL), "Local preview only");
+  const intel = {
+    id: "a2ea0123-a042-4433-bc48-b2566c234aaa",
+    model: "Intel(R) UHD Graphics 620",
+    backend: "windows_directml",
+    state: "AVAILABLE",
+    vram: 0,
+    freshMs: 30000,
+    remainingMs: 500000,
+  };
+  const amd = {
+    ...intel,
+    id: "e2784512-9124-4344-8ede-ca09c13c26c0",
+    model: "AMD Radeon RX 6600",
+    vram: 8 * 2 ** 30,
+  };
+  const board = {
+    membership: "ACTIVE",
+    enabled: true,
+    truncated: false,
+    offers: [amd, intel],
+  };
+  const posts: Record<string, string>[] = [];
+  let disconnected = false;
+  await page.route("**/api/console**", async (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/circle?view=pool"))
+      return route.fulfill(disconnected ? { status: 503 } : { json: board });
+    if (request.url().endsWith("/circle") && request.method() === "POST") {
+      posts.push(request.postDataJSON());
+      return route.fulfill({ json: { status: "MATCHED", jobId: "sample" } });
+    }
+    return route.fulfill({ json: [] });
+  });
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.goto("/console#network");
+  const run = page.getByRole("button", { name: "Run Circle sample" });
+  const refresh = page.getByRole("button", { name: "Refresh GPU pool" });
+  await page.getByRole("button", { name: /AMD Radeon/ }).click();
+  disconnected = true;
+  await refresh.click();
+  await expect(page.getByText(/Showing the last snapshot/)).toBeVisible();
+  await expect(run).toBeDisabled();
+  disconnected = false;
+  board.offers = [intel];
+  await refresh.click();
+  await expect(page.getByText("Offer closed", { exact: true })).toBeVisible();
+  await expect(run).toBeDisabled();
+  await page.getByRole("button", { name: "Use auto" }).click();
+  board.offers = [amd, intel];
+  await refresh.click();
+  await expect(page.getByRole("button", { name: /AMD Radeon/ })).toBeVisible();
+  await page.getByLabel("GPU memory").selectOption("shared");
+  await run.click();
+  await expect(page.getByText(/GPU reserved/)).toBeVisible();
+  expect(posts).toEqual([
+    { action: "RUN", pin: intel.id, requestId: expect.any(String) },
+  ]);
+});
+
 test("browser confirms only the agent challenge and an operator approves the exact report", async ({
   page,
 }) => {

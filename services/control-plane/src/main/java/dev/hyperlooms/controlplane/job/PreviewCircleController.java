@@ -48,6 +48,61 @@ public class PreviewCircleController {
     public record Board(String membership, boolean operator, List<Member> reviews, List<Offer> offers) { }
     public record Command(String action, UUID revision, UUID pin, UUID requestId) { }
     public record Receipt(String status, UUID jobId) { }
+    public record PoolEntry(UUID id, String model, long vram, String backend, String state,
+                            long remainingMs, long freshMs, String phase, long phaseAgeMs) { }
+    public record Activity(long minutesAgo, long completed) { }
+    public record Pool(String membership, boolean enabled, boolean truncated, List<PoolEntry> offers,
+                       boolean sharingActivity, List<Activity> activity, String mostUsedModel) { }
+    private record Usage(String model, long completed) { }
+    private static final int POOL_LIMIT = 100;
+
+    // Only this single-use offer ID is visible to other members. Even operators
+    // get no membership labels, device identifiers or job details in this view.
+    @GetMapping(params = "view=pool")
+    @Transactional(readOnly = true)
+    public Pool pool(@AuthenticationPrincipal Jwt jwt) {
+        String actor = RequesterIdentity.fromVerifiedJwt(jwt);
+        String status = membership(actor, false);
+        boolean enabled = placement.hostedTrial();
+        if (!"ACTIVE".equals(status)) return new Pool(status, enabled, false, List.of(), false, List.of(), null);
+        boolean sharing = Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT activity_since IS NOT NULL FROM preview_members WHERE subject = ?", Boolean.class, actor));
+        if (!enabled) return new Pool(status, false, false, List.of(), sharing, List.of(), null);
+        var rows = jdbc.query(POOL_SQL, (rs, row) -> new PoolEntry(rs.getObject(1, UUID.class),
+                rs.getString(2), rs.getLong(3), rs.getString(4), rs.getString(5), rs.getLong(6),
+                rs.getLong(7), rs.getString(8), rs.getLong(9)), actor, POOL_LIMIT + 1);
+        boolean more = rows.size() > POOL_LIMIT;
+        var visible = more ? rows.subList(0, POOL_LIMIT) : rows;
+        var activity = jdbc.query("""
+                SELECT TIMESTAMPDIFF(MINUTE,j.updated_at,NOW(6)) AS age_minutes, COUNT(*)
+                """ + SHARED_RUNS + """
+                AND j.updated_at >= NOW(6) - INTERVAL 1 DAY
+                GROUP BY age_minutes ORDER BY age_minutes LIMIT 12
+                """, (rs, row) -> new Activity(rs.getLong(1), rs.getLong(2)));
+        List<Usage> usage = rows.isEmpty() ? List.of() : jdbc.query("""
+                SELECT pa.model, COUNT(*) AS total
+                """ + SHARED_RUNS + """
+                AND j.updated_at >= NOW(6) - INTERVAL 7 DAY
+                GROUP BY pa.model ORDER BY total DESC, pa.model LIMIT 2
+                """, (rs, row) -> new Usage(rs.getString(1), rs.getLong(2)));
+        String leader = null;
+        if (usage.size() == 2 && usage.get(0).completed() > usage.get(1).completed()
+                && visible.stream().anyMatch(o -> o.model().equals(usage.get(0).model()))) {
+            leader = usage.get(0).model();
+        }
+        return new Pool(status, true, more, visible, sharing, activity, leader);
+    }
+
+    // Only both parties' ongoing permission can publish a completed sample.
+    // Never use owner-only jobs or expose an inactive GPU model in the lobby.
+    private static final String SHARED_RUNS = """
+            FROM jobs j JOIN preview_allocations pa ON pa.job_id = j.id
+            JOIN preview_members p ON p.subject = pa.provider AND p.status = 'ACTIVE'
+            JOIN preview_members q ON q.subject = pa.requester AND q.status = 'ACTIVE'
+            WHERE j.state = 'SUCCEEDED' AND j.updated_at <= NOW(6) - INTERVAL 1 MINUTE
+              AND pa.model IS NOT NULL AND j.requester_subject = pa.requester
+              AND j.created_at >= p.activity_since AND j.created_at >= q.activity_since
+            """;
 
     @GetMapping
     @Transactional(readOnly = true)
@@ -80,6 +135,14 @@ public class PreviewCircleController {
         String subject = actor;
         String status;
         switch (command.action() == null ? "" : command.action()) {
+            case "SHARE_ACTIVITY", "HIDE_ACTIVITY" -> {
+                if (!"ACTIVE".equals(membership(actor, true))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+                jdbc.update("""
+                        UPDATE preview_members SET activity_since =
+                          IF(?, COALESCE(activity_since, NOW(6)), NULL) WHERE subject = ?
+                        """, "SHARE_ACTIVITY".equals(command.action()), actor);
+                return new Receipt(command.action(), null);
+            }
             case "RUN" -> {
                 if (command.requestId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
                 if (!"ACTIVE".equals(membership(actor, true))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -104,7 +167,7 @@ public class PreviewCircleController {
                 }
                 status = approve ? "ACTIVE" : "REVOKED";
                 if (jdbc.update("""
-                        UPDATE preview_members SET revision = ?, status = ?
+                        UPDATE preview_members SET revision = ?, status = ?, activity_since = NULL
                         WHERE subject = ? AND (status = 'PENDING' OR (status = 'ACTIVE' AND ? = 'REVOKED'))
                         """, revision, status, subject, status) != 1) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -124,21 +187,58 @@ public class PreviewCircleController {
         return new Receipt(status, null);
     }
 
-    private static final String READY = """
+    private static final String SOURCES = """
             FROM hosted_trials t JOIN provider_nodes n ON n.id = t.node_id
             JOIN preview_members m ON m.subject = n.owner_subject AND m.status = 'ACTIVE'
             JOIN provider_gpus g ON g.node_id = n.id AND g.gpu_uuid = t.gpu_uuid
             JOIN hosted_reviews h ON h.node_id = n.id AND h.gpu_uuid = g.gpu_uuid AND h.owner_subject = m.subject
             JOIN workload_recipes r ON r.image_digest = h.digest AND r.execution_backend = g.execution_backend
-            WHERE n.owner_subject <> ? AND t.circle_id = 'preview' AND t.job_id IS NULL
-              AND t.poll_until > clock_timestamp() AND t.deadline > clock_timestamp()
-              AND n.enrollment_state = 'VERIFIED' AND n.availability_state = 'AVAILABLE'
+            """;
+    private static final String ELIGIBLE = """
+            WHERE n.owner_subject <> ? AND t.circle_id = 'preview' AND t.deadline > clock_timestamp()
+              AND n.enrollment_state = 'VERIFIED'
               AND n.last_seen_at > clock_timestamp() - INTERVAL '90 seconds'
               AND h.circle_id = 'preview' AND h.decision = 'APPROVED' AND g.verification_state = 'VERIFIED'
               AND g.vram_bytes >= r.min_vram_bytes AND
             """ + JobPlacement.PINNED;
+    private static final String OPEN = """
+            t.job_id IS NULL AND t.poll_until > clock_timestamp() AND n.availability_state = 'AVAILABLE'
+            AND NOT EXISTS (SELECT 1 FROM gpu_leases busy WHERE busy.node_id = t.node_id AND busy.active_slot = 1)
+            """;
+    private static final String READY = SOURCES + ELIGIBLE + " AND " + OPEN;
     private static final String ORDER = " ORDER BY t.opened_at, t.offer_id";
-    private record Slot(UUID offer, UUID node, String provider, UUID recipe) { }
+
+    // Waiting and queued offers need a recent poll. Once the GPU is busy the
+    // signed lease takes over. Return relative lifetimes to avoid client clock skew.
+    private static final String POOL_SQL = """
+            SELECT t.offer_id, g.model, g.vram_bytes, g.execution_backend,
+              CASE WHEN t.job_id IS NULL THEN 'AVAILABLE'
+                   WHEN j.state = 'QUEUED' THEN 'RESERVED' ELSE 'BUSY' END,
+              TIMESTAMPDIFF(MICROSECOND, NOW(6), t.deadline) DIV 1000,
+              TIMESTAMPDIFF(MICROSECOND, NOW(6), LEAST(t.deadline, n.last_seen_at + INTERVAL 90 SECOND,
+                IF(n.availability_state = 'BUSY', l.expires_at, t.poll_until))) DIV 1000,
+              CASE WHEN t.job_id IS NULL THEN 'OPEN'
+                   WHEN j.state = 'QUEUED' THEN 'RESERVED'
+                   WHEN j.state = 'UPLOADING_RESULTS' THEN 'RETURNING'
+                   WHEN j.state = 'RUNNING' THEN 'TRAINING' ELSE 'STARTING' END,
+              GREATEST(0,TIMESTAMPDIFF(SECOND, COALESCE(j.updated_at, t.opened_at), NOW(6))) * 1000
+            """ + SOURCES + """
+            LEFT JOIN preview_allocations pa ON pa.job_id = t.job_id AND pa.offer_id = t.offer_id
+              AND pa.provider = n.owner_subject AND pa.node_id = n.id
+            LEFT JOIN preview_members requester ON requester.subject = pa.requester AND requester.status = 'ACTIVE'
+            LEFT JOIN jobs j ON j.id = pa.job_id AND j.requester_subject = requester.subject AND j.recipe_id = r.id
+            LEFT JOIN job_attempts a ON a.job_id = j.id AND a.node_id = n.id AND a.active_slot = 1
+            LEFT JOIN gpu_leases l ON l.attempt_id = a.id AND l.node_id = n.id
+              AND l.gpu_uuid = t.gpu_uuid AND l.active_slot = 1
+            """ + ELIGIBLE + " AND ((" + OPEN + """
+            ) OR (j.stop_requested_at IS NULL AND j.target_node_id IS NULL AND (
+              (j.state = 'QUEUED' AND n.availability_state = 'AVAILABLE' AND t.poll_until > clock_timestamp())
+              OR (j.state IN ('LEASED','STARTING','RUNNING','UPLOADING_RESULTS')
+                AND n.availability_state = 'BUSY' AND l.expires_at > clock_timestamp())
+            )))
+            ORDER BY t.job_id IS NOT NULL, t.opened_at, t.offer_id LIMIT ?
+            """;
+    private record Slot(UUID offer, UUID node, String provider, UUID recipe, String model) { }
 
     private Receipt match(String actor, Command command) {
         var prior = jdbc.query("""
@@ -154,10 +254,10 @@ public class PreviewCircleController {
         if (!prior.isEmpty()) return prior.get(0);
         if (!placement.hostedTrial()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         boolean pin = command.pin() != null;
-        var slots = jdbc.query("SELECT t.offer_id, n.id, m.subject, r.id " + READY
+        var slots = jdbc.query("SELECT t.offer_id, n.id, m.subject, r.id, g.model " + READY
                         + (pin ? " AND t.offer_id = ?" : "") + ORDER + " LIMIT 1 FOR UPDATE",
                 (rs, row) -> new Slot(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-                        rs.getString(3), rs.getObject(4, UUID.class)),
+                        rs.getString(3), rs.getObject(4, UUID.class), rs.getString(5)),
                 pin ? new Object[]{actor, command.pin()} : new Object[]{actor});
         if (slots.isEmpty()) return new Receipt(pin ? "OFFER_EXPIRED" : "NO_AVAILABLE", null);
         Slot slot = slots.get(0);
@@ -176,9 +276,9 @@ public class PreviewCircleController {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         jdbc.update("""
-                INSERT INTO preview_allocations (job_id, offer_id, node_id, provider, requester, request_id, pinned)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, job, slot.offer(), slot.node(), slot.provider(), actor, command.requestId(), pin);
+                INSERT INTO preview_allocations (job_id, offer_id, node_id, provider, requester, request_id, pinned, model)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, job, slot.offer(), slot.node(), slot.provider(), actor, command.requestId(), pin, slot.model());
         staging.stageManifest(job, actor, manifest);
         staging.stageFile(job, actor, "request.json", file);
         queue.queueVerifiedInput(job, actor);

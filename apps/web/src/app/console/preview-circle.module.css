@@ -1,3 +1,9 @@
+.header {
+  flex-wrap: wrap;
+}
+.header h2 {
+  margin-right: auto;
+}
 .body {
   display: grid;
   gap: 14px;

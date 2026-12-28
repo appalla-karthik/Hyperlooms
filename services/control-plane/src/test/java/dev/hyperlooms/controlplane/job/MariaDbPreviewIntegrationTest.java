@@ -346,6 +346,24 @@ class MariaDbPreviewIntegrationTest {
         assertThat(machines.recentOwned(owner).get(0).directMlRecipeId()).isNull();
         assertThat(circle.list(outsider).offers()).isEmpty();
         assertThat(circle.list(provider).offers()).isEmpty();
+        assertThat(circle.pool(outsider).offers()).isEmpty();
+        assertThat(circle.pool(provider).offers()).isEmpty();
+        assertThat(circle.pool(operator).offers()).isEmpty();
+        var share = new PreviewCircleController.Command("SHARE_ACTIVITY", null, null, null);
+        var hide = new PreviewCircleController.Command("HIDE_ACTIVITY", null, null, null);
+        assertThatThrownBy(() -> circle.act(outsider, share))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThat(circle.pool(requester).sharingActivity()).isFalse();
+        circle.act(provider, share);
+        circle.act(requester, share);
+        assertThat(circle.pool(requester).sharingActivity()).isTrue();
+        assertThat(circle.pool(requester).offers()).singleElement().satisfies(entry -> {
+            assertThat(entry.state()).isEqualTo("AVAILABLE");
+            assertThat(entry.model()).isEqualTo(JobPlacement.INTEL_MODEL);
+            assertThat(entry.backend()).isEqualTo("windows_directml");
+            assertThat(entry.freshMs()).isBetween(1L, 30_000L);
+            assertThat(entry.remainingMs()).isBetween(entry.freshMs(), 900_000L);
+        });
         var command = new PreviewCircleController.Command("RUN", null, null, UUID.randomUUID());
         assertThatThrownBy(() -> circle.act(outsider, command))
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
@@ -353,6 +371,8 @@ class MariaDbPreviewIntegrationTest {
         var receipt = circle.act(requester, command);
         assertThat(receipt.status()).isEqualTo("MATCHED");
         assertThat(circle.act(requester, command)).isEqualTo(receipt);
+        assertThat(circle.pool(requester).offers()).extracting(PreviewCircleController.PoolEntry::state)
+                .containsExactly("RESERVED");
         assertThat(circle.act(requester, new PreviewCircleController.Command("RUN", null, null, UUID.randomUUID()))
                 .status()).isEqualTo("NO_AVAILABLE");
         assertThat(scheduler.claimNext()).isEmpty();
@@ -362,11 +382,21 @@ class MariaDbPreviewIntegrationTest {
         lease = send("poll", null);
         assertThat(lease.input()).isEqualTo(IntelTrial.FIXED_INPUT.getBytes(StandardCharsets.UTF_8));
         send("running", null);
+        assertThat(circle.pool(requester).offers()).extracting(PreviewCircleController.PoolEntry::state)
+                .containsExactly("BUSY");
         byte[] output = """
                 {"schemaVersion":1,"device":"directml","epochs":20,"weights":[1.758315],"bias":0.558448,"meanSquaredError":0.075109}
                 """.getBytes(StandardCharsets.UTF_8);
         assertThat(send("finish", output).status()).isEqualTo("stored");
         assertThat(send("retry-finish", output).sha256()).isEqualTo(VerifiedResultService.sha256(output));
+        assertThat(circle.pool(requester).offers()).isEmpty();
+        assertThat(circle.pool(requester).activity()).isEmpty();
+        jdbc.update("UPDATE jobs SET updated_at = NOW(6) - INTERVAL 2 MINUTE WHERE id = ?", receipt.jobId());
+        assertThat(circle.pool(requester).activity()).singleElement().satisfies(event ->
+                assertThat(event.completed()).isEqualTo(1));
+        assertThat(circle.pool(outsider).activity()).isEmpty();
+        circle.act(provider, hide);
+        assertThat(circle.pool(requester).activity()).isEmpty();
         assertThat(machines.recentOwned(owner).get(0).history().succeeded()).isEqualTo(1);
         assertThat(machines.recentOwned(subject)).isEmpty();
         assertThat(results.readOwned(receipt.jobId(), subject)).isEqualTo(output);
