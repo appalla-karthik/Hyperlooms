@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { summarizeJobs, type JobOverview } from "./workspace-summary";
 import { Icon, Modal } from "./ui";
 import type { View, JobTarget } from "./workspace-client";
+import { GpuLobby } from "./gpu-lobby";
+import type { ProviderOverview } from "./workspace-summary";
 import { JobResult } from "./job-result";
 import styles from "./console.module.css";
 
@@ -14,7 +16,7 @@ type Recipe = {
   minVramBytes: number;
   executionBackend?: string;
 };
-type Job = {
+export type Job = {
   jobId: string;
   recipeId: string;
   state: string;
@@ -50,6 +52,7 @@ const example = JSON.stringify(
 export function JobConsole({
   target,
   onOverview,
+  lobby,
   view,
   composing,
   noCapacity,
@@ -63,6 +66,7 @@ export function JobConsole({
   onCompose: () => void;
   onClose: () => void;
   onOverview?: (overview: JobOverview | null, expired?: boolean) => void;
+  lobby?: { machines: ProviderOverview | null | undefined };
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>({ recipes: [], jobs: [] });
   const [recipeId, setRecipeId] = useState("");
@@ -255,6 +259,18 @@ export function JobConsole({
 
   return (
     <>
+      {view === "network" && lobby && (
+        <GpuLobby
+          jobs={loadError ? null : loading ? undefined : snapshot.jobs}
+          machines={lobby.machines}
+          showJob={(id) => {
+            setExpanded(id);
+            setFilter("");
+            setQuery(id);
+            void refresh(true);
+          }}
+        />
+      )}
       {composing && (
         <Modal
           title={target ? "Send job" : "Prepare a job"}

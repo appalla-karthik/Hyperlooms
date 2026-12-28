@@ -13,6 +13,7 @@ import styles from "./console.module.css";
 type Observed<T> = T | null | undefined;
 const sections = {
   overview: { name: "Overview", icon: "home" },
+  network: { name: "GPU lobby", icon: "network" },
   jobs: { name: "Job activity", icon: "jobs" },
   machines: { name: "Machines", icon: "machines" },
   recipes: { name: "Recipes", icon: "recipes" },
@@ -151,7 +152,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
             <Icon name="terminal" />
           </div>
           <div>
-            <strong>Operator</strong>
+            <strong>My account</strong>
             <small>Private preview</small>
           </div>
           <form action="/auth/logout" method="post">
@@ -203,14 +204,16 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
               className={styles.health}
               data-state={unavailable ? "error" : ready ? "ready" : "loading"}
             >
-              <i />
+              {view === "network" ? <Icon name="network" size={15} /> : <i />}
               {expired
                 ? "Session expired"
-                : unavailable
-                  ? "Reconnecting"
-                  : ready
-                    ? "API connected"
-                    : "Connecting"}
+                : view === "network"
+                  ? "Preview Circle"
+                  : unavailable
+                    ? "Reconnecting"
+                    : ready
+                      ? "API connected"
+                      : "Connecting"}
             </div>
             <button
               className={styles.iconButton}
@@ -222,61 +225,63 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
             </button>
           </header>
           <div className={styles.content}>
-            <section
-              className={overview ? styles.hero : styles.pageTitle}
-              aria-labelledby="workspace-title"
-            >
-              {overview && <Loom />}
-              <div>
-                <h1 id="workspace-title">
-                  {overview ? "Workspace" : sections[view].name}
-                  {overview && <span aria-hidden="true">.</span>}
-                </h1>
-                {overview && (
-                  <p>
-                    {providers?.online === 0
-                      ? "Link your first PC to see it here in real time."
-                      : providers?.online && !providers.available
-                        ? "Your PC is online. GPU sharing needs separate approval."
-                        : "Run AI workloads and manage your GPU machines."}
-                  </p>
-                )}
-                <div className={styles.actions}>
-                  {view !== "machines" && (
-                    <button
-                      className={
-                        overview && providers?.online === 0
-                          ? styles.secondary
-                          : styles.primary
-                      }
-                      onClick={() => open("submit")}
-                    >
-                      <Icon name="add" />
-                      New workload
-                    </button>
+            {view !== "network" && (
+              <section
+                className={overview ? styles.hero : styles.pageTitle}
+                aria-labelledby="workspace-title"
+              >
+                {overview && <Loom />}
+                <div>
+                  <h1 id="workspace-title">
+                    {overview ? "Workspace" : sections[view].name}
+                    {overview && <span aria-hidden="true">.</span>}
+                  </h1>
+                  {overview && (
+                    <p>
+                      {providers?.online === 0
+                        ? "Link your first PC to see it here in real time."
+                        : providers?.online && !providers.available
+                          ? "Your PC is online. GPU sharing needs separate approval."
+                          : "Run AI workloads and manage your GPU machines."}
+                    </p>
                   )}
-                  {(overview || view === "machines") && (
-                    <button
-                      className={
-                        overview && providers?.online !== 0
-                          ? styles.secondary
-                          : styles.primary
-                      }
-                      onClick={() => open("pair")}
-                    >
-                      <Icon name="link" size={16} />
-                      Link a machine
-                    </button>
-                  )}
+                  <div className={styles.actions}>
+                    {view !== "machines" && (
+                      <button
+                        className={
+                          overview && providers?.online === 0
+                            ? styles.secondary
+                            : styles.primary
+                        }
+                        onClick={() => open("submit")}
+                      >
+                        <Icon name="add" />
+                        New workload
+                      </button>
+                    )}
+                    {(overview || view === "machines") && (
+                      <button
+                        className={
+                          overview && providers?.online !== 0
+                            ? styles.secondary
+                            : styles.primary
+                        }
+                        onClick={() => open("pair")}
+                      >
+                        <Icon name="link" size={16} />
+                        Link a machine
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
+            )}
             {expired ? (
               <p className={styles.warning} role="status">
                 Your session has ended. <a href="/auth/login">Sign in again</a>{" "}
                 to continue.
               </p>
-            ) : !ready ? (
+            ) : !ready && view !== "network" ? (
               <ComputeWait />
             ) : null}
             {overview && (
@@ -311,6 +316,7 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
                 onCompose={() => open("submit")}
                 onClose={() => open(null)}
                 onOverview={onJobs}
+                lobby={expired ? undefined : { machines: providers }}
               />
               <ProviderConsole
                 view={view}
@@ -328,6 +334,12 @@ export function WorkspaceClient({ pairingMode }: { pairingMode: PairingMode }) {
       {tool === "help" && (
         <Modal title="Workspace guide" onClose={() => open(null)}>
           <div className={styles.guide}>
+            <h3>Find a shared GPU</h3>
+            <p>
+              Open GPU lobby to join Preview Circle. Choose an available GPU or
+              use automatic matching to run one fixed sample. Manage membership
+              in Machines.
+            </p>
             <h3>Connect a provider</h3>
             <p>
               Choose Link a machine. Paste the full HL2- (hosted) or HL1- (LAN)

@@ -140,8 +140,11 @@ export function PreviewCircle() {
 
   return (
     <section className={s.panel} aria-label="Preview Circle">
-      <div className={s.heading}>
+      <div className={s.heading + " " + c.header}>
         <h2>Preview Circle</h2>
+        <a className={s.textButton} href="#network">
+          GPU lobby →
+        </a>
         <button
           type="button"
           className={s.textButton}

@@ -7,6 +7,8 @@ import styles from "./console.module.css";
 const paths = {
   check: "M4 12l5 5L20 6",
   home: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  network:
+    "M12 2a3 3 0 1 0 .01 0 M5 15a3 3 0 1 0 .01 0 M19 15a3 3 0 1 0 .01 0 M6.5 15.4l4-7.7m3 0 4 7.7M8 18h8",
   jobs: "M3 12h4l3-8 4 16 3-8h4",
   recipes: "M12 3 2 8l10 5 10-5z M2 12l10 5 10-5 M2 16l10 5 10-5",
   machines: "M3 4h18v12H3z M8 20h8 M12 16v4",
