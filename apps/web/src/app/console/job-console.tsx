@@ -71,6 +71,7 @@ export function JobConsole({
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>({ recipes: [], jobs: [] });
   const [recipeId, setRecipeId] = useState("");
+  const [machine, setMachine] = useState("");
   const [input, setInput] = useState(example);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -360,7 +361,12 @@ export function JobConsole({
             )}
             {recipe && <small>{specs(recipe)}</small>}
             {needsMachine && recipe && (
-              <EligiblePCs key={recipe.recipeId} recipeId={recipe.recipeId} />
+              <EligiblePCs
+                key={recipe.recipeId}
+                recipeId={recipe.recipeId}
+                selected={machine}
+                onSelection={setMachine}
+              />
             )}
             {digits ? (
               <DigitInput />
@@ -418,7 +424,13 @@ export function JobConsole({
             )}
             <button
               className={styles.primary}
-              disabled={!recipe || busy || loading || loadError}
+              disabled={
+                !recipe ||
+                busy ||
+                loading ||
+                loadError ||
+                (needsMachine && !machine)
+              }
             >
               {busy ? "Submitting…" : target ? "Send job" : "Queue workload"}
               <Icon name="arrow" />

@@ -47,7 +47,7 @@ The **Compute Passport** shows device information and run history. Passing a sma
 | macOS on Apple Silicon | Metal | A working Metal device |
 | Linux ARM64 · experimental Jetson | CUDA | Compatible Jetson OS, driver and PTX JIT |
 
-The native digit worker uses installed driver libraries. It needs no separate Python environment, Docker daemon or compiler on the provider. It leaves system drivers and existing Python projects alone. Windows regression uses a separate [managed DirectML runtime](docs/product/provider-installation-flow.md#automatic-windows-runtime).
+Linux builds require glibc for dynamic driver loading. The native digit worker uses installed driver libraries. It needs no separate Python environment, Docker daemon or compiler on the provider. It leaves system drivers and existing Python projects alone. Windows regression uses a separate [managed DirectML runtime](docs/product/provider-installation-flow.md#automatic-windows-runtime).
 
 Build all four portable packages from the repository root with Go and Python installed on the build machine.
 

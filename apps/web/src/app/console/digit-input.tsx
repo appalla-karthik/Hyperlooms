@@ -8,7 +8,15 @@ type Slot = {
   gpuModel?: string;
   directMlRecipeId?: string;
 };
-export function EligiblePCs({ recipeId }: { recipeId: string }) {
+export function EligiblePCs({
+  recipeId,
+  selected,
+  onSelection,
+}: {
+  recipeId: string;
+  selected: string;
+  onSelection: React.Dispatch<React.SetStateAction<string>>;
+}) {
   const [slots, setSlots] = useState<Slot[] | null>();
   useEffect(() => {
     const controller = new AbortController();
@@ -27,9 +35,15 @@ export function EligiblePCs({ recipeId }: { recipeId: string }) {
         if (!response.ok) throw Error();
         const rows: Slot[] = await response.json();
         const current = rows.filter((p) => p.directMlRecipeId === recipeId);
-        if (!controller.signal.aborted) setSlots(current);
+        if (!controller.signal.aborted) {
+          setSlots(current);
+          onSelection((id) => (current.some((p) => p.nodeId === id) ? id : ""));
+        }
       } catch {
-        if (!controller.signal.aborted) setSlots(null);
+        if (!controller.signal.aborted) {
+          setSlots(null);
+          onSelection("");
+        }
       } finally {
         ongoing = false;
       }
@@ -39,12 +53,19 @@ export function EligiblePCs({ recipeId }: { recipeId: string }) {
     return () => {
       clearInterval(id);
       controller.abort();
+      onSelection("");
     };
-  }, [recipeId]);
+  }, [recipeId, onSelection]);
   return (
     <div className={css.eligible}>
       <label htmlFor="eligible-node">Eligible machines</label>
-      <select name="machine" id="eligible-node" required defaultValue="">
+      <select
+        name="machine"
+        id="eligible-node"
+        required
+        value={selected}
+        onChange={(event) => onSelection(event.target.value)}
+      >
         <option value="">
           {slots === undefined
             ? "Checking availability…"

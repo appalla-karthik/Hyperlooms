@@ -114,6 +114,12 @@ test("private digits only lists matching offers and downloads predictions", asyn
   const choices = modal.getByLabel("Eligible machines");
   await expect(choices).toContainText("Metal PC");
   await expect(choices).not.toContainText("Wrong recipe");
+  const queue = modal.getByRole("button", { name: "Queue workload" });
+  await expect(queue).toBeDisabled();
+  await choices.selectOption(nodeId);
+  await expect(queue).toBeEnabled();
+  await choices.selectOption("");
+  await expect(queue).toBeDisabled();
   await choices.selectOption(nodeId);
   await modal.locator("input[type=file]").setInputFiles({
     name: "bad.json",

@@ -8,9 +8,9 @@ Windows Intel UHD 620 linear run is separate evidence.
 | --- | --- | --- |
 | 0.18 | Automatic selection, model pin and local numerical check | A supported 64-bit desktop host with a working GPU driver |
 | 0.19 | Windows x64 CUDA and GPU OpenCL | NVIDIA driver or an Intel/AMD GPU OpenCL implementation |
-| 0.20 | Linux x64 CUDA, HIP and GPU OpenCL | NVIDIA driver, ROCm HIP with HIPRTC under /opt/rocm/lib, or a working GPU ICD |
+| 0.20 | Linux x64 CUDA, HIP and GPU OpenCL | glibc plus an NVIDIA driver, ROCm HIP with HIPRTC under /opt/rocm/lib, or a working GPU ICD |
 | 0.21 | Apple Silicon arm64 Metal | macOS with a working Metal device |
-| 0.22 | Linux arm64 CUDA, experimental Jetson path | Jetson OS with a compatible CUDA driver and PTX JIT |
+| 0.22 | Linux arm64 CUDA, experimental Jetson path | glibc-based Jetson OS with a compatible CUDA driver and PTX JIT |
 | 0.23 | Reviewed private offers, recipe-specific picker, inputs, replay and download | Matching API, MariaDB V12, web and provider builds |
 
 The worker uses installed driver libraries. No separate Python, CUDA SDK,
