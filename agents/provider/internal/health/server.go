@@ -51,6 +51,8 @@ type Server struct {
 	trialID           string
 	trialCancel       context.CancelFunc
 	trialStopping     bool
+	trialAccepted     bool
+	trialPauseID      string
 }
 
 type response struct {

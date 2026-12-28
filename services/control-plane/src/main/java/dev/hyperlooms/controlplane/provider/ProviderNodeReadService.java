@@ -27,8 +27,20 @@ public class ProviderNodeReadService {
                        gpu.model, gpu.verification_state, n.display_name,
                        (
                 """ + placement.eligibleRecipe() + """
-                       ) AS directml_recipe_id
+                       ) AS directml_recipe_id,
+                       h.finished, h.succeeded, h.canceled, h.interrupted, h.failed, h.last_success
                 FROM provider_nodes n
+                LEFT JOIN (
+                    SELECT a.node_id, COUNT(*) AS finished,
+                        SUM(CASE WHEN a.state = 'SUCCEEDED' THEN 1 ELSE 0 END) AS succeeded,
+                        SUM(CASE WHEN a.state = 'CANCELED' THEN 1 ELSE 0 END) AS canceled,
+                        SUM(CASE WHEN a.state IN ('LEASE_EXPIRED','NODE_LOST') THEN 1 ELSE 0 END) AS interrupted,
+                        SUM(CASE WHEN a.state = 'FAILED' THEN 1 ELSE 0 END) AS failed,
+                        MAX(CASE WHEN a.state = 'SUCCEEDED' THEN a.completed_at END) AS last_success
+                    FROM job_attempts a JOIN provider_nodes own ON own.id = a.node_id
+                    WHERE own.owner_subject = ? AND a.completed_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                    GROUP BY a.node_id
+                ) h ON h.node_id = n.id
                 LEFT JOIN provider_gpus gpu ON gpu.node_id = n.id AND gpu.gpu_uuid = (
                     SELECT gpu_uuid FROM provider_gpus
                     WHERE node_id = n.id ORDER BY reported_at DESC, gpu_uuid LIMIT 1
@@ -42,7 +54,10 @@ public class ProviderNodeReadService {
                 rs.getTimestamp("last_seen_at") == null ? null
                         : rs.getTimestamp("last_seen_at").toInstant(),
                 rs.getString("model"), rs.getString("verification_state"),
-                rs.getString("display_name"), rs.getObject("directml_recipe_id", java.util.UUID.class)),
-                placement.eligibilityParameter(), ownerSubject);
+                rs.getString("display_name"), rs.getObject("directml_recipe_id", java.util.UUID.class),
+                new ProviderNodeView.History(rs.getInt("finished"), rs.getInt("succeeded"),
+                        rs.getInt("canceled"), rs.getInt("interrupted"), rs.getInt("failed"),
+                        rs.getTimestamp("last_success") == null ? null : rs.getTimestamp("last_success").toInstant())),
+                placement.eligibilityParameter(), ownerSubject, ownerSubject);
     }
 }

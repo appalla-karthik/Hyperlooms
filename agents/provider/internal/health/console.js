@@ -397,6 +397,11 @@ function renderTrial() {
   if (!data?.trialSupported) return;
   renderRegistration();
   const active = Boolean(data.trialUntil);
+  const paused = Boolean(data.trialPauseId);
+  const pause = byId("pause-sharing");
+  pause.hidden = paused ? active : !active || !data.trialId || !data.controlPlane?.startsWith("https://");
+  pause.disabled = Boolean(data.trialStopping);
+  pause.textContent = paused ? "Resume" : data.trialAccepted ? "Pause after this job" : "Pause sharing";
   for (const id of ["stop-sharing", "stop-sharing-nav"]) {
     const button = byId(id);
     button.hidden = !active || !data.trialId;
@@ -410,7 +415,7 @@ function renderTrial() {
   byId("trial-vram").hidden = shared;
   byId("trial-vram").disabled = shared;
   document.querySelector('label[for="trial-vram"]').hidden = shared;
-  const eligible = data.connection === "connected" && data.ready && checkedAdapter && !active && (!shared || hosted);
+  const eligible = data.connection === "connected" && data.ready && checkedAdapter && !active && !paused && (!shared || hosted);
   byId("trial-form").hidden = !eligible;
   byId("circle-start").hidden = !hosted;
   byId("trial-start").title = "Only your own workspace";
@@ -422,7 +427,8 @@ function renderTrial() {
   );
   set(
     "trial-label",
-    data.trialStopping ? "Stopping…" : active ? "Allowed until " + new Date(data.trialUntil * 1000).toLocaleTimeString() : "Sharing off",
+    data.trialStopping ? "Stopping…" : paused ? (active ? "Finishing one job" : "Paused") :
+      active ? "Allowed until " + new Date(data.trialUntil * 1000).toLocaleTimeString() : "Sharing off",
   );
   if (hosted && lastJob && byId("trial-message").dataset.event !== lastJob.at) {
     byId("trial-message").dataset.event = lastJob.at;
@@ -430,7 +436,11 @@ function renderTrial() {
   }
   set(
     "trial-info",
-    active
+    paused && !data.trialStopping
+      ? active
+        ? "Only the accepted job can finish. Stop sharing cancels it now."
+        : "Sharing is off. Resume unlocks the controls. You still choose whether to allow a job."
+      : active
       ? hosted
         ? (data.trialStopping ? "Stopping local work and withdrawing the offer…" : lastJob?.message || "Requesting permission for this PC.")
         : "One DirectML job allowed. Stop sharing cancels this session and keeps the PC paired."
@@ -444,6 +454,24 @@ function renderTrial() {
           : "Connect to the workspace and pass the DirectML check on a Radeon RX or Intel UHD 620.",
   );
 }
+byId("pause-sharing").addEventListener("click", async () => {
+  const id = trialAgent?.trialPauseId || trialAgent?.trialId;
+  if (!id || trialAgent.trialStopping) return;
+  const action = trialAgent.trialPauseId ? "resume" : "pause";
+  byId("pause-sharing").disabled = true;
+  try {
+    const response = await fetch("/api/setup/trial/" + action, {
+      method: "POST",
+      headers: { "X-Hyperlooms-Action": action + "-sharing", "X-Hyperlooms-Trial": id },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) set("trial-message", await response.text());
+    await refresh();
+  } catch {
+    set("trial-message", "Change unconfirmed. Refresh status or use Stop sharing.");
+    byId("pause-sharing").disabled = false;
+  }
+});
 async function stopSharing() {
   const id = trialAgent?.trialId;
   if (!id || trialAgent.trialStopping) return;

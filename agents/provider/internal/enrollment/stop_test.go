@@ -17,6 +17,26 @@ import (
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
+func TestTerminalRetryLimits(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ code, attempts int }{{503, 3}, {403, 1}, {200, 1}} {
+		var count atomic.Int32
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			count.Add(1)
+			w.WriteHeader(tc.code)
+		}))
+		c := trialClient{origin: server.URL, client: server.Client(), node: "test", key: key}
+		_, err = c.terminal(t.Context(), trialPacket{}, "finish")
+		server.Close()
+		if err == nil || int(count.Load()) != tc.attempts {
+			t.Fatalf("HTTP %d: %d attempts, %v", tc.code, count.Load(), err)
+		}
+	}
+}
+
 func TestCirclePreparationKeepsPresenceWithoutAdvertising(t *testing.T) {
 	_, key, err := ed25519.GenerateKey(nil)
 	if err != nil {

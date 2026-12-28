@@ -366,6 +366,9 @@ class MariaDbPreviewIntegrationTest {
                 {"schemaVersion":1,"device":"directml","epochs":20,"weights":[1.758315],"bias":0.558448,"meanSquaredError":0.075109}
                 """.getBytes(StandardCharsets.UTF_8);
         assertThat(send("finish", output).status()).isEqualTo("stored");
+        assertThat(send("retry-finish", output).sha256()).isEqualTo(VerifiedResultService.sha256(output));
+        assertThat(machines.recentOwned(owner).get(0).history().succeeded()).isEqualTo(1);
+        assertThat(machines.recentOwned(subject)).isEmpty();
         assertThat(results.readOwned(receipt.jobId(), subject)).isEqualTo(output);
         assertThat(jobs.findOwned(receipt.jobId(), owner)).isEmpty();
         assertThatThrownBy(() -> results.readOwned(receipt.jobId(), owner))
@@ -502,12 +505,71 @@ class MariaDbPreviewIntegrationTest {
         assertThat(machines.recentOwned(owner).get(0).directMlRecipeId()).isNull();
     }
 
+    private static final byte[] VALID_OUTPUT = """
+                {"schemaVersion":1,"device":"directml","epochs":5,"weights":[1.99],"bias":0.01,"meanSquaredError":0.002}
+                """.getBytes(StandardCharsets.UTF_8);
+
+    @Test
+    void lostFirstUploadStillRequiresALiveLease() throws Exception {
+        UUID job = prepare();
+        assertThat(send("retry-finish", VALID_OUTPUT).status()).isEqualTo("stored");
+        assertThat(results.readOwned(job, owner)).isEqualTo(VALID_OUTPUT);
+    }
+
+    @Test
+    void disconnectedBusyProviderCannotUploadAfterExpiry() throws Exception {
+        UUID job = prepare();
+        jdbc.update("UPDATE gpu_leases SET expires_at = issued_at + INTERVAL 1 MICROSECOND WHERE id = ?", lease.leaseId());
+        assertThatThrownBy(() -> send("retry-finish", VALID_OUTPUT)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThat(expiry.expireNext()).isPresent();
+        assertThat(expiry.expireNext()).isEmpty();
+        assertThatThrownBy(() -> send("finish", VALID_OUTPUT)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThatThrownBy(() -> send("retry-finish", VALID_OUTPUT)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.RETRY_WAIT);
+        var machine = machines.recentOwned(owner).get(0);
+        assertThat(machine.directMlRecipeId()).isNull();
+        assertThat(machine.history().interrupted()).isEqualTo(1);
+        assertThat(machine.history().lastSuccess()).isNull();
+    }
+
+    // These two opt-in phases share only the simulated provider's request
+    // identity. Spring tears down the API and its connection pool in between.
+    private record RestartRequest(UUID job, UUID grant, HostedTrialService.Reply lease,
+            java.security.KeyPair key, long stamp) { }
+    private static RestartRequest pendingReceipt;
+
+    @Test
+    @org.junit.jupiter.api.Order(Integer.MAX_VALUE - 2)
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HYPERLOOMS_DISPOSABLE_CIRCLE_RESTART", matches = "true")
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @org.springframework.test.annotation.DirtiesContext
+    void commitBeforeRestart() throws Exception {
+        UUID job = prepare();
+        assertThat(send("finish", VALID_OUTPUT).status()).isEqualTo("stored");
+        pendingReceipt = new RestartRequest(job, grant, lease, key, stamp);
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(Integer.MAX_VALUE - 1)
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "HYPERLOOMS_DISPOSABLE_CIRCLE_RESTART", matches = "true")
+    void recoverReceiptAfterRestart() throws Exception {
+        RestartRequest pending = pendingReceipt;
+        pendingReceipt = null;
+        assertThat(pending).as("run the full disposable restart suite").isNotNull();
+        grant = pending.grant();
+        lease = pending.lease();
+        key = pending.key();
+        stamp = pending.stamp();
+        assertThat(send("retry-finish", VALID_OUTPUT).status()).isEqualTo("stored");
+        assertThat(results.readOwned(pending.job(), owner)).isEqualTo(VALID_OUTPUT);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_events WHERE aggregate_id = ? AND event_type = 'JOB_SUCCEEDED'",
+                Integer.class, pending.job())).isEqualTo(1);
+    }
+
     @Test
     void signedTrialStoresOneOwnerReadableResult() throws Exception {
         UUID job = prepare();
-        byte[] output = """
-                {"schemaVersion":1,"device":"directml","epochs":5,"weights":[1.99],"bias":0.01,"meanSquaredError":0.002}
-                """.getBytes(StandardCharsets.UTF_8);
+        byte[] output = VALID_OUTPUT;
         assertThat(send("finish", output).sha256()).isEqualTo(VerifiedResultService.sha256(output));
         assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.SUCCEEDED);
         assertThat(results.readOwned(job, owner)).isEqualTo(output);
@@ -515,6 +577,13 @@ class MariaDbPreviewIntegrationTest {
                 .isInstanceOf(VerifiedResultService.ResultUnavailableException.class);
         assertThat(machines.recentOwned(owner).get(0).directMlRecipeId()).isNull();
         assertThatThrownBy(() -> send("finish", output)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThat(send("retry-finish", output).sha256()).isEqualTo(VerifiedResultService.sha256(output));
+        byte[] altered = output.clone();
+        altered[0] ^= 1;
+        assertThatThrownBy(() -> send("retry-finish", altered)).isInstanceOf(LeaseExecutionDeniedException.class);
+        lease = new HostedTrialService.Reply("start", lease.leaseId(), lease.token() + 1, null, null);
+        assertThatThrownBy(() -> send("retry-finish", output)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThat(results.readOwned(job, owner)).isEqualTo(output);
     }
 
     @Test
@@ -535,7 +604,9 @@ class MariaDbPreviewIntegrationTest {
         assertThat(send("stop", null).status()).isEqualTo("stopped");
         assertThatThrownBy(() -> send("renew", null)).isInstanceOf(LeaseExecutionDeniedException.class);
         assertThatThrownBy(() -> send("finish", file)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThatThrownBy(() -> send("retry-finish", VALID_OUTPUT)).isInstanceOf(LeaseExecutionDeniedException.class);
         expiry.expireNext();
+        assertThat(machines.recentOwned(owner).get(0).history().canceled()).isEqualTo(1);
         assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.CANCELED);
     }
 

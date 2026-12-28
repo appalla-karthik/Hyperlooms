@@ -61,7 +61,11 @@ func TestTrialRequiresLocalConsentAndCheckedConnectedGPU(t *testing.T) {
 	check(origin, body, 409)
 	stop := func(from, action, id string, expected int) {
 		t.Helper()
-		req := httptest.NewRequest(http.MethodPost, origin+"/api/setup/trial/stop", nil)
+		path := "stop"
+		if action == "pause-sharing" || action == "resume-sharing" {
+			path = strings.TrimSuffix(action, "-sharing")
+		}
+		req := httptest.NewRequest(http.MethodPost, origin+"/api/setup/trial/"+path, nil)
 		req.RemoteAddr = "127.0.0.1:12345"
 		req.Header.Set("Origin", from)
 		req.Header.Set("X-Hyperlooms-Action", action)
@@ -89,6 +93,36 @@ func TestTrialRequiresLocalConsentAndCheckedConnectedGPU(t *testing.T) {
 	stop(origin, "stop-sharing", id, 409)
 	if s.consoleStatus().TrialUntil != 0 || len(trials) != 0 {
 		t.Fatal("unexpected retained consent")
+	}
+	for _, accepted := range []bool{false, true} {
+		check(origin, body, 202)
+		active := <-trials
+		current := s.consoleStatus().TrialID
+		stop("http://example.invalid", "pause-sharing", current, 403)
+		stop(origin, "pause-sharing", id, 409)
+		if accepted && !active.AcceptLease() {
+			t.Fatal("failed to accept current lease")
+		}
+		stop(origin, "pause-sharing", current, 202)
+		snap := s.consoleStatus()
+		if snap.TrialPauseID == "" || snap.TrialAccepted != accepted || active.AcceptLease() || (active.Consent.Err() == nil) != accepted {
+			t.Fatal("pause must drain only a previously accepted job")
+		}
+		stop(origin, "resume-sharing", snap.TrialPauseID, 409)
+		if accepted {
+			stop(origin, "stop-sharing", current, 202)
+			if active.Consent.Err() == nil {
+				t.Fatal("stop must override drain")
+			}
+		}
+		active.Done()
+		check(origin, body, 409)
+		stop(origin, "resume-sharing", current, 409)
+		stop("http://example.invalid", "resume-sharing", snap.TrialPauseID, 403)
+		stop(origin, "resume-sharing", snap.TrialPauseID, 202)
+		if len(trials) != 0 || s.consoleStatus().TrialUntil != 0 || active.AcceptLease() {
+			t.Fatal("resume created consent")
+		}
 	}
 	zero := strings.Replace(body, ":4", ":0", 1)
 	check(origin, zero, 400)

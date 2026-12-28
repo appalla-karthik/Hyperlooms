@@ -92,11 +92,37 @@ func (c *trialClient) send(ctx context.Context, p trialPacket, action string) (t
 	}
 	defer res.Body.Close()
 	response, err := io.ReadAll(io.LimitReader(res.Body, 65537))
+	if res.StatusCode == 502 || res.StatusCode == 503 || res.StatusCode == 504 ||
+		(res.StatusCode == http.StatusOK && err != nil) {
+		return out, errHosted
+	}
 	if err != nil || res.StatusCode != http.StatusOK || len(response) > 65536 || json.Unmarshal(response, &out) != nil {
 		return out, errTrial
 	}
 	c.heartbeat()
 	return out, nil
+}
+
+// Retry terminal messages only, with a fresh signature over the same grant,
+// lease, fencing token and bytes. Never replay pickup or execution.
+func (c *trialClient) terminal(ctx context.Context, p trialPacket, action string) (trialReply, error) {
+	if action != "finish" && action != "stop" {
+		return trialReply{}, errTrial
+	}
+	for attempt := 0; ; attempt++ {
+		reply, err := c.send(ctx, p, action)
+		if !errors.Is(err, errHosted) || attempt >= 2 {
+			return reply, err
+		}
+		if action == "finish" {
+			action = "retry-finish"
+		}
+		select {
+		case <-ctx.Done():
+			return trialReply{}, ctx.Err()
+		case <-time.After(time.Duration(1<<attempt) * 250 * time.Millisecond):
+		}
+	}
 }
 
 type runDirectML func(context.Context, []byte, string, string, string, time.Duration, func(context.Context) error) ([]byte, error)
@@ -172,19 +198,24 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	id[8] = (id[8] & 63) | 128
 	grantID := fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 	p := trialPacket{Circle: grant.Circle, Driver: grant.Driver, Runtime: grant.Runtime, Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.TrialDigest(grant.Model)}
+	withdraw := false
 	// A canceled poll may already have reserved a job. Withdraw the signed
 	// grant even if we never received a lease. Never include the result.
 	defer func() {
-		if grant.Consent == nil || grant.Consent.Err() == nil || runErr == nil {
+		if runErr == nil {
 			return
 		}
-		stop, release := context.WithTimeout(parent, 4*time.Second)
+		interrupted := ctx.Err() != nil || (grant.Consent != nil && grant.Consent.Err() != nil)
+		if !interrupted && !errors.Is(runErr, errHosted) && !withdraw {
+			return
+		}
+		stop, release := context.WithTimeout(context.WithoutCancel(parent), 4*time.Second)
 		defer release()
 		p.Result, p.Hash = nil, ""
-		ack, err := c.send(stop, p, "stop")
+		ack, err := c.terminal(stop, p, "stop")
 		if err != nil || ack.Status != "stopped" {
 			runErr = errors.New("Stopped locally. Server confirmation unavailable. Check Job activity.")
-		} else {
+		} else if interrupted {
 			runErr = errors.New("Sharing stopped. Check Job activity for any result already submitted.")
 		}
 	}()
@@ -192,6 +223,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	if err != nil {
 		return err
 	}
+	withdraw = true
 	if reply.Status != "waiting" {
 		return errTrial
 	}
@@ -218,11 +250,15 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 		return errTrial
 	}
 	p.Lease, p.Token = reply.Lease, reply.Token
+	if ctx.Err() != nil || (grant.AcceptLease != nil && !grant.AcceptLease()) {
+		return errTrial
+	}
 	event("Job received. Rechecking the approved GPU.")
 	output, err := c.execute(ctx, p, reply.Input, run, interval, event)
 	if err != nil {
 		if ctx.Err() == nil && (grant.Consent == nil || grant.Consent.Err() == nil) {
-			_, _ = c.send(ctx, p, "fail")
+			ack, failErr := c.send(ctx, p, "fail")
+			withdraw = failErr != nil || ack.Status != "ok"
 		}
 		return err
 	}
@@ -230,7 +266,8 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 		return errTrial
 	}
 	p.Result, p.Hash = output, digest(output)
-	ack, err := c.send(ctx, p, "finish")
+	event("Confirming the result with the workspace. The job will not run again.")
+	ack, err := c.terminal(ctx, p, "finish")
 	if err != nil || ack.Status != "stored" || ack.Hash != p.Hash {
 		return errors.New("Result storage was not confirmed. Check Job activity before retrying.")
 	}

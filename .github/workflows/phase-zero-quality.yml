@@ -46,6 +46,8 @@ jobs:
           HYPERLOOMS_DATABASE_URL: jdbc:mariadb://127.0.0.1:23316/hl_core
           HYPERLOOMS_DATABASE_USER: hl_coreuser
           HYPERLOOMS_DATABASE_PASSWORD: ci-disposable-only
+          HYPERLOOMS_DISPOSABLE_CIRCLE_RACE: "true"
+          HYPERLOOMS_DISPOSABLE_CIRCLE_RESTART: "true"
         run: bash ./gradlew --no-daemon integrationTest --tests '*MariaDbPreviewIntegrationTest'
 
   provider-agent:

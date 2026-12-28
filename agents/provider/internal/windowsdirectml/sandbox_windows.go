@@ -170,9 +170,22 @@ func (b *circleBox) stage(ctx context.Context, source string) error {
 		if err != nil {
 			return err
 		}
-		_, copyErr := io.CopyN(out, in, info.Size())
+		_, copyErr := io.CopyN(out, stagingReader{ctx, in}, info.Size())
 		return errors.Join(copyErr, out.Close())
 	})
+}
+
+// Check cancellation between chunks, including inside large runtime DLLs.
+type stagingReader struct {
+	ctx context.Context
+	src io.Reader
+}
+
+func (r stagingReader) Read(buf []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.src.Read(buf)
 }
 
 // SECURITY_CAPABILITIES, with no network, device or filesystem capabilities.

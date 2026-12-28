@@ -25,12 +25,15 @@ type consoleSnapshot struct {
 	TrialUntil         int64  `json:"trialUntil"`
 	TrialID            string `json:"trialId,omitempty"`
 	TrialStopping      bool   `json:"trialStopping"`
+	TrialPauseID       string `json:"trialPauseId,omitempty"`
+	TrialAccepted      bool   `json:"trialAccepted"`
 	RecipeDigest       string `json:"recipeDigest,omitempty"`
 }
 
 func (s *Server) consoleStatus() consoleSnapshot {
 	s.trialMu.Lock()
 	data := consoleSnapshot{Snapshot: s.state.Get(), TrialSupported: s.trials != nil, TrialUntil: s.trialUntil.Load(), TrialID: s.trialID, TrialStopping: s.trialStopping}
+	data.TrialPauseID, data.TrialAccepted = s.trialPauseID, s.trialAccepted
 	s.trialMu.Unlock()
 	data.CanChangeWorkspace = s.onActivated != nil && data.NodeID != "" && data.ControlPlane == config.HostedOrigin
 	if data.TrialSupported {
@@ -56,6 +59,45 @@ func (s *Server) stopTrial(w http.ResponseWriter, r *http.Request) {
 	}
 	s.trialStopping = true
 	s.trialCancel()
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) pauseTrial(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) || r.Header.Get("X-Hyperlooms-Action") != "pause-sharing" {
+		http.Error(w, "Same-origin pause required.", http.StatusForbidden)
+		return
+	}
+	s.trialMu.Lock()
+	defer s.trialMu.Unlock()
+	if s.state.Get().ControlPlane != config.HostedOrigin || s.trialCancel == nil || s.trialStopping ||
+		s.trialPauseID != "" || r.Header.Get("X-Hyperlooms-Trial") != s.trialID {
+		http.Error(w, "Sharing session changed. Refresh status.", http.StatusConflict)
+		return
+	}
+	s.trialPauseID = rand.Text()
+	if !s.trialAccepted {
+		s.trialStopping = true
+		s.trialCancel()
+		s.state.JobEvent("Paused. Withdrawing the unused offer.")
+	} else {
+		s.state.JobEvent("Paused. Finishing the accepted job only.")
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) resumeTrial(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) || r.Header.Get("X-Hyperlooms-Action") != "resume-sharing" {
+		http.Error(w, "Same-origin resume required.", http.StatusForbidden)
+		return
+	}
+	s.trialMu.Lock()
+	defer s.trialMu.Unlock()
+	if s.trialCancel != nil || s.trialPauseID == "" || r.Header.Get("X-Hyperlooms-Trial") != s.trialPauseID {
+		http.Error(w, "Pause changed or work is still active. Refresh status.", http.StatusConflict)
+		return
+	}
+	s.trialPauseID = ""
+	s.state.JobEvent("Ready for a new request. Sharing is still off.")
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -113,11 +155,24 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 	deadline := time.Now().Add(15 * time.Minute)
 	s.trialMu.Lock()
 	defer s.trialMu.Unlock()
+	if s.trialPauseID != "" {
+		http.Error(w, "Resume before allowing a new job.", http.StatusConflict)
+		return
+	}
 	consent, cancel := context.WithCancel(context.Background())
 	id := rand.Text()
 	s.trialID, s.trialCancel = id, cancel
 	s.trialUntil.Store(deadline.Unix())
 	grant := config.Trial{Consent: consent, Circle: input.Circle, Driver: report.DriverVersion, Runtime: report.TorchVersion + "/" + report.DirectMLVersion, Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
+		AcceptLease: func() bool {
+			s.trialMu.Lock()
+			defer s.trialMu.Unlock()
+			if s.trialID != id || s.trialPauseID != "" || s.trialStopping || s.trialAccepted || consent.Err() != nil || !time.Now().Before(deadline) {
+				return false
+			}
+			s.trialAccepted = true
+			return true
+		},
 		Done: func() {
 			s.trialMu.Lock()
 			defer s.trialMu.Unlock()
@@ -126,6 +181,7 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 			}
 			cancel()
 			s.trialID, s.trialCancel, s.trialStopping = "", nil, false
+			s.trialAccepted = false
 			s.state.JobEvent("Sharing is off. This PC stays paired.")
 			s.trialUntil.Store(0)
 		}}

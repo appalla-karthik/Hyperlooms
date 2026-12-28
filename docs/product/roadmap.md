@@ -2,11 +2,11 @@
 
 Each phase closes when its acceptance checks pass.
 
-**0.13 in development.** The first reliability work covers withdrawal of a
-single offer, local execution cancellation and rejection of late results.
-The [Windows Circle isolation experiment](../development/circle-isolation.md)
-starts before expanding the network. Qualification on physical GPUs, pause
-and drain, controlled retries and recovery evidence are still open.
+**0.13 in development.** Hosted sessions support pause, drain, emergency
+stop, fenced cancellation and bounded result confirmation. Owners can
+inspect 30 days of finished attempts. The [Windows Circle isolation
+experiment](../development/circle-isolation.md) still needs physical GPU
+qualification and a real cross-account rehearsal before expanding the network.
 
 ## From private pairing to a shared pool
 

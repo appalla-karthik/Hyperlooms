@@ -36,6 +36,7 @@ test("Circle sharing requires membership and keeps an explicit GPU pin", async (
     offers: [] as { id: string; model: string; vram: number }[],
   };
   const posts: Record<string, string>[] = [];
+  let outage = false;
   await page.route("**/api/console/**", async (route) => {
     if (route.request().url().endsWith("/reviews"))
       return route.fulfill({
@@ -60,6 +61,7 @@ test("Circle sharing requires membership and keeps an explicit GPU pin", async (
       }
       return route.fulfill({ json: { status: board.membership } });
     }
+    if (outage) return route.fulfill({ status: 503 });
     return route.fulfill({ json: board });
   });
   await page.context().addCookies([
@@ -77,6 +79,13 @@ test("Circle sharing requires membership and keeps an explicit GPU pin", async (
   await page.getByText("Review memberships", { exact: false }).click();
   await page.getByText("Approve member").click();
   await page.getByLabel("Circle GPU").selectOption(id);
+  outage = true;
+  await page.getByRole("button", { name: "Refresh Circle" }).click();
+  await expect(page.getByText(/Could not refresh Circle/)).toBeVisible();
+  await expect(page.getByText("Run Circle sample")).toHaveCount(0);
+  outage = false;
+  await page.getByRole("button", { name: "Refresh Circle" }).click();
+  await expect(page.getByLabel("Circle GPU")).toHaveValue(id);
   await page.getByText("Run Circle sample").click();
   await page.getByText("Retry same request").click();
   await expect(
@@ -192,6 +201,14 @@ test("a machine-specific job stays on the selected PC and displays its returned 
     gpuModel: "RX 6500M",
     gpuVerificationState: "VERIFIED",
     directMlRecipeId: recipeId,
+    history: {
+      completed: 3,
+      succeeded: 2,
+      canceled: 0,
+      interrupted: 1,
+      failed: 0,
+      lastSuccess: new Date().toISOString(),
+    },
   };
   let state = "";
   let submitted: unknown;
@@ -260,6 +277,11 @@ test("a machine-specific job stays on the selected PC and displays its returned 
   );
   await page.goto("/console#machines");
   const send = page.getByRole("button", { name: "Send job" });
+  await page
+    .getByText(/Compute Passport/)
+    .first()
+    .click();
+  await expect(page.getByText(/2 succeeded out of 3/).first()).toBeVisible();
   await expect(send).toHaveCount(1);
   await send.click();
   const modal = page.getByRole("dialog");
@@ -285,6 +307,53 @@ test("a machine-specific job stays on the selected PC and displays its returned 
   expect(
     await page.evaluate(() => document.body.scrollWidth <= innerWidth),
   ).toBe(true);
+});
+
+test("a lost stop reply refreshes the job and terminal status wins", async ({
+  page,
+}) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_BASE_URL), "Local preview only");
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  const jobId = "11223344-0000-4000-8000-000000000001";
+  const now = new Date().toISOString();
+  const job = {
+    jobId,
+    recipeId: "r1",
+    state: "RUNNING",
+    stopRequested: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await page.route("**/api/console", (route) =>
+    route.fulfill({ json: { recipes: [], jobs: [job] } }),
+  );
+  await page.route("**/api/console/jobs/" + jobId + "/cancel", (route) => {
+    job.stopRequested = true;
+    return route.abort();
+  });
+  await page.goto("/console#jobs");
+  await page.getByText("11223344", { exact: true }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Cancel job" }).click();
+  await expect(page.getByText("Stopping", { exact: true })).toBeVisible();
+  await expect(page.getByText("Cancel job")).toHaveCount(0);
+  job.state = "CANCELED";
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(
+    page
+      .getByText("canceled", { exact: true })
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
+  await expect(page.getByText("Stopping", { exact: true })).toHaveCount(0);
 });
 
 test("requester console explains its gated state without leaking a fake job", async ({

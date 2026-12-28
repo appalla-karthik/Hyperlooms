@@ -19,8 +19,9 @@ import (
 )
 
 func TestHostedTrial(t *testing.T) {
-	for _, mode := range []string{"success", "intel", "circle", "custom", "tamper", "stop", "reject", "upload"} {
+	for _, mode := range []string{"success", "intel", "circle", "custom", "tamper", "stop", "reject", "upload", "lost-reply", "pause", "lost-poll"} {
 		t.Run(mode, func(t *testing.T) {
+			var withdrawals, retries atomic.Int32
 			pub, priv, err := ed25519.GenerateKey(rand.Reader)
 			if err != nil {
 				t.Fatal(err)
@@ -69,6 +70,10 @@ func TestHostedTrial(t *testing.T) {
 					}
 					reply.Status = "waiting"
 				case "poll":
+					if mode == "lost-poll" {
+						w.WriteHeader(502)
+						return
+					}
 					reply = trialReply{Status: "start", Lease: lease, Token: 7, Input: input, Hash: digest(input)}
 					if mode == "tamper" {
 						reply.Hash = "bad"
@@ -81,9 +86,27 @@ func TestHostedTrial(t *testing.T) {
 						return
 					}
 				case "fail":
+				case "stop":
+					if (mode != "pause" && mode != "lost-poll" && mode != "custom" && mode != "tamper" && mode != "upload") || p.Result != nil || p.Hash != "" {
+						t.Error("unexpected withdrawal")
+					}
+					if withdrawals.Add(1) == 1 {
+						w.WriteHeader(503)
+						return
+					}
+					reply.Status = "stopped"
+				case "retry-finish":
+					if mode != "lost-reply" || retries.Add(1) != 1 || !stored.Load() || p.Lease != lease || p.Token != 7 || string(p.Result) != string(output) || p.Hash != digest(output) {
+						t.Error("incorrect completion replay")
+					}
+					reply.Status, reply.Hash = "stored", p.Hash
 				case "finish":
 					if !running.Load() || p.Lease != lease || p.Token != 7 || string(p.Result) != string(output) || p.Hash != digest(output) || stored.Swap(true) {
 						t.Error("invalid result")
+					}
+					if mode == "lost-reply" {
+						w.WriteHeader(504)
+						return
 					}
 					reply.Status = "stored"
 					if mode != "upload" {
@@ -126,11 +149,15 @@ func TestHostedTrial(t *testing.T) {
 					return &windowsdirectml.CircleWorker{Run: runner, Close: func() error { closed = true; return nil }}, nil
 				}
 			}
+			grant.AcceptLease = func() bool { return mode != "pause" }
 			err = c.run(context.Background(), grant, func(string) {}, native, 20*time.Millisecond)
 			if closed != (scope != "") {
 				t.Fatal("unexpected sandbox cleanup")
 			}
-			if (err == nil) != (mode == "success" || mode == "circle" || mode == "intel") || ended != 1 || (calls == 0) != (mode == "reject" || mode == "custom" || mode == "tamper") || calls > 1 || stored.Load() != (mode == "success" || mode == "circle" || mode == "intel" || mode == "upload") {
+			success := mode == "success" || mode == "circle" || mode == "intel" || mode == "lost-reply"
+			withdrawn := mode == "pause" || mode == "lost-poll" || mode == "custom" || mode == "tamper" || mode == "upload"
+			skipped := (withdrawn && mode != "upload") || mode == "reject"
+			if (err == nil) != success || ended != 1 || (calls == 0) != skipped || calls > 1 || stored.Load() != (success || mode == "upload") || (withdrawals.Load() == 2) != withdrawn || (retries.Load() == 1) != (mode == "lost-reply") {
 				t.Fatalf("unexpected err=%v calls=%d ended=%d stored=%t", err, calls, ended, stored.Load())
 			}
 		})

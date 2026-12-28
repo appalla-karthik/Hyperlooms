@@ -97,7 +97,10 @@ public class HostedTrialService {
                 runtime.advanceAuthorized(node, p.leaseId(), action, () -> current(node, p));
                 yield Reply.status("ok");
             }
-            case "finish" -> {
+            case "finish", "retry-finish" -> {
+                if ("retry-finish".equals(p.action()) && alreadyStored(node, p)) {
+                    yield new Reply("stored", null, 0, null, p.sha256());
+                }
                 results.completeAuthorized(node, p.leaseId(), p.result(), p.sha256(), () -> {
                     var candidate = current(node, p);
                     if (p.circle() != null || JobPlacement.INTEL_DIGEST.equals(p.digest())) {
@@ -171,6 +174,26 @@ public class HostedTrialService {
                       AND pa.provider = n.owner_subject AND pa.requester = j.requester_subject
                 )))
             """;
+
+    // A lost response can hide a committed finish. A receipt never reopens a
+    // lease or emits another success. Uncommitted uploads still need a live lease.
+    private boolean alreadyStored(UUID node, Packet p) {
+        if (p.result() == null || !VerifiedResultService.sha256(p.result()).equals(p.sha256())) {
+            throw new LeaseExecutionDeniedException();
+        }
+        var hashes = jdbc.queryForList("""
+                SELECT j.result_sha256 FROM hosted_trials t JOIN provider_nodes n ON n.id = t.node_id
+                """ + BOUND_JOB + """
+                JOIN workload_recipes r ON r.id = j.recipe_id
+                JOIN job_attempts a ON a.job_id = j.id AND a.node_id = n.id
+                JOIN gpu_leases l ON l.attempt_id = a.id AND l.node_id = n.id AND l.gpu_uuid = t.gpu_uuid
+                WHERE t.node_id = ? AND t.grant_id = ? AND t.gpu_uuid = ? AND r.image_digest = ?
+                  AND l.id = ? AND l.fencing_token = ? AND l.state = 'COMPLETED'
+                  AND a.state = 'SUCCEEDED' AND j.state = 'SUCCEEDED' AND j.stop_requested_at IS NULL
+                  AND j.result_size_bytes = ? FOR UPDATE
+                """, String.class, node, p.grantId(), p.gpu(), p.digest(), p.leaseId(), p.token(), p.result().length);
+        return hashes.size() == 1 && p.sha256().equals(hashes.get(0));
+    }
 
     private Reply poll(UUID node, Packet p) {
         if (jdbc.update("""

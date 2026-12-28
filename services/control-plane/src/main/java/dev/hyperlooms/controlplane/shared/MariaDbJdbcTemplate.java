@@ -24,6 +24,7 @@ public class MariaDbJdbcTemplate extends JdbcTemplate {
         return sql.replace("clock_timestamp()", "SYSDATE(6)")
                 .replace("CURRENT_TIMESTAMP", "CURRENT_TIMESTAMP(6)")
                 .replace("INTERVAL '90 seconds'", "INTERVAL 90 SECOND")
+                .replace("INTERVAL '30 days'", "INTERVAL 30 DAY")
                 .replace("INTERVAL '2 minutes'", "INTERVAL 2 MINUTE")
                 .replace("(? * INTERVAL '1 second')", "INTERVAL ? SECOND")
                 .replace("jsonb_build_object(", "JSON_OBJECT(")

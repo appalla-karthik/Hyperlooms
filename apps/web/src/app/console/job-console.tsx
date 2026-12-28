@@ -25,6 +25,16 @@ type Job = {
 };
 type Snapshot = { recipes: Recipe[]; jobs: Job[] };
 
+const cancellable = new Set([
+  "CREATED",
+  "QUEUED",
+  "RETRY_WAIT",
+  "LEASED",
+  "STARTING",
+  "RUNNING",
+  "UPLOADING_RESULTS",
+]);
+
 const example = JSON.stringify(
   {
     schemaVersion: 1,
@@ -66,43 +76,55 @@ export function JobConsole({
   const [message, setMessage] = useState("");
   const [loadMessage, setLoadMessage] = useState("");
 
-  const refreshing = useRef(false);
-  const refresh = useCallback(async () => {
-    if (refreshing.current) return;
-    refreshing.current = true;
-    let expired = false;
-    try {
-      const response = await fetch("/api/console", { cache: "no-store" });
-      expired = response.status === 401;
-      if (!response.ok)
-        throw new Error(
-          expired
-            ? "Session expired. Sign in again."
-            : "Reconnecting to job activity…",
+  const refreshing = useRef<AbortController | null>(null);
+  const refresh = useCallback(
+    async (replace = false) => {
+      if (refreshing.current && !replace) return;
+      refreshing.current?.abort();
+      const request = new AbortController();
+      refreshing.current = request;
+      let expired = false;
+      try {
+        const response = await fetch("/api/console", {
+          cache: "no-store",
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(15000)]),
+        });
+        expired = response.status === 401;
+        if (!response.ok)
+          throw new Error(
+            expired
+              ? "Session expired. Sign in again."
+              : "Reconnecting to job activity…",
+          );
+        const next = (await response.json()) as Snapshot;
+        if (request.signal.aborted) return;
+        setSnapshot(next);
+        setLoadError(false);
+        setLoadMessage("");
+        onOverview?.(summarizeJobs(next));
+        setRecipeId((current) =>
+          next.recipes.some((r) => r.recipeId === current)
+            ? current
+            : next.recipes[0]?.recipeId || "",
         );
-      const next = (await response.json()) as Snapshot;
-      setSnapshot(next);
-      setLoadError(false);
-      setLoadMessage("");
-      onOverview?.(summarizeJobs(next));
-      setRecipeId((current) =>
-        next.recipes.some((r) => r.recipeId === current)
-          ? current
-          : next.recipes[0]?.recipeId || "",
-      );
-    } catch (error) {
-      setSnapshot({ recipes: [], jobs: [] });
-      setRecipeId("");
-      setLoadError(true);
-      onOverview?.(null, expired);
-      setLoadMessage(
-        error instanceof Error ? error.message : "Could not load jobs",
-      );
-    } finally {
-      refreshing.current = false;
-      setLoading(false);
-    }
-  }, [onOverview]);
+      } catch (error) {
+        if (request.signal.aborted) return;
+        setSnapshot({ recipes: [], jobs: [] });
+        setRecipeId("");
+        setLoadError(true);
+        onOverview?.(null, expired);
+        setLoadMessage(
+          error instanceof Error ? error.message : "Could not load jobs",
+        );
+      } finally {
+        if (refreshing.current === request) {
+          refreshing.current = null;
+          setLoading(false);
+        }
+      }
+    },
+    [onOverview],
+  );
 
   useEffect(() => {
     const update = () => {
@@ -113,6 +135,8 @@ export function JobConsole({
     const timer = window.setInterval(update, 10000);
     return () => {
       document.removeEventListener("visibilitychange", update);
+      refreshing.current?.abort();
+      refreshing.current = null;
       window.clearTimeout(initial);
       window.clearInterval(timer);
     };
@@ -174,19 +198,22 @@ export function JobConsole({
     try {
       const response = await fetch(`/api/console/jobs/${jobId}/cancel`, {
         method: "POST",
+        signal: AbortSignal.timeout(15000),
       });
       const result = (await response.json()) as { state?: string };
       setMessage(
         response.ok
           ? result.state === "CANCELED"
             ? `Job ${jobId} canceled.`
-            : `Stop requested for job ${jobId}. Active work is fenced and will be reconciled.`
-          : "Cancellation is unavailable for this job state.",
+            : `Stop requested for job ${jobId}. Waiting for final status.`
+          : response.status === 409
+            ? "Job state changed. Check its latest status."
+            : "Stop unconfirmed. Check the job and retry if still active.",
       );
-      await refresh();
     } catch {
-      setMessage("Could not contact the control plane to stop this job.");
+      setMessage("Stop unconfirmed. Check the job and retry if still active.");
     } finally {
+      await refresh(true);
       setBusy(false);
     }
   }
@@ -486,6 +513,8 @@ export function JobConsole({
               {rows.map((job) => {
                 const open = expanded === job.jobId;
                 const state = job.state.toLowerCase().replaceAll("_", " ");
+                const stopping =
+                  job.stopRequested && cancellable.has(job.state);
                 return (
                   <div key={job.jobId} className={styles.job}>
                     <button
@@ -506,7 +535,7 @@ export function JobConsole({
                       </span>
                       <span className={styles.badge} data-state={job.state}>
                         <i />
-                        {job.stopRequested ? "Stopping" : state}
+                        {stopping ? "Stopping" : state}
                       </span>
                       <time dateTime={job.createdAt}>
                         {new Date(job.createdAt).toLocaleDateString(undefined, {
@@ -529,12 +558,25 @@ export function JobConsole({
                         {job.targetNodeId && (
                           <code>Target PC · {job.targetNodeId}</code>
                         )}
-                        {job.targetNodeId && job.state === "QUEUED" && (
+                        {stopping && (
                           <small>
-                            Waiting for this PC. No other machine can take this
-                            job.
+                            Stop requested. The server will reject late results.
                           </small>
                         )}
+                        {job.state === "RETRY_WAIT" && !stopping && (
+                          <small>
+                            The lease expired. Check the provider before
+                            starting a new job.
+                          </small>
+                        )}
+                        {job.targetNodeId &&
+                          job.state === "QUEUED" &&
+                          !stopping && (
+                            <small>
+                              Waiting for this PC. No other machine can take
+                              this job.
+                            </small>
+                          )}
                         <small>
                           Updated {new Date(job.updatedAt).toLocaleString()}
                         </small>
@@ -549,31 +591,20 @@ export function JobConsole({
                             Download verified artifact <Icon name="arrow" />
                           </a>
                         )}
-                        {!job.stopRequested &&
-                          [
-                            "CREATED",
-                            "QUEUED",
-                            "RETRY_WAIT",
-                            "LEASED",
-                            "STARTING",
-                            "RUNNING",
-                            "UPLOADING_RESULTS",
-                          ].includes(job.state) && (
-                            <button
-                              className={styles.danger}
-                              disabled={busy}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    "Cancel job " + job.jobId + "?",
-                                  )
-                                )
-                                  void cancel(job.jobId);
-                              }}
-                            >
-                              Cancel job
-                            </button>
-                          )}
+                        {!job.stopRequested && cancellable.has(job.state) && (
+                          <button
+                            className={styles.danger}
+                            disabled={busy}
+                            onClick={() => {
+                              if (
+                                window.confirm("Cancel job " + job.jobId + "?")
+                              )
+                                void cancel(job.jobId);
+                            }}
+                          >
+                            Cancel job
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

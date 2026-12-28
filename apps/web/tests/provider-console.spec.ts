@@ -79,6 +79,7 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
   const submissions: unknown[] = [];
   let offline = false;
   let consent: unknown;
+  let paused = false;
   let passed = false;
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -103,6 +104,8 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
             trialSupported: true,
             trialUntil: consent ? Math.floor(Date.now() / 1000) + 900 : 0,
             trialId: consent ? "current-offer" : undefined,
+            trialAccepted: Boolean(consent),
+            trialPauseId: paused ? "current-pause" : undefined,
             connection: paired ? "connected" : "not_configured",
             nodeId: paired ? "test-node" : undefined,
             gpus: [],
@@ -151,6 +154,17 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
             report: { localGpuSmokePass: false, checks: [] },
           },
         });
+      case "/api/setup/trial/pause":
+      case "/api/setup/trial/resume":
+        expect(request.method()).toBe("POST");
+        expect(request.headers()["x-hyperlooms-action"]).toBe(
+          paused ? "resume-sharing" : "pause-sharing",
+        );
+        expect(request.headers()["x-hyperlooms-trial"]).toBe(
+          paused ? "current-pause" : "current-offer",
+        );
+        paused = !paused;
+        return route.fulfill({ status: 202 });
       case "/api/setup/trial/stop":
         expect(request.method()).toBe("POST");
         expect(request.headers()["x-hyperlooms-action"]).toBe("stop-sharing");
@@ -218,7 +232,12 @@ test("provider distinguishes pairing, GPU readiness and loss of the local agent"
     vramGiB: 4,
   });
   await expect(page.locator("#trial-form")).toBeHidden();
+  await page.getByRole("button", { name: "Pause after this job" }).click();
+  await expect(page.locator("#trial-label")).toHaveText("Finishing one job");
   await page.locator("#stop-sharing").click();
+  await expect(page.locator("#trial-label")).toHaveText("Paused");
+  await expect(page.locator("#trial-form")).toBeHidden();
+  await page.getByRole("button", { name: "Resume" }).click();
   await expect(page.locator("#trial-label")).toHaveText("Sharing off");
   await expect(page.locator("#stop-sharing")).toBeHidden();
   await expect(connection).toHaveText("Connected");

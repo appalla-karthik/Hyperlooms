@@ -36,10 +36,11 @@ only a label. Membership decisions are revision-checked and recorded in
    to register hardware and obtain a GPU approval.
 4. On B's PC, open **Compatibility** after the local check passes. Choose
    **Allow one Circle sample** and read the confirmation. **Allow one job**
-   still reserves the PC for its own workspace. Use **Stop agent** to stop
-   sharing. The 0.12 worker runs under the Windows user without a sandbox.
-   The [0.13 development agent](circle-isolation.md) requires a successful
-   AppContainer check for Circle samples and adds **Stop sharing**.
+   still reserves the PC for its own workspace and runs natively. Use the
+   [0.13 development agent](circle-isolation.md) on Windows x64 for this
+   rehearsal. Check the version first. Older clients can run Circle work
+   without isolation. Test **Pause sharing** and **Stop sharing** on
+   separate offers.
 5. A opens **Machines → Preview Circle**. Choose automatic selection or
    select a specific offer by its temporary ID. **Run Circle sample** sends
    a server-generated linear regression sample with 20 rounds. A can see
@@ -76,6 +77,19 @@ two independent transactions can race. Set
 `HYPERLOOMS_DISPOSABLE_CIRCLE_RACE=true` only against a fresh disposable
 test database and discard it after the run. Browser tests use simulated
 API responses. A real two-account GPU run remains a separate release check.
+
+For restart recovery set `HYPERLOOMS_DISPOSABLE_CIRCLE_RESTART=true` in the
+same disposable environment and run the entire `MariaDbPreviewIntegrationTest`
+class. It commits a result, rebuilds the Spring application context and
+connection pool, then asks for the receipt again. Verify one success event
+and identical artifact bytes. Run once per clean database. This rehearsal
+does not restart the deployed Render service.
+
+**Machines → Compute Passport** shows only the owner's finished attempts in
+the last 30 days for each PC. A canceled attempt, an expired lease or lost
+node, and a failed run have separate counts. Waiting without an attempt adds
+no record. The counts do not assign blame or affect matching. Requester
+names, inputs and output are excluded.
 
 ## Evidence for a release decision
 

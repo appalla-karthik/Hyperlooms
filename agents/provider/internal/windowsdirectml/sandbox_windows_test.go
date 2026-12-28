@@ -17,6 +17,19 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestCancelDuringStaging(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	src := strings.NewReader("abcd")
+	reader := stagingReader{ctx, src}
+	if _, err := io.CopyN(io.Discard, reader, 2); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if _, err := io.CopyN(io.Discard, reader, 2); !errors.Is(err, context.Canceled) || src.Len() != 2 {
+		t.Fatal("continued staging after cancellation")
+	}
+}
+
 func TestCircleRestrictedWorker(t *testing.T) {
 	if len(os.Args) < 4 || os.Args[2] != "circle-test" {
 		return

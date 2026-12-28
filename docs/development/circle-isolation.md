@@ -22,7 +22,7 @@ private **Allow one job** path and LAN path still run under the Windows user.
 
 ## Hosted rehearsal
 
-Deploy the core with signed `stop` support first. No new schema is needed
+Deploy the core with signed `stop` and `retry-finish` support first. No new schema is needed
 beyond V7. Use the [two-account rehearsal](preview-circle.md) with the updated
 provider. Older clients can still offer a native sample, so verify the agent
 version directly before testing. The server has no remote proof of isolation.
@@ -31,6 +31,14 @@ version directly before testing. The server has no remote proof of isolation.
   setup budget is at most nine minutes inside the original 15-minute grant.
   Preparation must never advertise the GPU. A
   failed AppContainer launch or failed in-container GPU check ends the grant.
+- Test **Pause sharing** during setup and while waiting. The PC cancels
+  preparation or withdraws the offer. If the agent already accepted the
+  lease, **Pause after this job** lets only that job finish. The agent
+  serializes pickup and pause. A reserved job whose reply arrives after
+  pause cannot start. **Stop sharing** overrides draining.
+- After pause, **Resume** only unlocks local controls. A new offer still
+  requires explicit permission. The pause latch is in memory. Restarting
+  the agent always starts with sharing off.
 - Use **Stop sharing** while waiting, just after matching and during training.
   Verify that the worker exits and the PC stays paired. The requester should
   see the offer disappear or the matched job become canceled. An active lease
@@ -40,6 +48,25 @@ version directly before testing. The server has no remote proof of isolation.
   unreachable the agent stops locally and reports missing confirmation.
   The API must expire stale offers and leases. Check job activity before retrying.
 - **Stop agent** remains the fallback for disconnecting the whole agent.
+
+### Interruptions and completion
+
+The worker accepts the fixed sample once. Canceling staging interrupts
+the copy between chunks. An authorization failure during renewal stops the
+worker. The agent never retries execution or silently moves the job.
+
+If a result upload loses its reply, the agent can make two more signed
+attempts after 250 and 500 ms. Transport failures and HTTP 502, 503 or 504
+qualify. An explicit denial or malformed success response ends the upload.
+The core checks the current approved grant, lease, fencing token, job binding
+and result digest. It can return a committed receipt or accept the bytes
+under a still-live lease. A canceled or expired unfinished lease cannot
+complete. The agent keeps no disk queue of results.
+
+Withdrawal omits result bytes and has a separate four-second budget.
+If the server is unreachable, check Job activity after reconnecting.
+An expired attempt may show **Retry wait**. Check the provider and cancel
+the old request before starting a fresh sample with new consent.
 
 ## Boundary and limits
 

@@ -3,6 +3,7 @@ package windowsdirectml
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 )
 
@@ -73,9 +74,13 @@ func newCircleWorker(ctx context.Context, model, gpu, repository string, invoke 
 		return nil, err
 	}
 	worker := &CircleWorker{Close: cleanup}
+	var consumed atomic.Bool
 	worker.Run = func(ctx context.Context, input []byte, expected, repo, digest string, limit time.Duration, started func(context.Context) error) ([]byte, error) {
 		if expected != gpu || repository != repo || digest != TrialDigest(model) || string(input) != CircleSample || limit <= 0 || limit > 3*time.Minute || started == nil {
 			return nil, errors.New("invalid isolated sample")
+		}
+		if !consumed.CompareAndSwap(false, true) {
+			return nil, errors.New("isolated worker already used")
 		}
 		ctx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
@@ -88,7 +93,13 @@ func newCircleWorker(ctx context.Context, model, gpu, repository string, invoke 
 		if err := started(ctx); err != nil {
 			return nil, err
 		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		result, err := invoke(ctx, "--run", input)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			return nil, err
 		}
