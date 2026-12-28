@@ -6,6 +6,7 @@ import { Icon, Modal } from "./ui";
 import type { View, JobTarget } from "./workspace-client";
 import { GpuLobby } from "./gpu-lobby";
 import type { ProviderOverview } from "./workspace-summary";
+import { DigitInput, EligiblePCs } from "./digit-input";
 import { JobResult } from "./job-result";
 import styles from "./console.module.css";
 
@@ -70,6 +71,7 @@ export function JobConsole({
 }) {
   const [snapshot, setSnapshot] = useState<Snapshot>({ recipes: [], jobs: [] });
   const [recipeId, setRecipeId] = useState("");
+  const [machine, setMachine] = useState("");
   const [input, setInput] = useState(example);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -149,9 +151,27 @@ export function JobConsole({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
+    const fields = new FormData(event.currentTarget);
+    const chosen =
+      target?.nodeId ??
+      (needsMachine ? String(fields.get("machine") || "") : undefined);
+    if (!recipe || (needsMachine && !chosen)) {
+      setMessage("Select an eligible machine first.");
+      return;
+    }
+    if (digits && !fields.get("digits")) {
+      setMessage("Check the image file or reset to the examples.");
+      return;
+    }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(target ? example : input);
+      parsed = JSON.parse(
+        digits
+          ? String(fields.get("digits"))
+          : target || needsMachine
+            ? example
+            : input,
+      );
     } catch {
       setMessage("Input must be valid JSON.");
       return;
@@ -163,7 +183,7 @@ export function JobConsole({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           recipeId: target?.recipeId ?? recipeId,
-          targetNodeId: target?.nodeId,
+          targetNodeId: chosen,
           input: parsed,
         }),
       });
@@ -177,7 +197,7 @@ export function JobConsole({
             ? `${result.error} Job ID: ${result.jobId}`
             : result.error || "Submission failed",
         );
-      if (target && result.jobId) {
+      if (chosen && result.jobId) {
         setExpanded(result.jobId);
         setFilter("");
         setQuery("");
@@ -185,7 +205,7 @@ export function JobConsole({
         window.location.hash = "jobs";
       }
       setMessage(
-        target
+        chosen
           ? ""
           : `Job ${result.jobId} queued. Waiting for an eligible provider.`,
       );
@@ -226,8 +246,9 @@ export function JobConsole({
   const recipe = snapshot.recipes.find(
     (r) => r.recipeId === (target?.recipeId ?? recipeId),
   );
+  const digits = recipe?.executionBackend === "native_digits";
   const needsMachine =
-    !target && recipe?.executionBackend === "windows_directml";
+    !target && (digits || recipe?.executionBackend === "windows_directml");
   function recipeName(job: Job) {
     return (
       snapshot.recipes.find((r) => r.recipeId === job.recipeId)?.name ||
@@ -235,6 +256,8 @@ export function JobConsole({
     );
   }
   function specs(r: Recipe) {
+    if (r.executionBackend === "native_digits")
+      return "Private · 1–64 binary images · 180s limit";
     if (r.name === "windows-directml-uhd620-linear-v1-test") {
       return `Intel UHD 620 · Shared memory · Fixed sample · ${r.maxRuntimeSeconds}s time limit`;
     }
@@ -280,7 +303,9 @@ export function JobConsole({
           }}
         >
           <p className={styles.muted}>
-            {target ? (
+            {digits ? (
+              "Predict digits from binary pixels using the approved GPU classifier."
+            ) : target ? (
               <>
                 Train a small linear regression model on{" "}
                 <strong>{target.name}</strong> using Windows DirectML. This job
@@ -297,7 +322,11 @@ export function JobConsole({
                 <strong>{target.name}</strong>
                 <code>{target.nodeId}</code>
                 <small>Approved recipe</small>
-                <strong>Linear regression · DirectML</strong>
+                <strong>
+                  {digits
+                    ? "Digit recognition · GPU"
+                    : "Linear regression · DirectML"}
+                </strong>
               </div>
             ) : (
               <>
@@ -313,7 +342,9 @@ export function JobConsole({
                   )}
                   {snapshot.recipes.map((r) => (
                     <option key={r.recipeId} value={r.recipeId}>
-                      {r.name}
+                      {r.executionBackend === "native_digits"
+                        ? "Digit recognition · GPU"
+                        : r.name}
                     </option>
                   ))}
                 </select>
@@ -329,7 +360,17 @@ export function JobConsole({
               </>
             )}
             {recipe && <small>{specs(recipe)}</small>}
-            {target ? (
+            {needsMachine && recipe && (
+              <EligiblePCs
+                key={recipe.recipeId}
+                recipeId={recipe.recipeId}
+                selected={machine}
+                onSelection={setMachine}
+              />
+            )}
+            {digits ? (
+              <DigitInput />
+            ) : target || needsMachine ? (
               <details className={styles.sample}>
                 <summary>Sample input · 4 rows · 20 epochs</summary>
                 {recipe?.name === "windows-directml-uhd620-linear-v1-test" && (
@@ -384,11 +425,11 @@ export function JobConsole({
             <button
               className={styles.primary}
               disabled={
-                (!target && !recipe) ||
-                needsMachine ||
+                !recipe ||
                 busy ||
                 loading ||
-                loadError
+                loadError ||
+                (needsMachine && !machine)
               }
             >
               {busy ? "Submitting…" : target ? "Send job" : "Queue workload"}

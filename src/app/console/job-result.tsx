@@ -9,7 +9,21 @@ type Regression = {
   meanSquaredError: number;
 };
 
-function readResult(value: Regression & { schemaVersion: number }) {
+type DigitResult = { model: "digits-v1"; predictions: number[] };
+function readResult(
+  value: (Regression & { schemaVersion: number }) | DigitResult,
+) {
+  if ("model" in value) {
+    if (
+      value.model !== "digits-v1" ||
+      !Array.isArray(value.predictions) ||
+      !value.predictions.length ||
+      value.predictions.length > 64 ||
+      !value.predictions.every((n) => Number.isInteger(n) && n >= 0 && n < 10)
+    )
+      throw Error("Invalid predictions");
+    return value;
+  }
   if (
     value.schemaVersion !== 1 ||
     !["directml", "cuda"].includes(value.device) ||
@@ -31,7 +45,7 @@ function readResult(value: Regression & { schemaVersion: number }) {
 const metric = (n: number) => Number(n.toPrecision(6)).toString();
 
 export function JobResult({ jobId }: { jobId: string }) {
-  const [result, setResult] = useState<Regression | null>();
+  const [result, setResult] = useState<Regression | DigitResult | null>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -70,6 +84,28 @@ export function JobResult({ jobId }: { jobId: string }) {
         </button>
       </div>
     );
+  if ("predictions" in result) {
+    const csv = [
+      "image,digit",
+      ...result.predictions.map((n, i) => i + 1 + "," + n),
+    ].join("\n");
+    return (
+      <section className={styles.output} aria-label="Digit predictions">
+        <div className={styles.heading}>
+          <strong>Verified predictions</strong>
+          <small>Digits v1 · {result.predictions.length} images</small>
+        </div>
+        <p>{result.predictions.join("  ·  ")}</p>
+        <a
+          className={styles.textButton}
+          href={"data:text/csv;charset=utf-8," + encodeURIComponent(csv)}
+          download={"digits-" + jobId + ".csv"}
+        >
+          Download CSV ↓
+        </a>
+      </section>
+    );
+  }
   return (
     <section className={styles.output} aria-label="Training result">
       <div className={styles.heading}>
