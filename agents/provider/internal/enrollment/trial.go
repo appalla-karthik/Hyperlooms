@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/qualification"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
@@ -24,7 +25,13 @@ var errTrial = errors.New("Job not authorized or stopped. Check workspace approv
 
 const circleSample = windowsdirectml.CircleSample
 
+func allowedCircleInput(input []byte, model string) bool {
+	part := qualification.Part(input)
+	return part == 2 || (part != 0 && model != windowsdirectml.Intel620Model)
+}
+
 type trialPacket struct {
+	Batch   bool   `json:"batch,omitempty"`
 	Circle  string `json:"circle,omitempty"`
 	Driver  string `json:"driver"`
 	Runtime string `json:"runtime"`
@@ -219,6 +226,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 			runErr = errors.New("Sharing stopped. Check Job activity for any result already submitted.")
 		}
 	}()
+	p.Batch = grant.Circle == "preview"
 	reply, err := c.send(ctx, p, "open")
 	if err != nil {
 		return err
@@ -245,7 +253,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 			return err
 		}
 	}
-	if (grant.Circle != "" && string(reply.Input) != circleSample) || reply.Status != "start" || !nodeIDPattern.MatchString(reply.Lease) || reply.Token < 1 ||
+	if (grant.Circle != "" && !allowedCircleInput(reply.Input, grant.Model)) || reply.Status != "start" || !nodeIDPattern.MatchString(reply.Lease) || reply.Token < 1 ||
 		len(reply.Input) == 0 || len(reply.Input) > 32768 || reply.Hash != digest(reply.Input) {
 		return errTrial
 	}

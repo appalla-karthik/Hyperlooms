@@ -10,7 +10,9 @@ With Hyperlooms, you can start an approved training job on a teammate’s PC, tr
 
 The [0.10–0.11 rollout guide](docs/development/provider-registration.md) explains how providers register after a successful GPU check, how an operator reviews signed reports from **Machines**, and how to revoke access. This requires a coordinated API, web and agent update. Private jobs remain owner-only.
 
-[Preview Circle 0.12](docs/development/preview-circle.md) adds a separate one-sample sharing option for approved testers. The requester can select an offer or let the server match the oldest available GPU. A live cross-account run is still pending.
+[Preview Circle](docs/development/preview-circle.md) lets approved testers share one built-in calculation at a time. Requesters can select an offer or let the server compare the time left and recent runs. A live cross-account run is still pending.
+
+The [0.15–0.17 development build](docs/development/circle-pilot.md) can split a public regression experiment across two to four PCs, verify each fit and return an ordered report. Members can inspect their own history and exchange internal test credits for accepted parts. Physical multi-PC verification is pending.
 
 ## What works today
 
@@ -19,7 +21,7 @@ The [0.10–0.11 rollout guide](docs/development/provider-registration.md) expla
 3. **Approve one run.** The operator approves the exact node and GPU. The person sharing the PC then selects **Allow one job** for a window of up to 15 minutes.
 4. **Submit and check the result.** The workspace owner chooses **Machines → Send job** and downloads the result from **Job activity**. The Intel trial runs one built-in, four-row PyTorch regression sample for 20 epochs.
 
-The private Windows job runs under the local user. The 0.13 development agent adds an [experimental Windows AppContainer check](docs/development/circle-isolation.md) for the fixed Preview Circle sample only. Use trusted machines and public sample data. The trial establishes a remote round trip for one sample. Public matching, arbitrary code uploads and training one model across several GPUs are outside this preview.
+The private Windows job runs under the local user. The development agent uses an [experimental Windows AppContainer](docs/development/circle-isolation.md) for built-in Preview Circle samples only. Use trusted machines and public sample data. The trial establishes a remote round trip for one sample. Public matching, arbitrary code uploads and training one model across several GPUs are outside this preview.
 
 ## Product direction
 

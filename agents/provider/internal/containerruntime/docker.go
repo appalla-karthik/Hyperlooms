@@ -39,8 +39,7 @@ var (
 	containerNamePattern = regexp.MustCompile(`^hyperlooms-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-[0-9a-f]{16}$`)
 )
 
-// Spec is an internal, already-authorized local execution request. No network message creates one yet.
-// Image verification, artifact staging and executable command delivery are separate gates.
+// Spec is a local execution request bound to a single authorized lease.
 type Spec struct {
 	NodeID         string
 	LeaseID        string
@@ -72,9 +71,20 @@ func Execute(ctx context.Context, spec Spec) (Result, error) {
 	if len(spec.InputJSON) == 0 {
 		return Result{}, fmt.Errorf("executable recipe requires a verified input snapshot")
 	}
-	if err := verifyImage(ctx, spec.Image); err != nil {
-		return Result{}, err
+	ctx, cancel := context.WithDeadline(ctx, minDeadline(spec))
+	defer cancel()
+	return runQualified(ctx, spec, verifyImage, runContainer)
+}
+
+func minDeadline(spec Spec) time.Time {
+	deadline := time.Now().Add(spec.MaxRuntime)
+	if spec.LeaseExpiresAt.Before(deadline) {
+		return spec.LeaseExpiresAt
 	}
+	return deadline
+}
+
+func runContainer(ctx context.Context, spec Spec) (Result, error) {
 	nonce := make([]byte, 8)
 	if _, err := rand.Read(nonce); err != nil {
 		return Result{}, fmt.Errorf("generate container identity: %w", err)
@@ -101,7 +111,11 @@ func executeWith(ctx context.Context, spec Spec, cli commandRunner, name string)
 		if err != nil {
 			return Result{}, fmt.Errorf("create private artifact workspace: %w", err)
 		}
-		defer os.RemoveAll(workDir)
+		defer func() {
+			if cleanupErr := os.RemoveAll(workDir); cleanupErr != nil {
+				err = errors.Join(err, fmt.Errorf("remove lease workspace: %w", cleanupErr))
+			}
+		}()
 		if strings.ContainsAny(workDir, ",\n\r") {
 			return Result{}, fmt.Errorf("artifact workspace cannot be safely mounted")
 		}
@@ -123,11 +137,7 @@ func executeWith(ctx context.Context, spec Spec, cli commandRunner, name string)
 			return Result{}, fmt.Errorf("permit container result write: %w", err)
 		}
 	}
-	deadline := spec.LeaseExpiresAt
-	if maxDeadline := time.Now().Add(spec.MaxRuntime); maxDeadline.Before(deadline) {
-		deadline = maxDeadline
-	}
-	runCtx, cancel := context.WithDeadline(ctx, deadline)
+	runCtx, cancel := context.WithDeadline(ctx, minDeadline(spec))
 	defer cancel()
 	if err := runCtx.Err(); err != nil {
 		return Result{}, err
@@ -141,15 +151,16 @@ func executeWith(ctx context.Context, spec Spec, cli commandRunner, name string)
 		"--security-opt=no-new-privileges=true", "--security-opt=seccomp=builtin",
 		"--pids-limit=256", "--memory=" + strconv.FormatInt(spec.MemoryBytes, 10),
 		"--memory-swap=" + strconv.FormatInt(spec.MemoryBytes, 10),
+		"--cpus=2", "--ulimit=core=0:0", "--ulimit=nofile=1024:1024",
 		"--gpus=device=" + spec.GPUUUID, "--user=65532:65532",
-		"--tmpfs=/tmp:rw,nosuid,nodev,size=64m", "--log-driver=none",
+		"--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m", "--log-driver=none",
 		"--init", "--restart=no",
 	}
 	if workDir != "" {
 		createArgs = append(createArgs,
 			"--mount=type=bind,src="+filepath.Join(workDir, "request.json")+",dst=/inputs/request.json,readonly",
 			"--mount=type=bind,src="+outputPath+",dst=/outputs/result.json",
-			"--ulimit=fsize=4194304:4194304")
+			"--ulimit=fsize=1048576:1048576")
 	}
 	createArgs = append(createArgs, spec.Image)
 	createdID, err := cli.run(runCtx, createArgs...)
@@ -236,7 +247,11 @@ func managedContainerName(name, leaseID string) bool {
 type dockerCLI struct{}
 
 func (dockerCLI) run(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	// Both bind mounts and orphan recovery must address this machine.
+	if os.Getenv("DOCKER_CONTEXT") != "" || (os.Getenv("DOCKER_HOST") != "" && os.Getenv("DOCKER_HOST") != localSocket) {
+		return "", fmt.Errorf("provider requires the default local Docker socket")
+	}
+	cmd := exec.CommandContext(ctx, "docker", append([]string{"--host=" + localSocket}, args...)...)
 	stdout := &boundedOutput{limit: maxCommandOutput}
 	stderr := &boundedOutput{limit: maxCommandOutput}
 	cmd.Stdout = stdout

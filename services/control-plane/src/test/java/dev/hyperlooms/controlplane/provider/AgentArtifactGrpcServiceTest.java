@@ -69,6 +69,8 @@ class AgentArtifactGrpcServiceTest {
         assertEquals(65_536, response.chunks.get(2).getOffset());
         assertEquals(70_000, response.chunks.get(2).getTotalBytes());
         assertEquals(64, response.chunks.get(0).getSha256().length());
+        assertEquals('x', response.chunks.get(0).getData().byteAt(0));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[data.length], data);
         verify(reader, org.mockito.Mockito.times(3)).requireCurrent(peer, leaseId, commandId, 42);
     }
 
@@ -86,16 +88,19 @@ class AgentArtifactGrpcServiceTest {
         assertEquals(Status.Code.PERMISSION_DENIED,
                 Status.fromThrowable(oversized.error).getCode());
 
+        byte[] interrupted = new byte[40_000];
+        java.util.Arrays.fill(interrupted, (byte) 'x');
         when(reader.readFile(eq(peer), eq(leaseId), eq(commandId), eq(42L),
-                eq("request.json"))).thenReturn(new byte[40_000]);
-        org.mockito.Mockito.doThrow(new LeaseExecutionDeniedException())
+                eq("request.json"))).thenReturn(interrupted);
+        org.mockito.Mockito.doNothing().doThrow(new LeaseExecutionDeniedException())
                 .when(reader).requireCurrent(peer, leaseId, commandId, 42);
         Responses revoked = new Responses();
         Context.current().withValue(AgentPeerInterceptor.PEER, peer).call(() -> {
             new AgentArtifactGrpcService(readers, true).readInput(request(), revoked);
             return null;
         });
-        assertTrue(revoked.chunks.isEmpty());
+        assertEquals(1, revoked.chunks.size());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[interrupted.length], interrupted);
         assertEquals(Status.Code.PERMISSION_DENIED,
                 Status.fromThrowable(revoked.error).getCode());
         assertNotNull(revoked.error);

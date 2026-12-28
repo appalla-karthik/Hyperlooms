@@ -17,6 +17,13 @@ type fakeInputChunks struct {
 	chunks []*agentv1.ReadInputResponse
 }
 
+func TestCanonicalPythonManifest(t *testing.T) {
+	// InputManifestV1 from the Python SDK for one file request.json containing {}.
+	if got := requestManifest([]byte("{}")); got != "7bd2d20401231b7e50750ee3368408a1ae0d89fbdc531f5207277e292137d4cf" {
+		t.Fatal("manifest bytes differ from SDK", got)
+	}
+}
+
 type fakeReadInputStream struct {
 	grpc.ClientStream
 	chunks fakeInputChunks
@@ -42,7 +49,7 @@ func TestFetchInputRequiresConfirmedCurrentLeaseAndSendsScopedIdentifiers(t *tes
 	now := time.Now().UTC()
 	journal := &leaseJournal{active: &savedLease{
 		LeaseID: "lease-id", FencingToken: 42, ExpiresAt: now.Add(time.Minute),
-		Command: &savedCommand{CommandID: "command-id", ServerConfirmedAt: &now},
+		Command: &savedCommand{CommandID: "command-id", ServerConfirmedAt: &now, InputFileCount: 1, InputTotalBytes: uint64(len(data)), InputManifestSHA256: requestManifest(data)},
 	}}
 	client := &fakeArtifactClient{stream: &fakeReadInputStream{chunks: fakeInputChunks{
 		chunks: testInputChunks(data),
@@ -55,6 +62,17 @@ func TestFetchInputRequiresConfirmedCurrentLeaseAndSendsScopedIdentifiers(t *tes
 		client.request.GetFencingToken() != 42 {
 		t.Fatal("scoped input request omitted lease, command or fencing token")
 	}
+	// A different file with its own correct stream hash is still unauthorized.
+	client.stream.chunks.chunks = testInputChunks([]byte(`{"small":"replaced"}`))
+	if got, err := fetchInput(t.Context(), client, journal); err == nil || got != nil {
+		t.Fatal("substituted input accepted")
+	}
+	client.request = nil
+	journal.active.Command.InputFileCount = 2
+	if _, err := fetchInput(t.Context(), client, journal); err == nil || client.request != nil {
+		t.Fatal("multi-file input reached network")
+	}
+	journal.active.Command.InputFileCount = 1
 	journal.active.ExpiresAt = now.Add(-time.Second)
 	client.request = nil
 	if _, err := fetchInput(context.Background(), client, journal); err == nil || client.request != nil {

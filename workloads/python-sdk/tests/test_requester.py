@@ -89,6 +89,35 @@ class RequesterClientTests(unittest.TestCase):
         self.client = RequesterClient(self.base, "test-token",
                                       allow_insecure_localhost=True)
 
+    def test_linear_snapshot_and_replay(self):
+        args = (RECIPE_ID, [[1], [2], [3], [4]], [2, 4, 6, 8], "fixture")
+        self.assertEqual("QUEUED", self.client.submit_linear(*args)["state"])
+        create, manifest, upload, queue = FakeControlPlane.calls
+        self.assertEqual("/api/v1/jobs/" + JOB_ID + "/inputs/files?path=request.json", upload[1])
+        self.assertEqual("/api/v1/jobs/" + JOB_ID + "/queue", queue[1])
+        self.assertEqual(json.loads(create[3])["inputManifestSha256"],
+                         hashlib.sha256(manifest[3]).hexdigest())
+        self.assertEqual([{"path": "request.json", "sizeBytes": len(upload[3]),
+                           "sha256": hashlib.sha256(upload[3]).hexdigest()}],
+                         json.loads(manifest[3])["files"])
+        self.assertEqual("QUEUED", self.client.submit_linear(*args)["state"])
+        self.assertEqual(5, len(FakeControlPlane.calls))
+
+    def test_linear_rejects_invalid_data_before_network(self):
+        for rows in ([[True], [2]], [[float("nan")], [2]], [[1], [2, 3]], [[1001], [2]],
+                     [["path"], [2]], [[1] * 65] * 2, [[1]] * 257):
+            with self.assertRaises(ValueError):
+                self.client.submit_linear(RECIPE_ID, rows, [1, 2], "bad")
+        with self.assertRaises(ValueError):
+            self.client.submit_linear(RECIPE_ID, [[1], [2]], [1, 2], "bad", epochs=101)
+        self.assertEqual([], FakeControlPlane.calls)
+
+    def test_linear_upload_denied_never_queues(self):
+        FakeControlPlane.reject_path = "/api/v1/jobs/" + JOB_ID + "/inputs/files?path=request.json"
+        with self.assertRaises(RequesterApiError):
+            self.client.submit_linear(RECIPE_ID, [[1], [2]], [1, 2], "denied")
+        self.assertEqual(3, len(FakeControlPlane.calls))
+
     def test_create_stage_queue_and_read(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -66,6 +66,8 @@ func TestRestrictedDockerPlanAndCleanup(t *testing.T) {
 		"--cap-drop=ALL", "--security-opt=no-new-privileges=true",
 		"--security-opt=seccomp=builtin", "--pids-limit=256",
 		"--memory=2147483648", "--memory-swap=2147483648",
+		"--cpus=2", "--ulimit=core=0:0", "--ulimit=nofile=1024:1024",
+		"--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m",
 		"--gpus=device=" + testGPUUUID, "--user=65532:65532",
 		"--label=" + managedLabelKey + "=" + managedLabelValue,
 		"--label=" + nodeLabelKey + "=" + testSpec().NodeID,
@@ -136,8 +138,15 @@ func TestBoundedInputAndOutputArtifactWiring(t *testing.T) {
 		}
 	}
 	if !inputMounted || outputMountSource(fake.calls[0]) == "" ||
-		!contains(fake.calls[0], "--ulimit=fsize=4194304:4194304") {
+		!contains(fake.calls[0], "--ulimit=fsize=1048576:1048576") {
 		t.Fatalf("input/output mounts missing: %v", fake.calls[0])
+	}
+}
+
+func TestRemoteDockerConfigurationRefused(t *testing.T) {
+	t.Setenv("DOCKER_HOST", "tcp://remote.invalid")
+	if _, err := (dockerCLI{}).run(t.Context(), "info"); err == nil || !strings.Contains(err.Error(), "local Docker socket") {
+		t.Fatal(err)
 	}
 }
 

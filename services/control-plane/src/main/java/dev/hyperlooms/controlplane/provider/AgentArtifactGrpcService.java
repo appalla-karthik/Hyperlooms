@@ -23,7 +23,6 @@ import io.grpc.stub.StreamObserver;
 @Component
 public final class AgentArtifactGrpcService extends AgentArtifactServiceGrpc.AgentArtifactServiceImplBase {
 
-    private static final int MAX_REQUEST_BYTES = 1024 * 1024;
     private static final int CHUNK_BYTES = 32 * 1024;
 
     private final ObjectProvider<ScopedInputReadService> readers;
@@ -53,19 +52,24 @@ public final class AgentArtifactGrpcService extends AgentArtifactServiceGrpc.Age
                     "private input storage is unavailable").asRuntimeException());
             return;
         }
+        byte[] input = null;
         try {
             if (request.getFencingToken() <= 0) {
                 throw new LeaseExecutionDeniedException();
             }
             UUID leaseId = UUID.fromString(request.getLeaseId());
             UUID commandId = UUID.fromString(request.getCommandId());
-            byte[] input = reader.readFile(peer, leaseId, commandId,
+            input = reader.readFile(peer, leaseId, commandId,
                     request.getFencingToken(), "request.json");
-            if (input.length == 0 || input.length > MAX_REQUEST_BYTES) {
+            if (input.length == 0 || input.length > ScopedInputReadService.MAX_REQUEST_BYTES) {
                 throw new LeaseExecutionDeniedException();
             }
             String digest = sha256(input);
             for (int offset = 0; offset < input.length; offset += CHUNK_BYTES) {
+                if (io.grpc.Context.current().isCancelled()) {
+                    responses.onError(Status.CANCELLED.asRuntimeException());
+                    return;
+                }
                 reader.requireCurrent(peer, leaseId, commandId, request.getFencingToken());
                 int size = Math.min(CHUNK_BYTES, input.length - offset);
                 responses.onNext(ReadInputResponse.newBuilder()
@@ -81,6 +85,8 @@ public final class AgentArtifactGrpcService extends AgentArtifactServiceGrpc.Age
         } catch (RuntimeException exception) {
             responses.onError(Status.INTERNAL.withDescription(
                     "input transfer failed").asRuntimeException());
+        } finally {
+            if (input != null) java.util.Arrays.fill(input, (byte) 0);
         }
     }
 

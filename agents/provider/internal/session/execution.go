@@ -86,6 +86,7 @@ func executeLease(ctx context.Context, connection *grpc.ClientConn, lease savedL
 		return startErr
 	}
 	var output []byte
+	defer func() { clear(output) }()
 	switch lease.Command.ExecutionBackend {
 	case "", "cuda":
 		result, runErr := containerruntime.Execute(runCtx, containerruntime.Spec{

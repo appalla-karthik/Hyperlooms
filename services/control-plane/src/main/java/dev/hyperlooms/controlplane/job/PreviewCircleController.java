@@ -52,7 +52,8 @@ public class PreviewCircleController {
                             long remainingMs, long freshMs, String phase, long phaseAgeMs) { }
     public record Activity(long minutesAgo, long completed) { }
     public record Pool(String membership, boolean enabled, boolean truncated, List<PoolEntry> offers,
-                       boolean sharingActivity, List<Activity> activity, String mostUsedModel) { }
+                       boolean sharingActivity, List<Activity> activity, String mostUsedModel,
+                       long[] hourlyCompletions) { }
     private record Usage(String model, long completed) { }
     private static final int POOL_LIMIT = 100;
 
@@ -64,10 +65,10 @@ public class PreviewCircleController {
         String actor = RequesterIdentity.fromVerifiedJwt(jwt);
         String status = membership(actor, false);
         boolean enabled = placement.hostedTrial();
-        if (!"ACTIVE".equals(status)) return new Pool(status, enabled, false, List.of(), false, List.of(), null);
+        if (!"ACTIVE".equals(status)) return new Pool(status, enabled, false, List.of(), false, List.of(), null, null);
         boolean sharing = Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT activity_since IS NOT NULL FROM preview_members WHERE subject = ?", Boolean.class, actor));
-        if (!enabled) return new Pool(status, false, false, List.of(), sharing, List.of(), null);
+        if (!enabled) return new Pool(status, false, false, List.of(), sharing, List.of(), null, null);
         var rows = jdbc.query(POOL_SQL, (rs, row) -> new PoolEntry(rs.getObject(1, UUID.class),
                 rs.getString(2), rs.getLong(3), rs.getString(4), rs.getString(5), rs.getLong(6),
                 rs.getLong(7), rs.getString(8), rs.getLong(9)), actor, POOL_LIMIT + 1);
@@ -76,9 +77,15 @@ public class PreviewCircleController {
         var activity = jdbc.query("""
                 SELECT TIMESTAMPDIFF(MINUTE,j.updated_at,NOW(6)) AS age_minutes, COUNT(*)
                 """ + SHARED_RUNS + """
-                AND j.updated_at >= NOW(6) - INTERVAL 1 DAY
-                GROUP BY age_minutes ORDER BY age_minutes LIMIT 12
+                AND j.updated_at > NOW(6) - INTERVAL 1 DAY
+                GROUP BY age_minutes ORDER BY age_minutes
                 """, (rs, row) -> new Activity(rs.getLong(1), rs.getLong(2)));
+        // Same snapshot and consent rules as the feed. Bucket zero is the
+        // oldest hour. Return only the 12 latest minute groups in detail.
+        long[] hourly = new long[24];
+        for (var bucket : activity) {
+            hourly[23 - (int) (bucket.minutesAgo() / 60)] += bucket.completed();
+        }
         List<Usage> usage = rows.isEmpty() ? List.of() : jdbc.query("""
                 SELECT pa.model, COUNT(*) AS total
                 """ + SHARED_RUNS + """
@@ -90,7 +97,7 @@ public class PreviewCircleController {
                 && visible.stream().anyMatch(o -> o.model().equals(usage.get(0).model()))) {
             leader = usage.get(0).model();
         }
-        return new Pool(status, true, more, visible, sharing, activity, leader);
+        return new Pool(status, true, more, visible, sharing, activity.stream().limit(12).toList(), leader, hourly);
     }
 
     // Only both parties' ongoing permission can publish a completed sample.
@@ -122,7 +129,7 @@ public class PreviewCircleController {
         return new Board(status, operator, members, offers);
     }
 
-    private String membership(String actor, boolean lock) {
+    String membership(String actor, boolean lock) {
         return jdbc.queryForList("SELECT status FROM preview_members WHERE subject = ?" + (lock ? " FOR UPDATE" : ""),
                 String.class, actor).stream().findFirst().orElse("NONE");
     }
@@ -205,7 +212,7 @@ public class PreviewCircleController {
             t.job_id IS NULL AND t.poll_until > clock_timestamp() AND n.availability_state = 'AVAILABLE'
             AND NOT EXISTS (SELECT 1 FROM gpu_leases busy WHERE busy.node_id = t.node_id AND busy.active_slot = 1)
             """;
-    private static final String READY = SOURCES + ELIGIBLE + " AND " + OPEN;
+    static final String READY = SOURCES + ELIGIBLE + " AND " + OPEN;
     private static final String ORDER = " ORDER BY t.opened_at, t.offer_id";
 
     // Waiting and queued offers need a recent poll. Once the GPU is busy the
@@ -238,7 +245,24 @@ public class PreviewCircleController {
             )))
             ORDER BY t.job_id IS NOT NULL, t.opened_at, t.offer_id LIMIT ?
             """;
-    private record Slot(UUID offer, UUID node, String provider, UUID recipe, String model) { }
+    record Slot(UUID offer, UUID node, String provider, UUID recipe, String model, long vram) { }
+
+    // Keep explicit pins exact. Prefer a full training window and give a
+    // well-established pattern of execution failures lower priority. Sparse
+    // histories, cancellations and lost leases do not count against a device.
+    static final String PREFERENCE = """
+            ORDER BY t.deadline < NOW(6) + INTERVAL 180 SECOND,
+              (SELECT COUNT(*) >= 5 AND SUM(a.state='FAILED') * 2 > COUNT(*)
+               FROM job_attempts a JOIN preview_allocations pa ON pa.job_id=a.job_id
+               WHERE a.node_id=n.id AND pa.node_id=n.id AND pa.provider=n.owner_subject
+                 AND a.completed_at >= NOW(6) - INTERVAL 30 DAY
+                 AND a.state IN ('SUCCEEDED','FAILED')),
+              t.opened_at, t.offer_id
+            """;
+    static final String SLOT_SQL = "SELECT t.offer_id, n.id, m.subject, r.id, g.model, g.vram_bytes " + READY;
+    static final org.springframework.jdbc.core.RowMapper<Slot> SLOT = (rs, row) -> new Slot(
+            rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+            rs.getObject(4, UUID.class), rs.getString(5), rs.getLong(6));
 
     private Receipt match(String actor, Command command) {
         var prior = jdbc.query("""
@@ -254,14 +278,14 @@ public class PreviewCircleController {
         if (!prior.isEmpty()) return prior.get(0);
         if (!placement.hostedTrial()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         boolean pin = command.pin() != null;
-        var slots = jdbc.query("SELECT t.offer_id, n.id, m.subject, r.id, g.model " + READY
-                        + (pin ? " AND t.offer_id = ?" : "") + ORDER + " LIMIT 1 FOR UPDATE",
-                (rs, row) -> new Slot(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-                        rs.getString(3), rs.getObject(4, UUID.class), rs.getString(5)),
+        var slots = jdbc.query(SLOT_SQL + (pin ? " AND t.offer_id = ?" + ORDER : PREFERENCE) + " LIMIT 1 FOR UPDATE", SLOT,
                 pin ? new Object[]{actor, command.pin()} : new Object[]{actor});
         if (slots.isEmpty()) return new Receipt(pin ? "OFFER_EXPIRED" : "NO_AVAILABLE", null);
-        Slot slot = slots.get(0);
-        byte[] file = IntelTrial.FIXED_INPUT.getBytes(StandardCharsets.UTF_8);
+        return new Receipt("MATCHED", reserve(actor, slots.get(0), command.requestId(), pin, 2));
+    }
+
+    UUID reserve(String actor, Slot slot, UUID requestId, boolean pin, int part) {
+        byte[] file = IntelTrial.sample(part);
         byte[] manifest = ("""
                 {"files":[{"path":"request.json","sha256":"%s","sizeBytes":%d}],"schemaVersion":1}
                 """.strip().formatted(VerifiedResultService.sha256(file), file.length)).getBytes(StandardCharsets.UTF_8);
@@ -278,10 +302,10 @@ public class PreviewCircleController {
         jdbc.update("""
                 INSERT INTO preview_allocations (job_id, offer_id, node_id, provider, requester, request_id, pinned, model)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, job, slot.offer(), slot.node(), slot.provider(), actor, command.requestId(), pin, slot.model());
+                """, job, slot.offer(), slot.node(), slot.provider(), actor, requestId, pin, slot.model());
         staging.stageManifest(job, actor, manifest);
         staging.stageFile(job, actor, "request.json", file);
         queue.queueVerifiedInput(job, actor);
-        return new Receipt("MATCHED", job);
+        return job;
     }
 }

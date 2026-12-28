@@ -19,6 +19,8 @@ import dev.hyperlooms.controlplane.provider.ProviderPeerIdentity;
  */
 public final class ScopedInputReadService {
 
+    public static final int MAX_REQUEST_BYTES = 1024 * 1024;
+
     private final JdbcTemplate jdbc;
     private final LeaseExecutionPlanService plans;
     private final InputObjectStore objects;
@@ -34,6 +36,12 @@ public final class ScopedInputReadService {
     public byte[] readFile(ProviderPeerIdentity peer, UUID leaseId, UUID commandId,
             long fencingToken, String path) {
         LeaseExecutionPlan plan = requireStagedPlan(peer, leaseId, commandId, fencingToken);
+        // The current execution protocol can only deliver a single request.json.
+        // Reject other snapshots before allocating a buffer or reading storage.
+        if (!"request.json".equals(path) || plan.inputFileCount() != 1
+                || plan.inputTotalBytes() < 1 || plan.inputTotalBytes() > MAX_REQUEST_BYTES) {
+            throw new LeaseExecutionDeniedException();
+        }
         String prefix = plan.verifiedInputPrefix();
         byte[] manifestBytes = readBounded(prefix + "manifest.json", InputManifestV1.MAX_BYTES);
         InputManifestV1 manifest;
@@ -54,7 +62,7 @@ public final class ScopedInputReadService {
             }
             total += file.sizeBytes();
         }
-        if (total != plan.inputTotalBytes() || path == null) {
+        if (total != plan.inputTotalBytes()) {
             throw new LeaseExecutionDeniedException();
         }
         InputManifestV1.Entry entry = manifest.files().stream()

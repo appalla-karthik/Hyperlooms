@@ -170,7 +170,7 @@ class SchedulerClaimServiceIntegrationTest {
         when(provider.getIfAvailable()).thenReturn(store);
         VerifiedResultService results = new VerifiedResultService(jdbc, transactions, runtime, provider);
         byte[] directml = ("{\"schemaVersion\":1,\"device\":\"directml\",\"epochs\":20,"
-                + "\"weights\":[1.5],\"bias\":0.5,\"meanSquaredError\":0.01}")
+                + "\"weights\":[1.758315],\"bias\":0.558448,\"meanSquaredError\":0.075109}")
                 .getBytes(StandardCharsets.US_ASCII);
         byte[] cuda = new String(directml, StandardCharsets.US_ASCII)
                 .replace("\"directml\"", "\"cuda\"").getBytes(StandardCharsets.US_ASCII);

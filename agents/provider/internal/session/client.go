@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
@@ -198,20 +197,20 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 				journal.active.Command.ServerConfirmedAt != nil &&
 				journal.active.Command.ExecutionStartedAt == nil &&
 				journal.active.Command.CommandID != fetchedCommandID {
-				input, err := fetchInput(ctx, agentv1.NewAgentArtifactServiceClient(connection), journal)
+				input, err := fetchInput(sessionCtx, agentv1.NewAgentArtifactServiceClient(connection), journal)
 				if err != nil {
 					return fmt.Errorf("read staged command input: %w", err)
 				}
-				checksum := sha256.Sum256(input)
 				fetchedCommandID = journal.active.Command.CommandID
 				logger.Info("staged input verified", "command_id", fetchedCommandID,
-					"bytes", len(input), "sha256", fmt.Sprintf("%x", checksum))
+					"bytes", len(input))
 				if cfg.ExecutionEnabled {
 					if workerDone != nil {
 						select {
 						case <-workerDone:
 							workerDone = nil
 						default:
+							clear(input)
 							return fmt.Errorf("another execution worker is still active")
 						}
 					}
@@ -219,6 +218,7 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 					command := *lease.Command
 					lease.Command = &command
 					if err := journal.markExecutionStarted(command.CommandID); err != nil {
+						clear(input)
 						return fmt.Errorf("persist execution attempt: %w", err)
 					}
 					workerDone = make(chan struct{})
@@ -227,6 +227,7 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 					}
 					go func() {
 						defer close(workerDone)
+						defer clear(input)
 						state.JobEvent("Running an approved workload")
 						if err := executeLease(sessionCtx, connection, lease, input, logger); err != nil {
 							state.JobEvent("Job stopped without confirmed completion")
@@ -235,6 +236,8 @@ func connectOnce(ctx context.Context, cfg config.Config, version string, logger 
 							state.JobEvent("Result uploaded and completion confirmed")
 						}
 					}()
+				} else {
+					clear(input)
 				}
 			}
 		}

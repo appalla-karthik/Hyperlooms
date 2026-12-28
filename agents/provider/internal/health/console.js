@@ -506,7 +506,7 @@ byId("trial-form").addEventListener("submit", async (event) => {
     !(await ask(
       circle ? "Share with Preview Circle?" : "Allow one GPU job?",
       circle
-        ? "One approved member can run the fixed 4-row sample and receive its result. Members see your GPU model and memory. This experimental Windows AppContainer check needs the managed runtime and 2 GiB free. If isolation fails, no offer is sent. Sharing ends after one sample or 15 minutes. Use only with trusted members."
+        ? "Allow one built-in 4-row calculation, alone or as one part of a batch. The requester receives the result. A verified batch part earns one internal test credit with no cash value. Members see your GPU model and memory. Windows AppContainer needs the managed runtime and 2 GiB free. Sharing ends after one calculation or 15 minutes. Use only with trusted members."
         : "Only allow a job from a workspace you trust. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
       circle ? "Share one sample" : "Allow one job",
     ))

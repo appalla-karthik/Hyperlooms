@@ -5,9 +5,11 @@ import (
 	"errors"
 	"sync/atomic"
 	"time"
+
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/qualification"
 )
 
-const CircleSample = `{"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}`
+const CircleSample = qualification.Sample
 
 // Staging thousands of files can take minutes on a low-memory PC. This
 // budget is inside the existing consent deadline and precedes any offer.
@@ -73,10 +75,23 @@ func newCircleWorker(ctx context.Context, model, gpu, repository string, invoke 
 	if err := check(ctx); err != nil {
 		return nil, err
 	}
+	// A tensor smoke alone cannot establish that this particular recipe runs.
+	// Rehearse only the public fixture before advertising any capacity.
+	probe, err := invoke(ctx, "--run", []byte(CircleSample))
+	if err != nil {
+		return nil, err
+	}
+	if err := qualification.Check(probe, "directml"); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	worker := &CircleWorker{Close: cleanup}
 	var consumed atomic.Bool
 	worker.Run = func(ctx context.Context, input []byte, expected, repo, digest string, limit time.Duration, started func(context.Context) error) ([]byte, error) {
-		if expected != gpu || repository != repo || digest != TrialDigest(model) || string(input) != CircleSample || limit <= 0 || limit > 3*time.Minute || started == nil {
+		part := qualification.Part(input)
+		if expected != gpu || repository != repo || digest != TrialDigest(model) || part == 0 || (repo != BuiltinRepository && part != 2) || limit <= 0 || limit > 3*time.Minute || started == nil {
 			return nil, errors.New("invalid isolated sample")
 		}
 		if !consumed.CompareAndSwap(false, true) {
@@ -103,7 +118,7 @@ func newCircleWorker(ctx context.Context, model, gpu, repository string, invoke 
 		if err != nil {
 			return nil, err
 		}
-		if err = validateRecipeResult(result); err != nil {
+		if err = qualification.CheckPart(result, "directml", part); err != nil {
 			return nil, err
 		}
 		return result, nil

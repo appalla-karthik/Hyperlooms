@@ -23,8 +23,14 @@ type inputChunkStream interface {
 	Recv() (*agentv1.ReadInputResponse, error)
 }
 
-// fetchInput is a bounded, certificate-authenticated read. It never grants
-// permission to execute; the future runtime path must recheck lease validity.
+// The signed-in control plane staged a digest of canonical manifest bytes.
+// Reconstruct that exact SDK format independently of the stream metadata.
+func requestManifest(data []byte) string {
+	manifest := fmt.Sprintf(`{"files":[{"path":"request.json","sha256":"%x","sizeBytes":%d}],"schemaVersion":1}`, sha256.Sum256(data), len(data))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(manifest)))
+}
+
+// A bounded mTLS read only. Starting work requires a fresh authorization.
 func fetchInput(ctx context.Context, client agentv1.AgentArtifactServiceClient,
 	journal *leaseJournal) ([]byte, error) {
 	if journal == nil || journal.active == nil || journal.active.Command == nil ||
@@ -33,7 +39,15 @@ func fetchInput(ctx context.Context, client agentv1.AgentArtifactServiceClient,
 		return nil, fmt.Errorf("confirmed, unexpired staged command required")
 	}
 	lease := journal.active
-	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	command := lease.Command
+	if command.InputFileCount != 1 || command.InputTotalBytes == 0 || command.InputTotalBytes > maxRecipeInputBytes || !validSHA256(command.InputManifestSHA256) {
+		return nil, fmt.Errorf("execution requires one bounded request.json manifest")
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	if lease.ExpiresAt.Before(deadline) {
+		deadline = lease.ExpiresAt
+	}
+	readCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	stream, err := client.ReadInput(readCtx, &agentv1.ReadInputRequest{
 		LeaseId: lease.LeaseID, CommandId: lease.Command.CommandID,
@@ -46,14 +60,21 @@ func fetchInput(ctx context.Context, client agentv1.AgentArtifactServiceClient,
 	if err != nil {
 		return nil, err
 	}
-	if !lease.ExpiresAt.After(time.Now()) {
-		return nil, fmt.Errorf("lease expired during input transfer")
+	if readCtx.Err() != nil || !lease.ExpiresAt.After(time.Now()) || journal.active != lease ||
+		uint64(len(data)) != command.InputTotalBytes || requestManifest(data) != command.InputManifestSHA256 {
+		clear(data)
+		return nil, fmt.Errorf("input did not match the current lease and staged manifest")
 	}
 	return data, nil
 }
 
-func assembleInput(stream inputChunkStream) ([]byte, error) {
+func assembleInput(stream inputChunkStream) (result []byte, err error) {
 	var data []byte
+	defer func() {
+		if err != nil {
+			clear(data)
+		}
+	}()
 	var total uint64
 	var digest string
 	for chunkNumber := 0; chunkNumber < maxInputChunks; chunkNumber++ {
@@ -81,6 +102,8 @@ func assembleInput(stream inputChunkStream) ([]byte, error) {
 		}
 		if chunkNumber == 0 {
 			total, digest = chunk.GetTotalBytes(), chunk.GetSha256()
+			// Allocate once so a rejected stream leaves no earlier partial buffers.
+			data = make([]byte, 0, total)
 		} else if chunk.GetTotalBytes() != total || chunk.GetSha256() != digest {
 			return nil, fmt.Errorf("input metadata changed across chunks")
 		}

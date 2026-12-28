@@ -218,6 +218,12 @@ func (b *circleBox) verify(process windows.Handle) error {
 	return nil
 }
 
+// JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, in hundredths of one percent.
+type cpuRateLimit struct{ Flags, Rate uint32 }
+
+const cpuEnableHardCap = 0x1 | 0x4
+const circleCPURate = 5000
+
 func newSandboxJob() (windows.Handle, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
@@ -228,6 +234,10 @@ func newSandboxJob() (windows.Handle, error) {
 	limits.BasicLimitInformation.ActiveProcessLimit = 1
 	limits.JobMemoryLimit = 2 << 30
 	_, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits)))
+	if err == nil {
+		cpu := cpuRateLimit{Flags: cpuEnableHardCap, Rate: circleCPURate}
+		_, err = windows.SetInformationJobObject(job, windows.JobObjectCpuRateControlInformation, uintptr(unsafe.Pointer(&cpu)), uint32(unsafe.Sizeof(cpu)))
+	}
 	if err != nil {
 		windows.CloseHandle(job)
 		return 0, err

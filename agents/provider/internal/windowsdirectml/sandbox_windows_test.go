@@ -13,9 +13,25 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+func TestSandboxJobCPUCap(t *testing.T) {
+	job, err := newSandboxJob()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(job)
+	var got cpuRateLimit
+	if err := windows.QueryInformationJobObject(job, windows.JobObjectCpuRateControlInformation, uintptr(unsafe.Pointer(&got)), uint32(unsafe.Sizeof(got)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got.Flags&cpuEnableHardCap != cpuEnableHardCap || got.Rate != 5000 {
+		t.Fatalf("unexpected job CPU policy: %+v", got)
+	}
+}
 
 func TestCancelDuringStaging(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())

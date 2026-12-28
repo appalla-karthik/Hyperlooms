@@ -2,7 +2,8 @@
 
 Preview Circle lets two approved accounts test one fixed DirectML workload
 without exchanging a pairing code. The first live proof in this repository
-used private pairing. This guide describes the next acceptance test.
+used private pairing. For the 0.15–0.17 development build, use the
+[combined pilot checklist](circle-pilot.md) including the multi-PC path.
 
 ## Access and consent
 
@@ -68,13 +69,46 @@ before submission. Sharing starts off. Turning it off excludes those runs
 from subsequent snapshots. Turning it back on starts a new consent window.
 The feed omits identities, job IDs, inputs and results.
 
+## Matching filters · 0.14.4 development
+
+Choose shared memory, dedicated VRAM or a minimum VRAM size. Filter for
+at least 2, 5 or 10 minutes left in a sharing window. This is a snapshot
+of consent at submission, not a guaranteed runtime. The provider can stop
+early. Sort by VRAM or time remaining to compare offers. Sorting changes
+display order only. A filtered auto-match still pins the oldest eligible
+offer from the filtered snapshot. If a filter excludes your pin, restore
+the filter, pick a new offer or choose **Use auto** before submitting.
+
+## Hourly completions · 0.14.5 development
+
+**Circle activity → Completed · 24h** includes an interactive chart.
+Focus, tap or hover over a bar to read the count for a rolling one-hour
+window. The last bar covers the last hour with the one-minute privacy
+delay. The chart uses all eligible completions in the last day. Only the
+short feed underneath is limited to 12 active minutes. Missing history
+on an older API is distinct from zero shared completions.
+
+## Explore network · 0.14.6 development
+
+**GPU lobby → Explore network** groups the same authorized snapshot by
+GPU model. The ring counts current available, computing and reserved offers
+from other members. Choose a model to return to matching offers. This never
+submits a job. The 100-offer cap applies to capacity, while hourly history
+covers the Circle. On connection failure totals are hidden until a fresh
+snapshot arrives. Losing membership removes the view and its inventory.
+
+This view stays inside Preview Circle. Public discovery, other Circles,
+regional data and GPU-hour estimates need separate consent and privacy
+review. These changes use the V9 schema without additional migrations.
+
 ## Controlled rollout
 
 1. Follow the [registration guide](provider-registration.md) for Keycloak,
    the hosted API flags and private device review. Start with an isolated
    database. Before a hosted upgrade, back up the core database and drain
    active jobs.
-2. Upgrade the MariaDB core through Flyway V9 before the web app. V8 adds
+2. Upgrade the MariaDB core through Flyway V11 before the web app. V10 adds
+   batch permissions and assignments. V11 adds the internal transfers. V8 adds
    the pool index and V9 records sharing consent and the allocated GPU model.
    V7 adds membership, history and allocation tables and
    three columns on `hosted_trials`. Existing grants retain private scope.
@@ -103,7 +137,8 @@ The feed omits identities, job IDs, inputs and results.
   Members see up to 50 offers with GPU model, memory and a random offer ID.
   The list refreshes every 15 seconds while visible. A member cannot select
   their own offer.
-- Automatic matching picks the oldest eligible grant. A pin is exact. When
+- Unfiltered auto-match prefers a full three-minute window, checks recent
+  execution outcomes, then picks the oldest eligible grant. A pin is exact. When
   an offer expires or another requester takes it, no job is queued. A new
   offer requires a new local confirmation. Private submissions cannot
   reserve a Circle grant.
@@ -137,8 +172,8 @@ does not restart the deployed Render service.
 **Machines → Compute Passport** shows only the owner's finished attempts in
 the last 30 days for each PC. A canceled attempt, an expired lease or lost
 node, and a failed run have separate counts. Waiting without an attempt adds
-no record. The counts do not assign blame or affect matching. Requester
-names, inputs and output are excluded.
+no record. This all-jobs view is separate from the Circle-only history
+used in automatic matching. Requester names, inputs and output are excluded.
 
 ## Evidence for a release decision
 

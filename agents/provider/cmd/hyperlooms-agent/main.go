@@ -66,6 +66,22 @@ func run() int {
 		}
 		return 0
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "cuda-sandbox-check" {
+		if len(os.Args) != 4 {
+			fmt.Fprintln(os.Stderr, "usage: hyperlooms-agent cuda-sandbox-check GPU-UUID sha256:DIGEST")
+			return 1
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
+		defer cancel()
+		if err := containerruntime.CheckCUDA(ctx, os.Args[2], os.Args[3]); err != nil {
+			fmt.Fprintf(os.Stderr, "CUDA sample check failed: %v\n", err)
+			return 1
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"gpu": os.Args[2], "digest": os.Args[3], "backend": "cuda", "referenceMatched": true, "epochs": 20}); err != nil {
+			return 1
+		}
+		return 0
+	}
 	if len(os.Args) == 2 && os.Args[1] == "circle-sandbox-check" {
 		ctx, cancel := context.WithTimeout(context.Background(), windowsdirectml.CircleSetupTimeout+3*time.Minute)
 		defer cancel()

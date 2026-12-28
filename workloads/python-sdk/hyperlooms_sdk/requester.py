@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -17,7 +18,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
-from .input_manifest import InputManifestV1
+from .input_manifest import InputManifestV1, ManifestEntry
 
 
 _KEY = re.compile(r"[A-Za-z0-9._:-]{1,200}\Z")
@@ -98,6 +99,70 @@ class RequesterClient:
     def cancel(self, job_id: str | UUID) -> dict[str, Any]:
         return self._job_response(self._request(
             "POST", self._job_path(job_id) + "/cancel"), job_id)
+
+    def submit_linear(self, recipe_id: str | UUID, features: list[list[float]],
+                      targets: list[float], idempotency_key: str, *,
+                      epochs: int = 20, learning_rate: float = 0.01) -> dict[str, Any]:
+        """Upload one bounded numeric snapshot for the private linear recipe.
+
+        The provider processes plaintext. Only send non-sensitive data to a
+        trusted provider. This API does not grant access to Preview Circle.
+        """
+        data = self._linear_snapshot(features, targets, epochs, learning_rate)
+        return self._submit_snapshot(recipe_id, data, idempotency_key)
+
+    @staticmethod
+    def _linear_snapshot(features: list[list[float]], targets: list[float],
+                         epochs: int, learning_rate: float) -> bytes:
+        def number(value: Any) -> bool:
+            return type(value) in (float, int) and abs(value) <= 1000 and math.isfinite(value)
+
+        if (type(features) is not list or not 2 <= len(features) <= 256
+                or type(features[0]) is not list or not 1 <= len(features[0]) <= 64
+                or type(targets) is not list or len(targets) != len(features)
+                or any(type(row) is not list or len(row) != len(features[0])
+                       or not all(map(number, row)) for row in features)
+                or not all(map(number, targets))):
+            raise ValueError("expected 2–256 numeric rows, 1–64 columns and one target per row")
+        if (type(epochs) is not int or not 1 <= epochs <= 100
+                or not number(learning_rate) or not 0 < learning_rate <= 0.1):
+            raise ValueError("invalid linear training settings")
+        data = json.dumps({"schemaVersion": 1, "features": features, "targets": targets,
+                           "epochs": epochs, "learningRate": learning_rate},
+                          allow_nan=False, separators=(",", ":")).encode("ascii")
+        if len(data) > 1024 * 1024:
+            raise ValueError("request.json exceeds 1 MiB")
+        return data
+
+    def _submit_snapshot(self, recipe_id: str | UUID, data: bytes,
+                         idempotency_key: str) -> dict[str, Any]:
+        entry = ManifestEntry("request.json", len(data), hashlib.sha256(data).hexdigest())
+        manifest = InputManifestV1((entry,))
+        job = self.submit(recipe_id, manifest, idempotency_key)
+        if job["state"] != "CREATED":
+            return job
+        job_id = UUID(job["jobId"])
+        self.upload_manifest(job_id, manifest)
+        self._request("PUT", self._job_path(job_id) + "/inputs/files?path=request.json",
+                      data, "application/octet-stream")
+        return self.queue(job_id)
+
+    def linear_result(self, job_id: str | UUID) -> dict[str, Any]:
+        """Read an owner-only result from the private job API."""
+        result = self._request("GET", self._job_path(job_id) + "/result")
+
+        def finite(value: Any) -> bool:
+            return type(value) in (int, float) and abs(value) <= 3.403e38 and math.isfinite(value)
+
+        if (set(result) != {"schemaVersion", "device", "epochs", "weights", "bias", "meanSquaredError"}
+                or type(result["schemaVersion"]) is not int or result["schemaVersion"] != 1
+                or result["device"] not in ("directml", "cuda")
+                or type(result["epochs"]) is not int or not 1 <= result["epochs"] <= 100
+                or type(result["weights"]) is not list or not 1 <= len(result["weights"]) <= 64
+                or not all(map(finite, result["weights"])) or not finite(result["bias"])
+                or not finite(result["meanSquaredError"]) or result["meanSquaredError"] < 0):
+            raise RequesterApiError("invalid linear result")
+        return result
 
     def submit_inputs(self, recipe_id: str | UUID, root: os.PathLike[str] | str,
                       relative_paths: Iterable[str], idempotency_key: str) -> dict[str, Any]:

@@ -252,6 +252,7 @@ class MariaDbPreviewIntegrationTest {
     private static final String GPU = "GPU-487885f5-822e-4503-9863-a14c9109a418";
     private static final String DIGEST = "sha256:d8f65e3e3fa22be74451f28805b1c1d3dca8ccfd157a96108849331f65f8a983";
     private boolean intel;
+    private boolean batchCapable;
     private UUID trialNode = PC;
     private UUID grant = UUID.randomUUID();
     private long stamp = System.currentTimeMillis();
@@ -263,7 +264,7 @@ class MariaDbPreviewIntegrationTest {
         var packet = new HostedTrialController.Packet(action, grant, GPU,
                 intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", intel ? 0 : 4L << 30,
                 intel ? JobPlacement.INTEL_DIGEST : DIGEST, lease == null ? null : lease.leaseId(), lease == null ? 0 : lease.token(),
-                output, output == null ? null : VerifiedResultService.sha256(output), "31.1", "2.4/0.2", scope);
+                output, output == null ? null : VerifiedResultService.sha256(output), "31.1", "2.4/0.2", scope, batchCapable);
         byte[] body = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(packet);
         // Spring startup can outlast the signed request window on a cold machine.
         stamp = Math.max(stamp + 1, System.currentTimeMillis());
@@ -282,6 +283,220 @@ class MariaDbPreviewIntegrationTest {
 
     private String scope;
     @Autowired PreviewCircleController circle;
+    @Autowired CircleWorkController work;
+
+    private record Device(UUID node, UUID grant, java.security.KeyPair key) { }
+
+    private Device batchDevice(Jwt account) throws Exception {
+        lease = null;
+        batchCapable = true;
+        return new Device(offer(account), grant, key);
+    }
+
+    private void switchTo(Device device) {
+        trialNode = device.node();
+        grant = device.grant();
+        key = device.key();
+        lease = null;
+    }
+
+    private static byte[] fit(int part) {
+        return ("""
+                {"schemaVersion":1,"device":"directml","epochs":20,"weights":[%s],"bias":%s,"meanSquaredError":%s}
+                """.formatted(1.758315 * part / 2, 0.558448 * part / 2, 0.075109 * part * part / 4))
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void finishPart(int part) throws Exception {
+        lease = send("poll", null);
+        assertThat(lease.input()).isEqualTo(IntelTrial.sample(part));
+        send("running", null);
+        assertThatThrownBy(() -> send("finish", fit(part == 1 ? 2 : 1)))
+                .isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThat(send("finish", fit(part)).status()).isEqualTo("stored");
+        assertThat(send("retry-finish", fit(part)).status()).isEqualTo("stored");
+    }
+
+    @Test
+    void distributedSampleBalancesOnlyVerifiedWorkAndRetriesOnlyMissingParts() throws Exception {
+        var requester = identity("batch-user", false);
+        admit(requester);
+        var first = batchDevice(provider);
+        var second = batchDevice(identity("second", false));
+        assertThat(work.overview(requester).capacity()).isEqualTo(2);
+        assertThat(work.overview(provider).capacity()).isZero();
+        var start = new CircleWorkController.Action("START", UUID.randomUUID(), null, 2);
+        var receipt = work.act(requester, start);
+        UUID id = receipt.batchId();
+        assertThat(work.act(requester, start)).isEqualTo(receipt);
+        assertThat(work.overview(requester).wallet()).isEqualTo(new CircleAccount.Wallet(8,0,0,2,6));
+        assertThatThrownBy(() -> work.detail(provider, id)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        switchTo(first);
+        finishPart(1);
+        assertThat(work.overview(provider).wallet().earned()).isEqualTo(1);
+        assertThat(work.overview(provider).passports()).singleElement().satisfies(p -> {
+            assertThat(p.nodeId()).isEqualTo(first.node());
+            assertThat(p.history()).isEqualTo("NEW");
+            assertThat(p.accepted()).isEqualTo(1);
+        });
+        switchTo(second);
+        assertThat(send("stop", null).status()).isEqualTo("stopped");
+        assertThat(work.overview(requester).wallet()).isEqualTo(new CircleAccount.Wallet(8,0,1,0,7));
+        assertThat(work.detail(requester,id).retryable()).isTrue();
+        assertThatThrownBy(() -> work.report(requester, id)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        batchDevice(identity("third", false));
+        var retry = new CircleWorkController.Action("RETRY", UUID.randomUUID(), id, null);
+        assertThat(work.act(requester, retry)).isEqualTo(receipt);
+        assertThat(work.act(requester, retry)).isEqualTo(receipt);
+        assertThat(work.detail(requester, id).parts()).extracting(CircleWorkController.Part::attempt).containsExactly(1,2);
+        finishPart(2);
+        var report = work.report(requester,id);
+        assertThat(report.fits()).extracting(CircleWorkController.Fit::number).containsExactly(1,2);
+        assertThat(report.meanSquaredError()).isCloseTo(0.046943125, org.assertj.core.data.Offset.offset(0.00001));
+        assertThat(work.overview(requester).wallet()).isEqualTo(new CircleAccount.Wallet(8,0,2,0,6));
+        assertThat(work.overview(requester).statement()).hasSize(2);
+        assertThatThrownBy(() -> work.report(provider, id)).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThatThrownBy(() -> work.act(requester, new CircleWorkController.Action("RETRY", UUID.randomUUID(), id, null)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    }
+
+    @Test
+    void oldOffersCannotJoinBatchesAndStopReleasesBothHolds() throws Exception {
+        var requester = identity("batch-user", false);
+        admit(requester);
+        offer(identity("old-client", false));
+        batchDevice(provider);
+        assertThat(work.overview(requester).capacity()).isZero();
+        batchDevice(identity("second", false));
+        var id = work.act(requester, new CircleWorkController.Action("START", UUID.randomUUID(), null, 2)).batchId();
+        var stop = new CircleWorkController.Action("STOP", null, id, null);
+        work.act(requester, stop);
+        work.act(requester, stop);
+        assertThat(work.detail(requester, id).state()).isEqualTo("STOPPED");
+        assertThat(work.detail(requester, id).retryable()).isFalse();
+        assertThat(work.overview(requester).wallet()).isEqualTo(new CircleAccount.Wallet(8,0,0,0,8));
+        assertThat(circle.list(requester).offers()).hasSize(1);
+    }
+
+    @Test
+    void fourIndependentPartsReturnOneOrderedReportThroughAuthenticatedHttp() throws Exception {
+        var requester = identity("four", false);
+        admit(requester);
+        var devices = new java.util.HashMap<UUID,Device>();
+        for (int i=1; i<=4; i++) {
+            var device = batchDevice(identity("pc-"+i, false));
+            devices.put(device.node(), device);
+        }
+        String url = "/api/v1/circles/preview/work";
+        var read = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                .jwt(requester).authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_jobs:read"));
+        var write = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                .jwt(requester).authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("SCOPE_jobs:write"));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var body = mapper.writeValueAsBytes(new CircleWorkController.Action("START",UUID.randomUUID(),null,4));
+        assertThat(mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(url)
+                .with(read).contentType("application/json").content(body)).andReturn().getResponse().getStatus()).isEqualTo(403);
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(url)
+                .with(write).contentType("application/json").content(body)).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        UUID id = UUID.fromString(mapper.readTree(response.getContentAsByteArray()).path("batchId").textValue());
+        var parts = work.detail(requester,id).parts();
+        for (int index : new int[]{2,0,3,1}) {
+            var part = parts.get(index);
+            UUID node = jdbc.queryForObject("SELECT node_id FROM preview_allocations WHERE job_id=?",
+                    UUID.class,part.jobId());
+            switchTo(devices.remove(node));
+            finishPart(part.number());
+        }
+        assertThat(devices).isEmpty();
+        var overview = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url)
+                .with(read)).andReturn().getResponse();
+        assertThat(overview.getStatus()).isEqualTo(200);
+        var snapshot = mapper.readTree(overview.getContentAsByteArray());
+        assertThat(snapshot.path("wallet").path("spent").asLong()).isEqualTo(4);
+        assertThat(snapshot.path("batches").path(0).path("state").asText()).isEqualTo("SUCCEEDED");
+        assertThat(overview.getContentAsString()).doesNotContain("owner_subject", "pc-1", trialNode.toString());
+        var result = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url)
+                .with(read).param("batchId",id.toString()).param("result","true")).andReturn().getResponse();
+        assertThat(result.getStatus()).isEqualTo(200);
+        var fits = mapper.readTree(result.getContentAsByteArray()).path("fits");
+        assertThat(fits.size()).isEqualTo(4);
+        for (int i=0; i<4; i++) assertThat(fits.path(i).path("number").asInt()).isEqualTo(i+1);
+    }
+
+    @Test
+    void creditHoldsCannotOverdrawAndComeBackOnStop() throws Exception {
+        var requester = identity("student", false);
+        admit(requester);
+        for (int n=0; n<8; n++) batchDevice(identity("donor-"+n, false));
+        var first = work.act(requester, new CircleWorkController.Action("START", UUID.randomUUID(), null, 4));
+        var second = work.act(requester, new CircleWorkController.Action("START", UUID.randomUUID(), null, 4));
+        assertThat(work.overview(requester).wallet()).isEqualTo(new CircleAccount.Wallet(8,0,0,8,0));
+        assertThatThrownBy(() -> work.act(requester,
+                new CircleWorkController.Action("START", UUID.randomUUID(), null, 2)))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode().value()).isEqualTo(422));
+        work.act(requester, new CircleWorkController.Action("STOP", null, second.batchId(), null));
+        assertThat(work.overview(requester).wallet()).isEqualTo(new CircleAccount.Wallet(8,0,0,4,4));
+        assertThat(work.detail(requester, first.batchId()).state()).isEqualTo("IN_PROGRESS");
+    }
+
+    @Test
+    void newAgentSingleSamplesAreFree() throws Exception {
+        var requester = identity("single-user", false);
+        admit(requester);
+        batchDevice(provider);
+        circle.act(requester,new PreviewCircleController.Command("RUN",null,null,UUID.randomUUID()));
+        finishPart(2);
+        assertThat(work.overview(requester).statement()).isEmpty();
+        assertThat(work.overview(provider).statement()).isEmpty();
+    }
+
+    @Test
+    @org.junit.jupiter.api.Order(Integer.MAX_VALUE-3)
+    @EnabledIfEnvironmentVariable(named="HYPERLOOMS_DISPOSABLE_CIRCLE_RACE", matches="true")
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void unavailablePartRollsBackBatchAndConcurrentStartIsIdempotent() throws Exception {
+        var requester = identity("parallel-" + UUID.randomUUID(), false);
+        admit(requester);
+        batchDevice(identity("one-" + UUID.randomUUID(), false));
+        var start = new CircleWorkController.Action("START", UUID.randomUUID(), null, 2);
+        assertThatThrownBy(() -> work.act(requester, start))
+                .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                        error -> assertThat(error.getStatusCode().value()).isEqualTo(409));
+        assertThat(work.overview(requester).batches()).isEmpty();
+        assertThat(work.overview(requester).wallet().reserved()).isZero();
+        assertThat(circle.list(requester).offers()).hasSize(1);
+        batchDevice(identity("two-" + UUID.randomUUID(), false));
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<CircleWorkController.Receipt> task = () -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return work.act(requester,start);
+            };
+            var a = executor.submit(task);
+            var b = executor.submit(task);
+            var receipt = a.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(b.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(receipt);
+            assertThat(work.overview(requester).wallet().reserved()).isEqualTo(2);
+            work.act(requester,new CircleWorkController.Action("STOP",null,receipt.batchId(),null));
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void autoMatchPrefersLongerWindowWhilePinnedOffersRemainExact() throws Exception {
+        var requester = identity("auto", false);
+        admit(requester);
+        var shortNode = offer(provider);
+        jdbc.update("UPDATE hosted_trials SET deadline=NOW(6)+INTERVAL 60 SECOND WHERE node_id=?", shortNode);
+        var longNode = offer(identity("long-window",false));
+        var matched = circle.act(requester, new PreviewCircleController.Command("RUN",null,null,UUID.randomUUID()));
+        assertThat(jdbc.queryForObject("SELECT node_id FROM preview_allocations WHERE job_id=?", UUID.class, matched.jobId()))
+                .isEqualTo(longNode);
+    }
 
     private void admit(Jwt account) {
         circle.act(account, new PreviewCircleController.Command("JOIN", null, null, null));
@@ -395,7 +610,17 @@ class MariaDbPreviewIntegrationTest {
         assertThat(circle.pool(requester).activity()).singleElement().satisfies(event ->
                 assertThat(event.completed()).isEqualTo(1));
         assertThat(circle.pool(outsider).activity()).isEmpty();
+        assertThat(circle.pool(outsider).hourlyCompletions()).isNull();
+        var hourly = circle.pool(requester).hourlyCompletions();
+        assertThat(hourly).hasSize(24);
+        assertThat(hourly[23]).isEqualTo(1);
+        jdbc.update("UPDATE jobs SET updated_at = NOW(6) - INTERVAL 1439 MINUTE WHERE id = ?", receipt.jobId());
+        assertThat(circle.pool(requester).hourlyCompletions()[0]).isEqualTo(1);
+        jdbc.update("UPDATE jobs SET updated_at = NOW(6) - INTERVAL 1 DAY WHERE id = ?", receipt.jobId());
+        assertThat(circle.pool(requester).hourlyCompletions()).containsOnly(0L);
+        jdbc.update("UPDATE jobs SET updated_at = NOW(6) - INTERVAL 2 MINUTE WHERE id = ?", receipt.jobId());
         circle.act(provider, hide);
+        assertThat(circle.pool(requester).hourlyCompletions()).containsOnly(0L);
         assertThat(circle.pool(requester).activity()).isEmpty();
         assertThat(machines.recentOwned(owner).get(0).history().succeeded()).isEqualTo(1);
         assertThat(machines.recentOwned(subject)).isEmpty();
@@ -468,10 +693,10 @@ class MariaDbPreviewIntegrationTest {
                 .isInstanceOf(dev.hyperlooms.controlplane.provider.EnrollmentDeniedException.class);
         if (intel) {
             assertThatThrownBy(() -> trialService.exchange(PC, new HostedTrialController.Packet(
-                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 1L << 30, DIGEST, null, 0, null, null, "31.1", "2.4/0.2", scope)))
+                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 1L << 30, DIGEST, null, 0, null, null, "31.1", "2.4/0.2", scope, false)))
                     .isInstanceOf(LeaseExecutionDeniedException.class);
             assertThatThrownBy(() -> trialService.exchange(PC, new HostedTrialController.Packet(
-                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 0, DIGEST, null, 0, null, null, "31.1", "2.4/0.2", scope)))
+                    "open", grant, GPU, JobPlacement.INTEL_MODEL, 0, DIGEST, null, 0, null, null, "31.1", "2.4/0.2", scope, false)))
                     .isInstanceOf(LeaseExecutionDeniedException.class);
         }
         assertThat(register(provider, "31.1", true)).isEqualTo(PC);
@@ -536,7 +761,7 @@ class MariaDbPreviewIntegrationTest {
     }
 
     private static final byte[] VALID_OUTPUT = """
-                {"schemaVersion":1,"device":"directml","epochs":5,"weights":[1.99],"bias":0.01,"meanSquaredError":0.002}
+                {"schemaVersion":1,"device":"directml","epochs":5,"weights":[0.43650249],"bias":0.26078265,"meanSquaredError":4.95611967}
                 """.getBytes(StandardCharsets.UTF_8);
 
     @Test
@@ -600,6 +825,9 @@ class MariaDbPreviewIntegrationTest {
     void signedTrialStoresOneOwnerReadableResult() throws Exception {
         UUID job = prepare();
         byte[] output = VALID_OUTPUT;
+        byte[] wrong = new String(output, StandardCharsets.UTF_8).replace("0.43650249","1.0")
+                .getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> send("finish",wrong)).isInstanceOf(LeaseExecutionDeniedException.class);
         assertThat(send("finish", output).sha256()).isEqualTo(VerifiedResultService.sha256(output));
         assertThat(jobs.findOwned(job, owner).orElseThrow().state()).isEqualTo(JobState.SUCCEEDED);
         assertThat(results.readOwned(job, owner)).isEqualTo(output);

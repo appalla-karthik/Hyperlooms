@@ -1,9 +1,12 @@
 # Preview Circle isolation and stop checks
 
-The 0.13 Windows x64 development agent uses an experimental AppContainer for the
-single, fixed Preview Circle sample. Restrict testing to trusted participants
+The Windows x64 development agent uses an experimental AppContainer for
+one built-in Preview Circle sample per grant. Restrict testing to trusted participants
 and public sample data. The provider console, device identity, local setup,
 private **Allow one job** path and LAN path still run under the Windows user.
+
+See [GPU qualification and private inputs](qualified-workloads.md) for the
+v0.15 development checks, resource limits and separate Linux CUDA rehearsal.
 
 ## Local test before sharing
 

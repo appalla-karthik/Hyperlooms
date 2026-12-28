@@ -75,8 +75,8 @@ public class HostedTrialService {
             }
             if (!"open".equals(p.action()) && jdbc.queryForList("""
                     SELECT node_id FROM hosted_trials WHERE node_id = ? AND grant_id = ? AND gpu_uuid = ?
-                      AND circle_id <=> ? FOR UPDATE
-                    """, UUID.class, node, p.grantId(), p.gpu(), p.circle()).isEmpty()) {
+                      AND circle_id <=> ? AND batch_capable=? FOR UPDATE
+                    """, UUID.class, node, p.grantId(), p.gpu(), p.circle(), p.batch()).isEmpty()) {
                 throw new LeaseExecutionDeniedException();
             }
             return exchangeApproved(node, p);
@@ -104,10 +104,25 @@ public class HostedTrialService {
                 results.completeAuthorized(node, p.leaseId(), p.result(), p.sha256(), () -> {
                     var candidate = current(node, p);
                     if (p.circle() != null || JobPlacement.INTEL_DIGEST.equals(p.digest())) {
-                        IntelTrial.checkResult(p.result());
+                        IntelTrial.checkResult(p.result(), part(candidate.jobId(), p));
                     }
                     return candidate;
                 });
+                if (p.circle() != null && p.batch() && !jdbc.queryForList("""
+                        SELECT cp.job_id FROM hosted_trials t JOIN circle_parts cp ON cp.job_id=t.job_id
+                        WHERE t.node_id=? AND t.grant_id=?
+                        """, UUID.class, node, p.grantId()).isEmpty()) {
+                    // Same transaction as completion. A replay returns the existing receipt above.
+                    int count = jdbc.update("""
+                            INSERT INTO circle_transfers(job_id, batch_id, part_no, debit, credit)
+                            SELECT a.job_id, cp.batch_id, cp.part_no, a.requester, a.provider
+                            FROM hosted_trials t JOIN preview_allocations a ON a.job_id=t.job_id AND a.offer_id=t.offer_id
+                            JOIN circle_parts cp ON cp.job_id=a.job_id
+                            JOIN jobs j ON j.id=a.job_id AND j.state='SUCCEEDED'
+                            WHERE t.node_id=? AND t.grant_id=? AND t.batch_capable
+                            """, node, p.grantId());
+                    if (count != 1) throw new LeaseExecutionDeniedException();
+                }
                 yield new Reply("stored", null, 0, null, p.sha256());
             }
             default -> throw new LeaseExecutionDeniedException();
@@ -144,6 +159,7 @@ public class HostedTrialService {
     }
 
     private Reply open(UUID node, Packet p) {
+        if (p.batch() && p.circle() == null) throw new LeaseExecutionDeniedException();
         boolean shared = JobPlacement.INTEL_MODEL.equals(p.model());
         if (!p.gpu().matches("GPU-[a-f0-9-]{36}") || p.model() == null || p.model().isBlank()
                 || p.model().length() > 150 || (shared ? p.vram() != 0 : p.vram() < (1L << 30) || p.vram() > (64L << 30))
@@ -158,9 +174,10 @@ public class HostedTrialService {
         }
         jdbc.update("DELETE FROM hosted_trials WHERE node_id = ?", node);
         jdbc.update("""
-                INSERT INTO hosted_trials (node_id, gpu_uuid, grant_id, circle_id, offer_id, deadline, poll_until)
-                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP + INTERVAL 15 MINUTE, CURRENT_TIMESTAMP + INTERVAL 30 SECOND)
-                """, node, p.gpu(), p.grantId(), p.circle(), p.circle() == null ? null : UUID.randomUUID());
+                INSERT INTO hosted_trials (node_id, gpu_uuid, grant_id, circle_id, offer_id, deadline, poll_until, batch_capable)
+                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP + INTERVAL 15 MINUTE, CURRENT_TIMESTAMP + INTERVAL 30 SECOND, ?)
+                """, node, p.gpu(), p.grantId(), p.circle(), p.circle() == null ? null : UUID.randomUUID(),
+                p.circle() != null && p.batch());
         return Reply.status("waiting");
     }
 
@@ -231,7 +248,7 @@ public class HostedTrialService {
         Input input = inputs.get(0);
         byte[] data = verifiedRequest(input);
         if (p.circle() != null || JobPlacement.INTEL_DIGEST.equals(p.digest())) {
-            IntelTrial.checkInput(data);
+            IntelTrial.checkInput(data, part(input.job(), p));
         }
         var lease = scheduler.allocateLocked(input.job(), node, p.gpu());
         jdbc.update("""
@@ -243,6 +260,17 @@ public class HostedTrialService {
     }
 
     private record Input(UUID job, String prefix, String hash, long size) { }
+
+    private int part(UUID job, Packet packet) {
+        var parts = jdbc.queryForList("SELECT part_no FROM circle_parts WHERE job_id=?", Integer.class, job);
+        if (parts.isEmpty()) return 2;
+        int number = parts.get(0);
+        if (!packet.batch() || packet.circle() == null ||
+                (JobPlacement.INTEL_DIGEST.equals(packet.digest()) && number != 2)) {
+            throw new LeaseExecutionDeniedException();
+        }
+        return number;
+    }
 
     private byte[] verifiedRequest(Input input) {
         if (input.size() < 1 || input.size() > 32768

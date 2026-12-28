@@ -43,7 +43,7 @@ public class HostedTrialController {
             @Schema(allowableValues = {"open", "poll", "running", "renew", "fail", "finish", "retry-finish", "stop"})
             String action, UUID grantId, String gpu, String model, long vram,
             String digest, UUID leaseId, long token, byte[] result, String sha256, String driver, String runtime,
-            String circle) { }
+            String circle, boolean batch) { }
 
     @Operation(summary = "Exchange one signed, private DirectML trial message",
             description = "Sign HL2/trial/{node}/{epochMillis}/{lowercase SHA-256 of exact body} "

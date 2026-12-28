@@ -72,6 +72,7 @@ public final class VerifiedResultService {
         if (store == null) {
             throw new LeaseExecutionDeniedException();
         }
+        LinearResultVerifier.verify(jdbc, store, candidate.jobId(), data);
         String key = resultKey(candidate.jobId(), candidate.attemptId());
         if (!store.putIfAbsent(key, data)) {
             byte[] existing = readBounded(store, key);

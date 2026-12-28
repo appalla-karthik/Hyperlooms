@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +18,16 @@ import (
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/config"
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
+
+func TestCirclePartsStayWithinAdapterContract(t *testing.T) {
+	other := []byte(strings.Replace(circleSample, "2,4,6,8", "3,6,9,12", 1))
+	if !allowedCircleInput([]byte(circleSample), windowsdirectml.Intel620Model) ||
+		allowedCircleInput(other, windowsdirectml.Intel620Model) ||
+		!allowedCircleInput(other, "AMD Radeon RX 6500M") ||
+		allowedCircleInput([]byte("{}"), "AMD Radeon RX 6500M") {
+		t.Fatal("circle allowlist changed")
+	}
+}
 
 func TestHostedTrial(t *testing.T) {
 	for _, mode := range []string{"success", "intel", "circle", "custom", "tamper", "stop", "reject", "upload", "lost-reply", "pause", "lost-poll"} {
@@ -56,7 +67,7 @@ func TestHostedTrial(t *testing.T) {
 				var p trialPacket
 				if err != nil || r.Method != "POST" || r.URL.Path != "/api/v1/presence/trial" || r.Header.Get("X-HL-Node") != node ||
 					!ed25519.Verify(pub, []byte(msg), proof) || ms <= last.Swap(ms) ||
-					json.Unmarshal(body, &p) != nil || !nodeIDPattern.MatchString(p.Grant) || p.GPU != "GPU-test" || p.Model != model || p.VRAM != memory || p.Circle != scope || p.Digest != windowsdirectml.TrialDigest(model) {
+					json.Unmarshal(body, &p) != nil || p.Batch != (scope == "preview") || !nodeIDPattern.MatchString(p.Grant) || p.GPU != "GPU-test" || p.Model != model || p.VRAM != memory || p.Circle != scope || p.Digest != windowsdirectml.TrialDigest(model) {
 					t.Error("invalid signed packet")
 					w.WriteHeader(403)
 					return
