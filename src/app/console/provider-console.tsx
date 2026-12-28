@@ -16,6 +16,14 @@ type Provider = {
   gpuModel: string | null;
   gpuVerificationState: string | null;
   directMlRecipeId?: string | null;
+  history?: {
+    completed: number;
+    succeeded: number;
+    canceled: number;
+    interrupted: number;
+    failed: number;
+    lastSuccess: string | null;
+  };
 };
 
 type Invite = { inviteId: string; token: string; expiresAt: string };
@@ -201,6 +209,7 @@ export function ProviderConsole({
     try {
       const response = await fetch("/api/console/providers", {
         cache: "no-store",
+        signal: AbortSignal.timeout(12000),
       });
       expired = response.status === 401;
       if (!response.ok) throw new Error("Provider status unavailable");
@@ -528,9 +537,44 @@ export function ProviderConsole({
                             ? "Pass the GPU check and submit a report in the agent’s Compatibility tab."
                             : provider.gpuVerificationState !== "VERIFIED"
                               ? "GPU review is required before sending a job."
-                              : "DirectML jobs require an enabled test session, an approved recipe and an available PC."}
+                              : provider.availabilityState === "AVAILABLE"
+                                ? "No private job slot. Circle offers are reserved for other members."
+                                : "No active offer. Check approval and allow one job in the agent."}
                       </p>
                     )
+                  )}
+                  {!overview && provider.history && (
+                    <details>
+                      <summary>Compute Passport · Last 30 days</summary>
+                      {provider.history.completed === 0 ? (
+                        <small>No finished attempts during this period.</small>
+                      ) : (
+                        <>
+                          <p>
+                            {provider.history.succeeded} succeeded out of{" "}
+                            {provider.history.completed} finished attempts
+                            {" · "}
+                            {provider.history.canceled} canceled
+                            {" · "}
+                            {provider.history.interrupted} interrupted
+                            {" · "}
+                            {provider.history.failed} failed
+                          </p>
+                          {provider.history.lastSuccess && (
+                            <small>
+                              Last success ·{" "}
+                              {new Date(
+                                provider.history.lastSuccess,
+                              ).toLocaleString()}
+                            </small>
+                          )}
+                          <p>
+                            Interruptions include expired leases and lost
+                            connections. Pausing before pickup does not count.
+                          </p>
+                        </>
+                      )}
+                    </details>
                   )}
                   {renameTarget === provider.nodeId ? (
                     <form

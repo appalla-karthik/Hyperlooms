@@ -29,7 +29,10 @@ export function PreviewCircle() {
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
     try {
-      const response = await fetch(path, { cache: "no-store" });
+      const response = await fetch(path, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(12000),
+      });
       if (!response.ok) throw new Error();
       const data: Board = await response.json();
       if (!Array.isArray(data.offers) || !Array.isArray(data.reviews))
@@ -43,10 +46,22 @@ export function PreviewCircle() {
   }, []);
   useEffect(() => {
     const initial = setTimeout(() => void refresh(), 0);
+    function invalidateReads() {
+      ++sequence.current;
+    }
+    function visibilityChanged() {
+      // Discard offers and in-flight reads from before the tab went idle.
+      invalidateReads();
+      setBoard(undefined);
+      if (!document.hidden) void refresh();
+    }
+    document.addEventListener("visibilitychange", visibilityChanged);
     const timer = setInterval(() => {
       if (!document.hidden) void refresh();
     }, 15000);
     return () => {
+      invalidateReads();
+      document.removeEventListener("visibilitychange", visibilityChanged);
       clearTimeout(initial);
       clearInterval(timer);
     };
@@ -77,6 +92,7 @@ export function PreviewCircle() {
       if (submission) setRetry(submission);
       const response = await fetch(path, {
         method: "POST",
+        signal: AbortSignal.timeout(25000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           run ? { action, ...submission } : { action, revision },
