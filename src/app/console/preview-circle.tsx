@@ -114,9 +114,7 @@ export function PreviewCircle() {
         if (receipt.status === "MATCHED") {
           setJob(receipt.jobId);
           setMessage(
-            pin
-              ? "Reserved the selected GPU."
-              : "Reserved the oldest available offer.",
+            pin ? "Reserved the selected GPU." : "Reserved a matching GPU.",
           );
           setPin("");
         } else
@@ -197,7 +195,7 @@ export function PreviewCircle() {
                       disabled={busy || Boolean(retry)}
                       onChange={(e) => setPin(e.target.value)}
                     >
-                      <option value="">Auto · oldest available offer</option>
+                      <option value="">Auto · time and recent runs</option>
                       {stale && (
                         <option value={pin}>Selected offer expired</option>
                       )}

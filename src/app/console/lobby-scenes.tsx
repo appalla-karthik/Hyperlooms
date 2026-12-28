@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
-import type { PoolEntry } from "./use-circle-pool";
+import { shortName, type PoolEntry } from "./use-circle-pool";
+import { CompletionChart } from "./explore-network";
 import type { Job } from "./job-console";
 import { PoolArt } from "./pool-art";
 import { Icon } from "./ui";
 import c from "./gpu-lobby.module.css";
 
-export function shortName(o: PoolEntry) {
-  return o.model.replace(/\(R\)|\(TM\)/gi, "").replace(/^AMD /, "");
-}
 export function alias(o: PoolEntry) {
   return o.id.slice(0, 6).toUpperCase();
 }
@@ -199,6 +197,7 @@ export function Spotlight({
 }
 
 export function CircleWire({
+  hours,
   activity,
   offers,
   watch,
@@ -206,6 +205,7 @@ export function CircleWire({
   age,
   stale,
 }: {
+  hours?: number[] | null;
   activity?: { minutesAgo: number; completed: number }[];
   offers: PoolEntry[];
   watch: string;
@@ -252,6 +252,7 @@ export function CircleWire({
             <p>Reconnect to refresh shared completions.</p>
           ) : activity?.length ? (
             <>
+              {hours && <CompletionChart hours={hours} />}
               {activity.map((a) => (
                 <div
                   className={c.event}

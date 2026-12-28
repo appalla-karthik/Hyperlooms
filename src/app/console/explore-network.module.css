@@ -1,0 +1,243 @@
+.explore {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  gap: var(--gap);
+}
+.explore section:not(.chart) {
+  border: 1px solid var(--rim);
+  border-radius: 12px;
+  background: var(--slab);
+  padding: clamp(16px, 2cqi, 26px);
+  min-width: 0;
+}
+.explore section.capacity {
+  background:
+    radial-gradient(ellipse at 50% 38%, #20302b, transparent 58%), var(--slab);
+}
+.explore small,
+.explore section p {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: normal;
+  letter-spacing: 0;
+}
+.explore small {
+  margin-left: auto;
+}
+.explore section p {
+  margin-top: 10px;
+}
+.ring,
+.ring div {
+  display: grid;
+  place-content: center;
+  border-radius: 50%;
+}
+.ring {
+  width: 164px;
+  height: 164px;
+  background: #39393e;
+  margin: 20px auto;
+  position: relative;
+}
+.ring:after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    #707375 0 0.7deg,
+    transparent 0.7deg 6deg
+  );
+  mask: radial-gradient(transparent 67%, black 68%);
+}
+.ring div {
+  width: 145px;
+  height: 145px;
+  background: #151719;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text);
+}
+.ring strong {
+  font-size: 48px;
+  font-weight: 580;
+  line-height: 1.1;
+  color: var(--white);
+}
+.metric {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 1px solid var(--rim);
+  font-size: 13px;
+  padding: 9px 0;
+}
+.metric i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.metric b {
+  margin-left: auto;
+  font: 14px var(--mono);
+}
+.list {
+  max-height: 320px;
+  overflow: auto;
+  margin: 12px -7px 4px;
+}
+.list button {
+  width: 100%;
+  padding: 14px 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.list button:hover,
+.list button:focus-visible {
+  background: #252529;
+  outline-offset: -2px;
+}
+.list svg {
+  margin-left: auto;
+  color: #ffa476;
+}
+.breakdown {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+}
+.bar {
+  display: flex;
+  grid-column: 1/-1;
+  height: 7px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #323236;
+}
+.link,
+.idle a {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffa476;
+  padding: 9px 0;
+}
+.idle {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  text-align: center;
+  max-width: 330px;
+  margin: 64px auto;
+}
+.history {
+  grid-column: 1/-1;
+}
+.chart {
+  --height: 90px;
+  padding: 5px 16px 16px;
+}
+.history .chart {
+  --height: 142px;
+  padding: 18px 0 0;
+}
+.plot {
+  height: var(--height);
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  background: repeating-linear-gradient(
+    to bottom,
+    #373739 0 1px,
+    transparent 1px 33.333%
+  );
+}
+.plot button {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+  min-width: 0;
+}
+.plot span {
+  width: 78%;
+  max-width: 29px;
+  background: #539880;
+  border-radius: 3px 3px 0 0;
+  min-height: 4px;
+}
+.plot button[data-active="true"] span {
+  background: var(--green);
+}
+.plot [data-empty="true"] {
+  background: #47474f;
+  min-height: 3px;
+}
+.legend,
+.axis {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  color: var(--text);
+  font-size: 12px;
+}
+.axis {
+  margin-top: 7px;
+  font: 11px var(--mono);
+}
+.legend {
+  margin-bottom: 12px;
+}
+.legend strong {
+  font-size: 21px;
+  color: var(--white);
+  margin-right: 4px;
+}
+.legend b {
+  font: 14px var(--mono);
+  color: var(--green);
+  margin-left: 6px;
+}
+@container lobby (max-width:720px) {
+  .explore {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .explore h2 {
+    flex-wrap: wrap;
+  }
+  .explore .capacity {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 20px;
+  }
+  .capacity h2,
+  .capacity p {
+    grid-column: 1/-1;
+  }
+  .ring {
+    grid-row: 2 / span 3;
+    width: 110px;
+    height: 110px;
+    margin-block: 12px;
+  }
+  .ring div {
+    width: 96px;
+    height: 96px;
+    font-size: 10px;
+  }
+  .ring strong {
+    font-size: 31px;
+  }
+  .metric {
+    gap: 5px;
+    font-size: 12px;
+  }
+}

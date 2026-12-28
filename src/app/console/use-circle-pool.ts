@@ -12,7 +12,12 @@ export type PoolEntry = {
   remainingMs: number;
 };
 
+export function shortName(o: PoolEntry) {
+  return o.model.replace(/\(R\)|\(TM\)/gi, "").replace(/^AMD /, "");
+}
+
 type Snapshot = {
+  hourlyCompletions?: number[] | null;
   mostUsedModel?: string | null;
   activity?: { minutesAgo: number; completed: number }[];
   sharingActivity?: boolean;
@@ -128,7 +133,9 @@ export function useCirclePool() {
   const offers =
     pool?.membership === "ACTIVE" && pool.enabled
       ? pool.offers.filter(
-          (o) => o.backend === "windows_directml" && (stale || o.freshMs > age),
+          (o) =>
+            o.backend === "windows_directml" &&
+            (stale || Math.min(o.freshMs, o.remainingMs) > age),
         )
       : [];
   async function changeSharing() {
@@ -161,7 +168,11 @@ export function useCirclePool() {
       setChanging(false);
     }
   }
-  async function submit(action: "JOIN" | "RUN", pin: string | null = null) {
+  async function submit(
+    action: "JOIN" | "RUN",
+    pin: string | null = null,
+    minutes = 0,
+  ) {
     if (posting.current || stale || !pool || document.hidden) return;
     const elapsed = Date.now() - pool.requested;
     if (
@@ -173,6 +184,8 @@ export function useCirclePool() {
           (o) =>
             o.state === "AVAILABLE" &&
             (!pin || o.id === pin) &&
+            o.remainingMs > elapsed &&
+            o.remainingMs - elapsed >= minutes * 60000 &&
             o.freshMs > elapsed,
         ))
     ) {
