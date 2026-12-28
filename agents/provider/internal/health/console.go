@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/nativegpu"
 	"io"
 	"net"
 	"net/http"
@@ -211,7 +212,12 @@ func (s *Server) setupCheck(writer http.ResponseWriter, request *http.Request) {
 	checkContext, cancel := context.WithCancel(request.Context())
 	stopForward := context.AfterFunc(runContext, cancel)
 	defer func() { stopForward(); cancel() }()
-	report := s.checkSetup(checkContext)
+	var report windowsdirectml.SetupReport
+	if request.URL.Query().Get("workload") == "digits" {
+		report = nativegpu.Check(checkContext)
+	} else {
+		report = s.checkSetup(checkContext)
+	}
 	if checkContext.Err() == nil {
 		s.setupMu.Lock()
 		if s.setupGeneration == generation {

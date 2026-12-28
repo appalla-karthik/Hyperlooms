@@ -14,6 +14,7 @@ type Provider = {
   availabilityState: string;
   lastSeenAt: string | null;
   gpuModel: string | null;
+  gpuBackend?: string;
   gpuVerificationState: string | null;
   directMlRecipeId?: string | null;
   history?: {
@@ -546,6 +547,20 @@ export function ProviderConsole({
                   {!overview && provider.history && (
                     <details>
                       <summary>Compute Passport · Last 30 days</summary>
+                      <p>
+                        {provider.gpuBackend === "native_digits"
+                          ? "Digit recognition · up to 64 binary images · private only"
+                          : provider.gpuBackend === "windows_directml"
+                            ? "DirectML · linear regression"
+                            : provider.gpuBackend === "cuda"
+                              ? "CUDA · requires a qualified recipe"
+                              : "No verified workload profile"}
+                      </p>
+                      <small>
+                        {provider.directMlRecipeId
+                          ? "A private job slot is open."
+                          : "No active private job slot."}
+                      </small>
                       {provider.history.completed === 0 ? (
                         <small>No finished attempts during this period.</small>
                       ) : (

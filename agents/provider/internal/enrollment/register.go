@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/nativegpu"
 	"io"
 	"net/http"
 	"os"
@@ -43,10 +44,11 @@ type hardwareReport struct {
 }
 
 func BeginRegistration(node string, r windowsdirectml.SetupReport, checked time.Time, gib int) (*Registration, error) {
-	if !r.LocalGpuSmokePass || r.VerifiedValues != 256 || r.GPUUUID == "" || r.DriverVersion == "" ||
-		r.TorchVersion == "" || r.DirectMLVersion == "" || r.RecipeDigest != windowsdirectml.TrialDigest(r.AdapterName) ||
+	native := r.RuntimeTarget == "digits" && r.RecipeDigest == nativegpu.Digest && r.VerifiedValues == nativegpu.Values && r.DirectMLVersion == "digits-v1"
+	if !r.LocalGpuSmokePass || (!native && r.VerifiedValues != 256) || r.GPUUUID == "" || r.DriverVersion == "" ||
+		r.TorchVersion == "" || r.DirectMLVersion == "" || (!native && r.RecipeDigest != windowsdirectml.TrialDigest(r.AdapterName)) ||
 		time.Since(checked) > 15*time.Minute || time.Since(checked) < 0 ||
-		r.SharedMemory != (r.AdapterName == windowsdirectml.Intel620Model) || r.SharedMemory != (gib == 0) || gib < 0 || gib > 64 {
+		r.SharedMemory != (native || r.AdapterName == windowsdirectml.Intel620Model) || r.SharedMemory != (gib == 0) || gib < 0 || gib > 64 {
 		return nil, errors.New("Run a fresh GPU check and confirm dedicated memory for Radeon.")
 	}
 	data, err := json.Marshal(hardwareReport{1, checked.UnixMilli(), true, r.VerifiedValues, r.GPUUUID, r.AdapterName,

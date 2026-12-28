@@ -129,17 +129,20 @@ public class HostedRegistrationController {
 
     private void validate(Report r) {
         long now = System.currentTimeMillis();
-        require(r != null && r.version() == 1 && r.passed() && r.values() == 256
+        boolean digits = r != null && JobPlacement.DIGITS_DIGEST.equals(r.digest());
+        require(r != null && r.version() == 1 && r.passed() && r.values() == (digits ? 640 : 256)
                 && r.checked() >= now - 900000 && r.checked() <= now + 60000
                 && r.gpu() != null && r.gpu().matches("GPU-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
                 && r.model() != null && r.model().length() <= 150
                 && r.driver() != null && r.driver().matches("[\\w.+-]{1,100}")
                 && r.runtime() != null && r.runtime().matches("[\\w.+-]{1,64}/[\\w.+-]{1,64}"));
-        boolean shared = JobPlacement.INTEL_MODEL.equals(r.model());
+        if (digits) require(r.runtime().matches("((windows|linux)-amd64-(cuda|opencl)|linux-amd64-hip|linux-arm64-cuda|darwin-arm64-metal)/digits-v1")
+                && r.model().matches("[a-zA-Z0-9 ()_.+-]{1,150}") && !r.model().isBlank());
+        boolean shared = digits || JobPlacement.INTEL_MODEL.equals(r.model());
         require(shared ? r.vram() == 0 : r.model().matches("(?i)[\\w ()-]*Radeon[\\w ()-]* RX [0-9]{3,5}[A-Z]*[\\w ()-]*")
                 && r.vram() >= (1L << 30) && r.vram() <= (64L << 30) && r.vram() % (1L << 30) == 0);
         require(jdbc.queryForList("SELECT r.id FROM workload_recipes r WHERE r.image_digest = ? AND "
-                + (shared ? JobPlacement.INTEL_PIN : JobPlacement.AMD_PIN), UUID.class, r.digest()).size() == 1);
+                + (digits ? JobPlacement.DIGITS_PIN : shared ? JobPlacement.INTEL_PIN : JobPlacement.AMD_PIN), UUID.class, r.digest()).size() == 1);
     }
 
     private void submit(UUID node, String owner, Report r, String encoded) {
@@ -156,15 +159,17 @@ public class HostedRegistrationController {
                 """, UUID.class, node).isEmpty());
         jdbc.update("""
                 UPDATE provider_gpus SET verification_state = 'REPORTED', verified_at = NULL
-                WHERE node_id = ? AND execution_backend = 'windows_directml'
+                WHERE node_id = ? AND execution_backend IN ('windows_directml','native_digits')
                 """, node);
         jdbc.update("""
                 INSERT INTO provider_gpus (node_id,gpu_uuid,model,vram_bytes,driver_version,cuda_version,execution_backend)
-                VALUES (?,?,?,?,?,'n/a','windows_directml')
+                VALUES (?,?,?,?,?,'n/a',?)
                 ON DUPLICATE KEY UPDATE model = VALUES(model), vram_bytes = VALUES(vram_bytes),
+                    execution_backend = VALUES(execution_backend),
                     driver_version = VALUES(driver_version), reported_at = CURRENT_TIMESTAMP,
                     verification_state = 'REPORTED', verified_at = NULL
-                """, node, r.gpu(), r.model(), r.vram(), r.driver());
+                """, node, r.gpu(), r.model(), r.vram(), r.driver(),
+                JobPlacement.DIGITS_DIGEST.equals(r.digest()) ? "native_digits" : "windows_directml");
         jdbc.update("""
                 INSERT INTO hosted_reviews
                   (node_id,owner_subject,gpu_uuid,digest,runtime_versions,evidence,report,checked_at,revision,decision)

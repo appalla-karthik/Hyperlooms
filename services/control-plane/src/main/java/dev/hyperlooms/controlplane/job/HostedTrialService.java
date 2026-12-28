@@ -160,11 +160,13 @@ public class HostedTrialService {
 
     private Reply open(UUID node, Packet p) {
         if (p.batch() && p.circle() == null) throw new LeaseExecutionDeniedException();
-        boolean shared = JobPlacement.INTEL_MODEL.equals(p.model());
+        boolean digits = JobPlacement.DIGITS_DIGEST.equals(p.digest());
+        if (digits && p.circle() != null) throw new LeaseExecutionDeniedException();
+        boolean shared = digits || JobPlacement.INTEL_MODEL.equals(p.model());
         if (!p.gpu().matches("GPU-[a-f0-9-]{36}") || p.model() == null || p.model().isBlank()
                 || p.model().length() > 150 || (shared ? p.vram() != 0 : p.vram() < (1L << 30) || p.vram() > (64L << 30))
                 || jdbc.queryForList("SELECT r.id FROM workload_recipes r WHERE r.image_digest = ? AND "
-                    + (shared ? JobPlacement.INTEL_PIN : JobPlacement.AMD_PIN), UUID.class, p.digest()).size() != 1
+                    + (digits ? JobPlacement.DIGITS_PIN : shared ? JobPlacement.INTEL_PIN : JobPlacement.AMD_PIN), UUID.class, p.digest()).size() != 1
                 || jdbc.update("""
                     UPDATE provider_nodes SET availability_state = 'AVAILABLE', updated_at = CURRENT_TIMESTAMP
                     WHERE id = ? AND enrollment_state = 'VERIFIED' AND availability_state = 'OFFLINE'
@@ -247,6 +249,7 @@ public class HostedTrialService {
         }
         Input input = inputs.get(0);
         byte[] data = verifiedRequest(input);
+        if (JobPlacement.DIGITS_DIGEST.equals(p.digest())) DigitClassifier.images(data);
         if (p.circle() != null || JobPlacement.INTEL_DIGEST.equals(p.digest())) {
             IntelTrial.checkInput(data, part(input.job(), p));
         }

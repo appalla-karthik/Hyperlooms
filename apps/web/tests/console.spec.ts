@@ -24,6 +24,122 @@ function testSessionCookie() {
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
+test("private digits only lists matching offers and downloads predictions", async ({
+  page,
+}) => {
+  test.skip(Boolean(process.env.PLAYWRIGHT_BASE_URL), "Local preview only");
+  const recipeId = "50958fa2-6b6e-4b7d-90e6-7769e39a968c";
+  const nodeId = "52dcb4ed-4505-4ff2-bd42-2c21e15a4652";
+  const jobId = "ec05a24a-3b12-4de8-ba9b-384ebebdef32";
+  const slot = {
+    nodeId,
+    displayName: "Metal PC",
+    gpuModel: "Apple M2",
+    gpuBackend: "native_digits",
+    directMlRecipeId: recipeId,
+    connectionState: "ONLINE",
+    enrollmentState: "VERIFIED",
+    availabilityState: "AVAILABLE",
+    gpuVerificationState: "VERIFIED",
+  };
+  let posted: unknown;
+  const now = new Date().toISOString();
+  await page.context().addCookies([
+    {
+      name: "hl_session",
+      value: testSessionCookie(),
+      url: "http://127.0.0.1:3100",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.route("**/api/console/**", (route) => {
+    const url = route.request().url();
+    if (url.endsWith("/providers"))
+      return route.fulfill({
+        json: [
+          slot,
+          {
+            ...slot,
+            nodeId: jobId,
+            displayName: "Wrong recipe",
+            directMlRecipeId: jobId,
+          },
+        ],
+      });
+    if (url.endsWith("/result"))
+      return route.fulfill({
+        json: { model: "digits-v1", predictions: [2, 5, 8] },
+      });
+    return route.fulfill({ json: [] });
+  });
+  await page.route("**/api/console", (route) => {
+    if (route.request().method() === "POST") {
+      posted = route.request().postDataJSON();
+      return route.fulfill({ status: 201, json: { jobId } });
+    }
+    return route.fulfill({
+      json: {
+        recipes: [
+          {
+            recipeId,
+            name: "native-digits-v1",
+            executionBackend: "native_digits",
+            maxRuntimeSeconds: 180,
+            minVramBytes: 0,
+          },
+        ],
+        jobs: posted
+          ? [
+              {
+                jobId,
+                recipeId,
+                targetNodeId: nodeId,
+                state: "SUCCEEDED",
+                createdAt: now,
+                updatedAt: now,
+                stopRequested: false,
+              },
+            ]
+          : [],
+      },
+    });
+  });
+  await page.goto("/console#overview");
+  await page
+    .getByRole("button", { name: "New workload", exact: true })
+    .last()
+    .click();
+  const modal = page.getByRole("dialog");
+  const choices = modal.getByLabel("Eligible machines");
+  await expect(choices).toContainText("Metal PC");
+  await expect(choices).not.toContainText("Wrong recipe");
+  await choices.selectOption(nodeId);
+  await modal.locator("input[type=file]").setInputFiles({
+    name: "bad.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"images":["0"]}'),
+  });
+  await expect(modal.getByRole("alert")).toContainText("35 binary pixels");
+  await modal.getByRole("button", { name: "Reset", exact: true }).click();
+  await modal.getByRole("button", { name: "Queue workload" }).click();
+  await expect(page.getByText("Verified predictions")).toBeVisible();
+  expect(posted).toMatchObject({
+    recipeId,
+    targetNodeId: nodeId,
+    input: {
+      images: [
+        "01110100010000100010001000100011111",
+        "11111100001000011110000010000111110",
+        "01110100011000101110100011000101110",
+      ],
+    },
+  });
+  await expect(
+    page.getByRole("link", { name: /Download CSV/ }),
+  ).toHaveAttribute("download", "digits-" + jobId + ".csv");
+});
+
 test("Circle sharing requires membership and keeps an explicit GPU pin", async ({
   page,
 }) => {

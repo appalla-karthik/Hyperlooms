@@ -38,6 +38,8 @@ func defaultConfigFile() string {
 		if root := os.Getenv("LOCALAPPDATA"); root != "" {
 			return filepath.Join(root, "Hyperlooms", "agent.json")
 		}
+	} else if root, err := os.UserConfigDir(); err == nil && filepath.IsAbs(root) {
+		return filepath.Join(root, "hyperlooms", "agent.json")
 	}
 	return ""
 }

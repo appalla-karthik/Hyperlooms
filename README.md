@@ -1,50 +1,82 @@
 ![Hyperlooms — An AI job travels across a pixel-art skyline to a shared GPU and returns with a verified result.](docs/assets/night-shift.gif)
 
-**Run AI jobs on GPUs shared by people you trust.**
+# Hyperlooms
 
-With Hyperlooms, you can start an approved training job on a teammate’s PC, track its progress, and download the result from your browser. Your teammate decides when to share their GPU and can stop the job at any time.
+**Share a GPU for one job at a time.**
 
-> **Private preview · 21 December 2026** — A hosted job completed on a separate Windows laptop with Intel UHD Graphics 620. The dashboard showed **Succeeded** and returned a downloadable training result. The numbers matched an independent reference calculation. [See the run and verification steps](docs/development/hosted-windows-job.md#intel-uhd-620-trial).
+A student has a dataset and a laptop. A teammate has an idle GPU. With Hyperlooms, the student can submit an approved experiment from a browser, follow the run and download the result. The teammate chooses when to share the machine and can stop the job.
 
-## Provider registration in development
+[First remote run](docs/development/hosted-windows-job.md#intel-uhd-620-trial) · [Try digit recognition](docs/development/native-gpu-pilot.md) · [Share with a Circle](docs/development/preview-circle.md) · [Run locally](#local-development-quick-start)
 
-The [0.10–0.11 rollout guide](docs/development/provider-registration.md) explains how providers register after a successful GPU check, how an operator reviews signed reports from **Machines**, and how to revoke access. This requires a coordinated API, web and agent update. Private jobs remain owner-only.
+> **v0.23 · Private development preview**
+>
+> A Windows laptop with Intel UHD Graphics 620 completed a remote regression job and returned a result that matched an independent calculation. The new native GPU targets and cross-account batches still need physical testing.
 
-[Preview Circle](docs/development/preview-circle.md) lets approved testers share one built-in calculation at a time. Requesters can select an offer or let the server compare the time left and recent runs. A live cross-account run is still pending.
+## What can I run?
 
-The [0.15–0.17 development build](docs/development/circle-pilot.md) can split a public regression experiment across two to four PCs, verify each fit and return an ordered report. Members can inspect their own history and exchange internal test credits for accepted parts. Physical multi-PC verification is pending.
+| Experiment | What you send | What comes back | Availability |
+| --- | --- | --- | --- |
+| [Train a line](docs/development/hosted-windows-job.md) | A four-row sample for 20 training rounds | Weight, bias and mean squared error | Demonstrated on Windows with Intel UHD 620 |
+| [Read pixel digits](docs/development/native-gpu-pilot.md) | Draw a digit or import 1–64 binary 5 × 7 images | One prediction per image, downloadable as CSV | v0.23 private build, owner’s machines only |
+| [Compare independent fits](docs/development/circle-pilot.md) | A fixed public experiment divided into 2–4 parts | An ordered report of verified fits | Moderated Preview Circle, hardware rehearsal pending |
+| [Fit your own numeric data](docs/development/qualified-workloads.md#private-numeric-input--python-sdk) | 2–256 rows with 1–64 features and one target per row | A fitted linear model and its error | Separate opt-in Linux CUDA test environment |
 
-## What works today
+The digit classifier compares each input with ten built-in patterns. It performs inference with a fixed model. The Circle experiment trains independent models on separate PCs. Each model must fit on one machine.
 
-1. **Connect a trusted PC.** The workspace owner generates a single-use pairing code. The Windows agent connects over outbound HTTPS. An online machine can still have sharing switched off.
-2. **Set up the GPU.** In agent `0.9.0-private`, choose **Compatibility → Set up automatically**. On a supported Windows PC, the agent [installs its own Python and DirectML runtime](docs/product/provider-installation-flow.md#automatic-windows-runtime) and tests the GPU. Existing Python projects stay untouched.
-3. **Approve one run.** The operator approves the exact node and GPU. The person sharing the PC then selects **Allow one job** for a window of up to 15 minutes.
-4. **Submit and check the result.** The workspace owner chooses **Machines → Send job** and downloads the result from **Job activity**. The Intel trial runs one built-in, four-row PyTorch regression sample for 20 epochs.
+Hyperlooms accepts data for approved recipes. Importing a Hugging Face checkpoint, uploading a training script and pooling GPU memory across machines are outside this preview.
 
-The private Windows job runs under the local user. The development agent uses an [experimental Windows AppContainer](docs/development/circle-isolation.md) for built-in Preview Circle samples only. Use trusted machines and public sample data. The trial establishes a remote round trip for one sample. Public matching, arbitrary code uploads and training one model across several GPUs are outside this preview.
+## A first experiment in v0.23
 
-## Product direction
+1. **Check the provider.** Open the local agent and choose **Compatibility → Set up digit recognition**. The agent selects a GPU backend and checks 640 calculations against reference results. A failed check keeps sharing off.
+2. **Register and review.** Sign in to register the machine. An operator reviews the [signed GPU report](docs/development/provider-registration.md). The provider can then allow one private job for up to 15 minutes.
+3. **Choose a machine.** In the same account, open **New workload → Digit recognition**. Choose an eligible PC and submit the sample. The three default images should return `2`, `5` and `8`.
+4. **Inspect the result.** Open **Job activity**. The control plane recomputes the predictions from the submitted pixels before accepting the result. Download the CSV, change a pixel and try again with fresh permission.
 
-Read the [GPU network plan](docs/product/network-plan.md) for the provider experience, approval rules, shared scheduling, and the tests that will take us from private jobs to a community pilot.
+### How matching works
 
-The next goal is a shared pool inside a trusted **Compute Circle**, such as a university lab or an AI club. Providers would enroll their own machines and choose what to share. Requesters would submit a job to the circle without exchanging device codes with individual providers. The scheduler would match each job to one eligible, consenting machine. See the [roadmap and acceptance criteria](docs/product/roadmap.md#from-private-pairing-to-a-shared-pool).
+**Machines** shows your inventory, including PCs that are offline or unavailable. **New workload** filters private offers for the selected recipe. The control plane checks ownership, approval, the GPU and runtime report, memory policy, heartbeat and current permission. The agent checks the adapter and driver again before execution.
 
-The first production target is batch inference or fine-tuning on Linux NVIDIA hosts. Each job would use an approved, immutable image, an exclusive GPU lease and object storage for inputs and results. The control plane would coordinate scheduling and accounting. Later phases propose reciprocal compute credits and a **Compute Passport** recording each node's reliability and execution history.
+The **Compute Passport** shows device information and run history. Passing a small digit test qualifies a device for that recipe alone. A correct answer establishes agreement with the reference calculation. It cannot prove which physical GPU performed the work.
 
-The first release excludes arbitrary containers, public cash payouts, blockchain tokens, worldwide synchronous training, general Windows provider support, GPU time slicing and game streaming.
+### Provider build targets
 
-## Two execution paths
+| Host | Native digit backend | Host requirements |
+| --- | --- | --- |
+| Windows x64 | CUDA or GPU OpenCL | NVIDIA driver or Intel/AMD GPU OpenCL support |
+| Linux x64 | CUDA, HIP or GPU OpenCL | NVIDIA driver, ROCm with HIPRTC, or GPU OpenCL support |
+| macOS on Apple Silicon | Metal | A working Metal device |
+| Linux ARM64 · experimental Jetson | CUDA | Compatible Jetson OS, driver and PTX JIT |
 
-| Component | Hosted Windows trial | Phase 1 qualification target |
-|---|---|---|
-| Provider | Windows x64, Intel UHD 620 tested | Linux amd64, NVIDIA |
-| Assignment | Owner selects a reviewed PC | Scheduler selects an eligible GPU |
-| Agent connection | Signed requests over outbound HTTPS | Bidirectional gRPC over mTLS |
-| Storage | MariaDB with bounded artifacts | PostgreSQL and S3-compatible storage |
-| Runtime | Native PyTorch with DirectML | Restricted Docker container with CUDA |
-| Evidence | One successful private sample | [Hardware and recovery checks still open](docs/development/phase-one-verification.md) |
+The native digit worker uses installed driver libraries. It needs no separate Python environment, Docker daemon or compiler on the provider. It leaves system drivers and existing Python projects alone. Windows regression uses a separate [managed DirectML runtime](docs/product/provider-installation-flow.md#automatic-windows-runtime).
 
-### Phase 1 target architecture
+Build all four portable packages from the repository root with Go and Python installed on the build machine.
+
+```sh
+python scripts/package-provider.py
+```
+
+The unsigned test archives and checksums appear in `dist/`. See the [hardware test plan and upgrade order](docs/development/native-gpu-pilot.md) before testing. The hosted preview needs the MariaDB V12 migration and matching control plane, dashboard and agent versions.
+
+## Who can run what?
+
+- **Private jobs** run on the owner's approved devices under the local user account. The native worker has no sandbox. Use trusted machines and public, non-sensitive inputs.
+- **Preview Circle** lets approved members share fixed Windows samples. The [experimental AppContainer](docs/development/circle-isolation.md) applies to those samples only. Providers must opt in separately. Trial credits have no cash value.
+- **Linux CUDA qualification** tests a restricted, signed container with an exclusive device lease. The [rehearsal and recovery checks](docs/development/phase-one-verification.md) must pass before a broader rollout.
+
+## Architecture
+
+The hosted private preview uses a Next.js dashboard, a Spring Boot control plane and a Go agent. The provider initiates signed requests over outbound HTTPS. MariaDB stores job state and bounded results.
+
+```text
+Requester browser  ──►  Next.js dashboard  ──►  Spring Boot  ──►  MariaDB
+                                                   ▲
+Provider GPU  ◄──►  Go agent  ───── signed HTTPS ──┘
+```
+
+The separate Linux qualification path uses gRPC over mTLS, PostgreSQL leases and S3-compatible storage. The [network plan](docs/product/network-plan.md) describes how trusted groups could share capacity. The [roadmap](docs/product/roadmap.md) lists the evidence needed to expand access.
+
+<details>
+<summary>Linux qualification architecture and engineering stack</summary>
 
 ```text
 Next.js dashboard
@@ -65,7 +97,7 @@ Isolated Python/PyTorch workload container -> selected NVIDIA GPU
 
 The browser-facing API uses REST. OpenAPI describes the contract for documentation, typed client generation and compatibility checks. The Linux agent uses gRPC for a long-lived, bidirectional connection.
 
-## Phase 1 technology baseline
+### Linux technology baseline
 
 | Area | Decision |
 |---|---|
@@ -84,6 +116,8 @@ The browser-facing API uses REST. OpenAPI describes the contract for documentati
 | Observability | Structured logs, OpenTelemetry, Prometheus, Grafana |
 | Local environment | Docker Compose |
 
+</details>
+
 ## Repository layout
 
 ```text
@@ -100,7 +134,7 @@ docs/                        Product, architecture, security, and ADRs
 
 ## Local development quick start
 
-For the current Windows operator/requester preview, the [local workspace launcher](docs/development/local-workspace.md) supervises the identity provider, control plane, and browser console from one PowerShell command:
+On Windows, the [local workspace launcher](docs/development/local-workspace.md) starts the identity provider, control plane and browser console. This local stack uses PostgreSQL. The [hosted private preview](docs/development/render-core-mariadb.md) uses MariaDB.
 
 ```powershell
 .\scripts\start-local-workspace.ps1
@@ -110,7 +144,7 @@ It keeps the database, object storage, identity, REST API, and web UI on loopbac
 
 The component-level Phase 0 commands below remain useful for development and debugging.
 
-Prerequisites:
+Install these tools for local development.
 
 - Java 17+
 - Node.js 22+
@@ -138,7 +172,7 @@ cd agents/provider
 go run ./cmd/hyperlooms-agent
 ```
 
-Local endpoints:
+### Local services
 
 - Dashboard: `http://localhost:3000`
 - Control-plane status: `http://localhost:8080/api/v1/system/status`

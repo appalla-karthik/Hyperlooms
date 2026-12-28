@@ -37,7 +37,7 @@ public final class JobInputQueueService {
 
         // S3 I/O is outside the database transaction. A canceled job can leave an
         // orphaned copy; the locked final check never queues that copy.
-        VerifiedInputSnapshot snapshot = stager.stage(jobId, initial.manifestSha256());
+        VerifiedInputSnapshot snapshot = stager.stage(jobId, initial.manifestSha256(), "native_digits".equals(initial.backend()));
         return transactions.execute(status -> bindAndQueue(jobId, trustedRequesterSubject, snapshot));
     }
 
@@ -83,7 +83,7 @@ public final class JobInputQueueService {
     private JobRecord findJob(UUID jobId, boolean lock) {
         String sql = """
                 SELECT j.requester_subject, j.request_version, j.input_manifest_sha256,
-                       j.state, j.input_artifact_prefix, r.state AS recipe_state
+                       j.state, j.input_artifact_prefix, r.state AS recipe_state, r.execution_backend
                 FROM jobs j JOIN workload_recipes r ON r.id = j.recipe_id
                 WHERE j.id = ?
                 """ + (lock ? " FOR UPDATE OF j, r" : "");
@@ -92,7 +92,7 @@ public final class JobInputQueueService {
                 rs.getString("input_manifest_sha256") == null ? null
                         : rs.getString("input_manifest_sha256").trim(),
                 JobState.valueOf(rs.getString("state")),
-                rs.getString("input_artifact_prefix"), rs.getString("recipe_state")), jobId);
+                rs.getString("input_artifact_prefix"), rs.getString("recipe_state"), rs.getString("execution_backend")), jobId);
         return jobs.isEmpty() ? null : jobs.get(0);
     }
 
@@ -111,6 +111,6 @@ public final class JobInputQueueService {
     }
 
     private record JobRecord(String requesterSubject, int requestVersion,
-            String manifestSha256, JobState state, String verifiedPrefix, String recipeState) {
+            String manifestSha256, JobState state, String verifiedPrefix, String recipeState, String backend) {
     }
 }

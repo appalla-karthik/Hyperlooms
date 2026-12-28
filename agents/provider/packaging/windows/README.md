@@ -2,6 +2,8 @@
 
 On a hosted session, **Pause sharing** withdraws a waiting offer. **Pause after this job** lets the accepted job finish. **Stop sharing** cancels even during drain. **Resume** only unlocks the controls. You must allow each new job separately.
 
+For [native digit recognition](../../../../docs/development/native-gpu-pilot.md), deploy API V12 and the matching site first. The native worker needs a supported graphics driver and does not need Python. The operator approves one current workload profile per device.
+
 For the [v0.17 batch rehearsal](../../../../docs/development/circle-pilot.md), update the server before using the new agent. The Circle confirmation covers one built-in calculation, which can also be a single part of an approved batch. Intel UHD 620 still accepts only its original sample.
 
 For [Preview Circle](../../../../docs/development/preview-circle.md), both accounts need membership. **Allow one job** is private and runs natively. **Allow one Circle sample** requires the managed runtime, 2 GiB of free temporary space and a successful Windows AppContainer check before members can see an offer. **Stop sharing** cancels the current offer or job while keeping this PC paired. See the [local isolation check](../../../../docs/development/circle-isolation.md) before testing.
@@ -10,7 +12,7 @@ This is a **developer/tester-only, unsigned** x64 installer. It packages the Go 
 
 For a hosted workspace, open **Link a machine** in the dashboard. Paste its full single-use `HL2-` code in **Pairing** and click **Connect this PC**. Use a fresh profile. Existing LAN credentials are never replaced. A local device key signs a heartbeat every 25 seconds while the agent runs. Closing the browser does not stop the agent. Use **Stop agent** to disconnect and allow 90 seconds for status expiry. Hosted pairing proves presence only. To run one private DirectML trial, follow the [hosted job checklist](../../../../docs/development/hosted-windows-job.md). A successful GPU check, operator approval of this specific PC and GPU, and separate local consent are required.
 
-Download the private artifact from the **Windows provider private preview** GitHub Actions run. The run creates `Hyperlooms-Provider-Private-Preview-0.17.0-private-windows-x64.exe` and a SHA-256 checksum file. Verify the checksum before testing. The installed agent's `version` command prints the package version and source commit. The installer is unsigned and intended only for trusted testers.
+Download the private artifact from the **Windows provider private preview** GitHub Actions run. The run creates `Hyperlooms-Provider-Private-Preview-0.23.0-private-windows-x64.exe` and a SHA-256 checksum file. Verify the checksum before testing. The installed agent's `version` command prints the package version and source commit. The installer is unsigned and intended only for trusted testers.
 
 Before upgrading, stop an older preview from its local console. If port 9091 is occupied by another program or an older agent without the expected health response, the launcher reports a conflict and leaves that process alone. The health marker detects accidental conflicts only. The launcher accepts a custom `HYPERLOOMS_AGENT_HEALTH_ADDRESS` in the form `127.0.0.1:<port>` for isolated local testing. Sign-in startup runs without a browser. Use the Start menu shortcut to open the workspace.
 

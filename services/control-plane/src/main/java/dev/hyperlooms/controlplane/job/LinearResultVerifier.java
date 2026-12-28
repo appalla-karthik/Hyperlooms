@@ -33,7 +33,8 @@ final class LinearResultVerifier {
                 rs.getInt(5)), job);
         if (rows.size() != 1) throw new LeaseExecutionDeniedException();
         Source source = rows.get(0);
-        if (!IMAGES.contains(source.image())) return;
+        boolean digits = DigitClassifier.IMAGE.equals(source.image());
+        if (!digits && !IMAGES.contains(source.image())) return;
         if (source.files() != 1 || source.size() < 1 || source.size() > ScopedInputReadService.MAX_REQUEST_BYTES
                 || source.prefix() == null || !source.prefix().matches("jobs/" + job + "/verified/[0-9a-f-]{36}/")) {
             throw new LeaseExecutionDeniedException();
@@ -48,7 +49,8 @@ final class LinearResultVerifier {
                                 "request.json", source.size(), VerifiedResultService.sha256(input))))) {
                     throw new LeaseExecutionDeniedException();
                 }
-                replay(input, result);
+                if (digits) DigitClassifier.replay(input, result);
+                else replay(input, result);
             } finally {
                 java.util.Arrays.fill(input, (byte) 0);
             }

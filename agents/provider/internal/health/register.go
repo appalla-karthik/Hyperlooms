@@ -41,7 +41,7 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) {
 	report, checked := s.setupResult, s.checkedAt
 	s.setupMu.RUnlock()
 	cur := s.state.Get()
-	if s.onActivated == nil || !s.runtimeSupported || s.setupBusy.Load() || s.provisionBusy.Load() ||
+	if s.onActivated == nil || (!s.runtimeSupported && (report == nil || report.RuntimeTarget != "digits")) || s.setupBusy.Load() || s.provisionBusy.Load() ||
 		s.shutdownRequested.Load() || s.trialUntil.Load() != 0 || cur.NodeID != input.Node ||
 		(cur.NodeID != "" && cur.ControlPlane != config.HostedOrigin) || report == nil || !report.LocalGpuSmokePass ||
 		report.GPUUUID != input.GPU || time.Since(checked) > 15*time.Minute {

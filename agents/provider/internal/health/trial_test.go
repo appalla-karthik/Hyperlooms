@@ -15,6 +15,45 @@ import (
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
+func TestNativeImagesRequireFreshPrivateConsentWithoutPython(t *testing.T) {
+	state := status.New("agent", "test", "node", config.HostedOrigin)
+	state.Configure("node", config.HostedOrigin)
+	state.Connected()
+	s := NewServer("127.0.0.1:9091", slog.Default(), state)
+	s.runtimeSupported = false
+	s.setupResult = &windowsdirectml.SetupReport{RuntimeTarget: "digits", SharedMemory: true,
+		LocalGpuSmokePass: true, GPUUUID: "GPU-a", AdapterName: "Apple M2",
+		TorchVersion: "darwin-arm64-metal", DirectMLVersion: "digits-v1"}
+	trials := make(chan config.Trial, 1)
+	s.EnableTrialRequests(trials)
+	handler := s.handler()
+	const origin = "http://127.0.0.1:9091"
+	check := func(recipe, action, scope string, want int) {
+		t.Helper()
+		body := `{"nodeId":"node","gpuUuid":"GPU-a","vramGiB":0,"circle":"` + scope + `"}`
+		r := httptest.NewRequest(http.MethodPost, origin+"/api/setup/trial", strings.NewReader(body))
+		r.RemoteAddr = "127.0.0.1:12345"
+		r.Header.Set("Origin", origin)
+		r.Header.Set("X-Hyperlooms-Action", action)
+		r.Header.Set("X-Hyperlooms-Recipe", recipe)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("want %d, got %d: %s", want, w.Code, w.Body.String())
+		}
+	}
+	check("digits-v1", "allow-one-job", "", 409)
+	s.checkedAt = time.Now()
+	check("", "allow-one-job", "", 409)
+	check("digits-v1", "allow-one-circle-job", "preview", 409)
+	check("digits-v1", "allow-one-job", "", 202)
+	grant := <-trials
+	defer grant.Done()
+	if !grant.NativeDigits || grant.Circle != "" || grant.Runtime != "darwin-arm64-metal/digits-v1" {
+		t.Fatal("wrong workload grant")
+	}
+}
+
 func TestTrialRequiresLocalConsentAndCheckedConnectedGPU(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "python.exe")
 	if err := os.WriteFile(path, nil, 0600); err != nil {

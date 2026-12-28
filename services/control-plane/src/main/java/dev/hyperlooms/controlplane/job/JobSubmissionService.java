@@ -47,7 +47,7 @@ public class JobSubmissionService {
         boolean eligible = target == null
                 ? !jdbc.queryForList("""
                         SELECT id FROM workload_recipes WHERE id = ? AND state = 'APPROVED'
-                        AND execution_backend <> 'windows_directml'
+                        AND execution_backend = 'cuda'
                         """, UUID.class, recipe).isEmpty()
                 : !jdbc.queryForList("""
                         SELECT n.id FROM provider_nodes n WHERE n.id = ? AND n.owner_subject = ?

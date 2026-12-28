@@ -24,7 +24,7 @@ import (
 )
 
 var errHosted = errors.New("Cannot reach Hyperlooms. The service may be starting. Retry in a minute.")
-var errProof = errors.New("Device authentication failed. Check Windows time sync or contact the workspace owner.")
+var errProof = errors.New("Device authentication failed. Check system time sync or contact the workspace owner.")
 
 func hostedClient() *http.Client {
 	return &http.Client{Timeout: 78 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

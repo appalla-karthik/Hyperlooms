@@ -508,10 +508,11 @@
               </div>
               <div class="inside">
                 <p id="setup-intro">
-                  Test a Radeon RX or Intel UHD 620 with a small local PyTorch calculation on Windows. This
-                  check does not enable remote jobs.
+                  Choose a workload to check. The agent selects the GPU driver automatically. Sharing stays off.
                 </p>
-                <button id="setup-check-button" class="primary" type="button">Run GPU check</button>
+                <button id="digits-check" class="primary" type="button">Set up digit recognition</button>
+                <p>Windows, Linux, Jetson and Apple Silicon · Uses the installed GPU driver. No Python needed. Private jobs only.</p>
+                <button id="setup-check-button" class="setup-check-button" type="button">Check DirectML</button>
                 <div id="setup-check-status" class="setup-check-status" role="status">
                   Checking this session…
                 </div>

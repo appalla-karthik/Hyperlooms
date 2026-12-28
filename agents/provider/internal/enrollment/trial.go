@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/nativegpu"
 	"io"
 	"net/http"
 	"strconv"
@@ -21,7 +22,7 @@ import (
 	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/windowsdirectml"
 )
 
-var errTrial = errors.New("Job not authorized or stopped. Check workspace approval, job status and Windows time.")
+var errTrial = errors.New("Job not authorized or stopped. Check workspace approval, job status and system time.")
 
 const circleSample = windowsdirectml.CircleSample
 
@@ -205,6 +206,18 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	id[8] = (id[8] & 63) | 128
 	grantID := fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 	p := trialPacket{Circle: grant.Circle, Driver: grant.Driver, Runtime: grant.Runtime, Grant: grantID, GPU: grant.GPUUUID, Model: grant.Model, VRAM: grant.VRAMBytes, Digest: windowsdirectml.TrialDigest(grant.Model)}
+	if grant.NativeDigits {
+		if grant.Circle != "" || grant.VRAMBytes != 0 {
+			return errTrial
+		}
+		p.Digest = nativegpu.Digest
+		run = func(ctx context.Context, input []byte, gpu, repo, hash string, limit time.Duration, start func(context.Context) error) ([]byte, error) {
+			if repo != nativegpu.Repository || hash != nativegpu.Digest {
+				return nil, errTrial
+			}
+			return nativegpu.Run(ctx, input, gpu, grant.Driver, grant.Runtime, grant.Model, start)
+		}
+	}
 	withdraw := false
 	// A canceled poll may already have reserved a job. Withdraw the signed
 	// grant even if we never received a lease. Never include the result.
@@ -238,7 +251,7 @@ func (c *trialClient) run(parent context.Context, grant config.Trial, event func
 	if grant.Circle == "preview" {
 		event("AppContainer check passed. Waiting for one fixed Circle sample.")
 	} else {
-		event("Ready for one built-in DirectML job. Choose Send job on this PC in Machines.")
+		event("Ready for one approved GPU job. Choose Send job on this PC in Machines.")
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -319,11 +332,18 @@ func (c *trialClient) execute(ctx context.Context, p trialPacket, input []byte, 
 	if p.Model == windowsdirectml.Intel620Model {
 		repository = windowsdirectml.IntelRepository
 	}
+	if p.Digest == nativegpu.Digest {
+		repository = nativegpu.Repository
+	}
 	output, err := run(work, input, p.GPU, repository, p.Digest, 165*time.Second, func(context.Context) error {
 		if err := check("running"); err != nil {
 			return err
 		}
-		event("Training the built-in linear regression model on DirectML.")
+		if p.Digest == nativegpu.Digest {
+			event("Classifying digit images on the approved GPU.")
+		} else {
+			event("Training the built-in linear regression model on DirectML.")
+		}
 		return nil
 	})
 	close(done)
@@ -332,7 +352,7 @@ func (c *trialClient) execute(ctx context.Context, p trialPacket, input []byte, 
 		return nil, errTrial
 	}
 	if err != nil || len(output) == 0 || len(output) > 16384 {
-		return nil, errors.New("DirectML execution failed. Rerun the local GPU check.")
+		return nil, errors.New("GPU execution failed. Rerun the local GPU check.")
 	}
 	return output, nil
 }

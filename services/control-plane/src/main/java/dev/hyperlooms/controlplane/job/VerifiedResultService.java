@@ -155,6 +155,10 @@ public final class VerifiedResultService {
     }
 
     private static void validateRecipeResult(byte[] data, String executionBackend) {
+        if ("native_digits".equals(executionBackend)) {
+            DigitClassifier.labels(data);
+            return;
+        }
         try {
             JsonNode root = JSON.readTree(data);
             String expectedDevice = switch (executionBackend) {

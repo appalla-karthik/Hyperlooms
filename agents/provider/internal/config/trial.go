@@ -7,6 +7,7 @@ import (
 
 // Trial is an in-memory grant from this PC's console. It is never loaded from agent.json.
 type Trial struct {
+	NativeDigits bool
 	// AcceptLease serializes hosted pickup with a local pause or emergency stop.
 	AcceptLease     func() bool
 	Consent         context.Context

@@ -56,9 +56,9 @@ class MariaDbPreviewIntegrationTest {
         String nonce = UUID.randomUUID().toString().replace("-", "").repeat(2);
         String challenge = VerifiedResultService.sha256((pub + "/" + nonce).getBytes(StandardCharsets.US_ASCII));
         registration.authorize(account, new HostedRegistrationController.Challenge(challenge));
-        var report = new HostedRegistrationController.Report(1, System.currentTimeMillis(), passed, 256, GPU,
-                intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", intel ? 0 : 4L << 30,
-                driver, "2.4/0.2", intel ? JobPlacement.INTEL_DIGEST : DIGEST);
+        var report = new HostedRegistrationController.Report(1, System.currentTimeMillis(), passed, digits ? 640 : 256, GPU,
+                digits ? "NVIDIA RTX 3060" : intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", (digits || intel) ? 0 : 4L << 30,
+                driver, digits ? "linux-amd64-cuda/digits-v1" : "2.4/0.2", digits ? JobPlacement.DIGITS_DIGEST : intel ? JobPlacement.INTEL_DIGEST : DIGEST);
         String body = encoder.encodeToString(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(report));
         String prefix = "HL3/register/" + challenge + "/";
         var bound = registration.register(pub, nonce, "check", body, sign(key, prefix + "check/" + body));
@@ -252,6 +252,7 @@ class MariaDbPreviewIntegrationTest {
     private static final String GPU = "GPU-487885f5-822e-4503-9863-a14c9109a418";
     private static final String DIGEST = "sha256:d8f65e3e3fa22be74451f28805b1c1d3dca8ccfd157a96108849331f65f8a983";
     private boolean intel;
+    private boolean digits;
     private boolean batchCapable;
     private UUID trialNode = PC;
     private UUID grant = UUID.randomUUID();
@@ -262,9 +263,9 @@ class MariaDbPreviewIntegrationTest {
 
     private HostedTrialService.Reply send(String action, byte[] output) throws Exception {
         var packet = new HostedTrialController.Packet(action, grant, GPU,
-                intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", intel ? 0 : 4L << 30,
-                intel ? JobPlacement.INTEL_DIGEST : DIGEST, lease == null ? null : lease.leaseId(), lease == null ? 0 : lease.token(),
-                output, output == null ? null : VerifiedResultService.sha256(output), "31.1", "2.4/0.2", scope, batchCapable);
+                digits ? "NVIDIA RTX 3060" : intel ? JobPlacement.INTEL_MODEL : "AMD Radeon RX 6500M", (digits || intel) ? 0 : 4L << 30,
+                digits ? JobPlacement.DIGITS_DIGEST : intel ? JobPlacement.INTEL_DIGEST : DIGEST, lease == null ? null : lease.leaseId(), lease == null ? 0 : lease.token(),
+                output, output == null ? null : VerifiedResultService.sha256(output), "31.1", digits ? "linux-amd64-cuda/digits-v1" : "2.4/0.2", scope, batchCapable);
         byte[] body = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(packet);
         // Spring startup can outlast the signed request window on a cold machine.
         stamp = Math.max(stamp + 1, System.currentTimeMillis());
@@ -710,7 +711,9 @@ class MariaDbPreviewIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT image_digest FROM workload_recipes WHERE id = ?",
                     String.class, recipe)).isEqualTo(JobPlacement.INTEL_DIGEST);
         }
-        file = intel ? """
+        file = digits ? """
+                {"images":["00010001100101010010111110001000010","01110100011000101111000010000101110"]}
+                """.getBytes(StandardCharsets.UTF_8) : intel ? """
                 {"schemaVersion":1,"features":[[1],[2],[3],[4]],"targets":[2,4,6,8],"epochs":20,"learningRate":0.01}
                 """.getBytes(StandardCharsets.UTF_8) : """
                 {"schemaVersion":1,"features":[[1],[2]],"targets":[2,4],"epochs":5,"learningRate":0.01}
@@ -739,6 +742,22 @@ class MariaDbPreviewIntegrationTest {
         assertThat(send("running", null).status()).isEqualTo("ok");
         assertThat(send("renew", null).status()).isEqualTo("ok");
         return job;
+    }
+
+    @Test
+    void nativeDigitRecipeRequiresOwnerGrantAndExactPredictions() throws Exception {
+        digits = true;
+        UUID job = prepare();
+        assertThat(machines.recentOwned(owner).get(0).gpuBackend()).isEqualTo("native_digits");
+        byte[] output = """
+                {"model":"digits-v1","predictions":[4,9]}
+                """.getBytes(StandardCharsets.UTF_8);
+        byte[] wrong = new String(output, StandardCharsets.UTF_8).replace("[4,9]", "[9,4]").getBytes(StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> send("finish", wrong)).isInstanceOf(LeaseExecutionDeniedException.class);
+        assertThat(send("finish", output).sha256()).isEqualTo(VerifiedResultService.sha256(output));
+        assertThat(results.readOwned(job, owner)).isEqualTo(output);
+        assertThatThrownBy(() -> results.readOwned(job, other))
+                .isInstanceOf(VerifiedResultService.ResultUnavailableException.class);
     }
 
     @Test

@@ -77,7 +77,16 @@ public final class JobPlacement {
             AND r.state = 'APPROVED' AND r.approved_at IS NOT NULL
             AND r.max_runtime_seconds = 180 AND r.min_vram_bytes = 0
             """ + " AND r.image_digest = '" + INTEL_DIGEST + "'";
-    static final String PINNED = "((g.vram_bytes >= 1073741824 AND " + AMD_PIN
+    public static final String DIGITS_DIGEST = "sha256:ac0223c0ecb41cb47210915e915e15523e6fbc7e017a6151f8c6729a53c771b9";
+    public static final String DIGITS_PIN = """
+            r.execution_backend='native_digits' AND r.name='native-digits-v1'
+            AND r.image_repository='builtin.hyperlooms/digits-v1'
+            AND r.max_runtime_seconds=180 AND r.min_vram_bytes=0
+            AND r.state='APPROVED' AND r.approved_at IS NOT NULL
+            """ + " AND r.image_digest='" + DIGITS_DIGEST + "'";
+
+    static final String PINNED = "((g.execution_backend='native_digits' AND g.vram_bytes=0 AND "
+            + DIGITS_PIN + ") OR (g.vram_bytes >= 1073741824 AND " + AMD_PIN
             + ") OR (g.vram_bytes = 0 AND g.model = '" + INTEL_MODEL + "' AND " + INTEL_PIN + "))";
 
     // The private HTTPS path has no certificate and never enters the general scheduler.
@@ -94,7 +103,7 @@ public final class JobPlacement {
                   AND h.digest = r.image_digest AND h.owner_subject = n.owner_subject
                   AND n.last_seen_at > clock_timestamp() - INTERVAL '90 seconds'
                   AND n.enrollment_state = 'VERIFIED' AND n.availability_state = 'AVAILABLE'
-                  AND g.verification_state = 'VERIFIED' AND g.execution_backend = 'windows_directml'
+                  AND g.verification_state = 'VERIFIED' AND g.execution_backend = r.execution_backend
                   AND g.vram_bytes >= r.min_vram_bytes AND t.job_id IS NULL AND t.circle_id IS NULL
                   AND t.poll_until > clock_timestamp() AND t.deadline > clock_timestamp()
                   AND
@@ -107,7 +116,7 @@ public final class JobPlacement {
 
     // A private job cannot use the shared pool, even after disconnect, retry or ownership change.
     static final String MATCH = READY + """
-            AND ((j.target_node_id IS NULL AND r.execution_backend <> 'windows_directml')
+            AND ((j.target_node_id IS NULL AND r.execution_backend = 'cuda')
                 OR (? AND j.target_node_id = n.id AND j.requester_subject = n.owner_subject AND
             """ + DIRECT_ML + "))";
 }

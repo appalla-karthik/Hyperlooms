@@ -123,33 +123,40 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 	defer s.setupOpMu.Unlock()
 	current := s.state.Get()
 	s.setupMu.RLock()
-	report := s.setupResult
+	report, checked := s.setupResult, s.checkedAt
 	s.setupMu.RUnlock()
 	if (input.Circle != "" && (input.Circle != "preview" || current.ControlPlane != config.HostedOrigin)) ||
 		(action == "allow-one-circle-job") != (input.Circle == "preview") {
 		http.Error(w, "Explicit Circle consent required.", http.StatusForbidden)
 		return
 	}
-	if !s.runtimeSupported || s.trials == nil || s.shutdownRequested.Load() || s.trialUntil.Load() != 0 ||
+	native := report != nil && report.RuntimeTarget == "digits"
+	if native && (input.Circle != "" || current.ControlPlane != config.HostedOrigin || time.Since(checked) > 15*time.Minute || r.Header.Get("X-Hyperlooms-Recipe") != "digits-v1") {
+		http.Error(w, "Run a fresh digits check and confirm a private image job.", 409)
+		return
+	}
+	if (!s.runtimeSupported && !native) || s.trials == nil || s.shutdownRequested.Load() || s.trialUntil.Load() != 0 ||
 		s.provisionBusy.Load() || s.setupBusy.Load() || !current.Ready || current.Connection != "connected" ||
 		current.NodeID != input.NodeID || report == nil || !report.LocalGpuSmokePass || report.GPUUUID != input.GPUUUID {
 		http.Error(w, "Connect this PC and pass the local GPU check before allowing a job.", http.StatusConflict)
 		return
 	}
-	shared := report.AdapterName == windowsdirectml.Intel620Model
+	shared := native || report.AdapterName == windowsdirectml.Intel620Model
 	if shared != report.SharedMemory || shared != (input.VRAMGiB == 0) || (shared && current.ControlPlane != config.HostedOrigin) {
 		http.Error(w, "Check hosted pairing and the selected GPU memory type.", http.StatusBadRequest)
 		return
 	}
-	path, err := windowsdirectml.ConfiguredPython()
-	if err != nil || !filepath.IsAbs(path) {
-		http.Error(w, "Select an absolute Python path or install the managed runtime, then rerun the GPU check.", http.StatusConflict)
-		return
-	}
-	if input.Circle != "" {
-		if managed, err := windowsdirectml.SelectedManagedRuntime(); err != nil || managed == "" {
-			http.Error(w, "Circle isolation requires the managed runtime. Use automatic setup first.", http.StatusConflict)
+	if !native {
+		path, err := windowsdirectml.ConfiguredPython()
+		if err != nil || !filepath.IsAbs(path) {
+			http.Error(w, "Select an absolute Python path or install the managed runtime, then rerun the GPU check.", http.StatusConflict)
 			return
+		}
+		if input.Circle != "" {
+			if managed, err := windowsdirectml.SelectedManagedRuntime(); err != nil || managed == "" {
+				http.Error(w, "Circle isolation requires the managed runtime. Use automatic setup first.", http.StatusConflict)
+				return
+			}
 		}
 	}
 	deadline := time.Now().Add(15 * time.Minute)
@@ -163,7 +170,7 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 	id := rand.Text()
 	s.trialID, s.trialCancel = id, cancel
 	s.trialUntil.Store(deadline.Unix())
-	grant := config.Trial{Consent: consent, Circle: input.Circle, Driver: report.DriverVersion, Runtime: report.TorchVersion + "/" + report.DirectMLVersion, Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
+	grant := config.Trial{NativeDigits: native, Consent: consent, Circle: input.Circle, Driver: report.DriverVersion, Runtime: report.TorchVersion + "/" + report.DirectMLVersion, Model: report.AdapterName, NodeID: input.NodeID, GPUUUID: input.GPUUUID, VRAMBytes: uint64(input.VRAMGiB) << 30, Deadline: deadline,
 		AcceptLease: func() bool {
 			s.trialMu.Lock()
 			defer s.trialMu.Unlock()
@@ -190,7 +197,7 @@ func (s *Server) startTrial(w http.ResponseWriter, r *http.Request) {
 		if input.Circle != "" {
 			s.state.JobEvent("Preparing the isolated Circle sample.")
 		} else {
-			s.state.JobEvent("One private DirectML job allowed for up to 15 minutes.")
+			s.state.JobEvent("One private GPU job allowed for up to 15 minutes.")
 		}
 		w.WriteHeader(http.StatusAccepted)
 	default:

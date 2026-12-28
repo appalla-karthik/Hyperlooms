@@ -24,7 +24,7 @@ public class ProviderNodeReadService {
                 SELECT n.id, n.enrollment_state, n.availability_state, n.last_seen_at,
                        n.enrollment_state = 'VERIFIED' AND n.last_seen_at >
                            clock_timestamp() - INTERVAL '90 seconds' AS online,
-                       gpu.model, gpu.verification_state, n.display_name,
+                       gpu.model, gpu.verification_state, gpu.execution_backend, n.display_name,
                        (
                 """ + placement.eligibleRecipe() + """
                        ) AS directml_recipe_id,
@@ -53,7 +53,7 @@ public class ProviderNodeReadService {
                 rs.getString("enrollment_state"), rs.getString("availability_state"),
                 rs.getTimestamp("last_seen_at") == null ? null
                         : rs.getTimestamp("last_seen_at").toInstant(),
-                rs.getString("model"), rs.getString("verification_state"),
+                rs.getString("model"), rs.getString("verification_state"), rs.getString("execution_backend"),
                 rs.getString("display_name"), rs.getObject("directml_recipe_id", java.util.UUID.class),
                 new ProviderNodeView.History(rs.getInt("finished"), rs.getInt("succeeded"),
                         rs.getInt("canceled"), rs.getInt("interrupted"), rs.getInt("failed"),

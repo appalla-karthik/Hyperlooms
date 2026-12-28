@@ -114,7 +114,7 @@ export function GpuReviews() {
       <p className={s.panelHint}>
         {queue?.operator
           ? "Private preview · Review signed reports for the exact GPU and recipe. Approval leaves sharing off."
-          : "In the Windows agent, open Compatibility, pass the GPU check and register this PC. After approval, allow one job from that PC."}
+          : "In your provider app, open Compatibility, pass the GPU check and register this PC. After approval, allow one job from that PC."}
       </p>
       {error && (
         <p className={s.warning} role="alert">
@@ -140,9 +140,11 @@ export function GpuReviews() {
             <p>
               {m.own ? "Your PC" : "Provider " + m.ownerRef} ·{" "}
               {m.node.slice(0, 8)} ·{" "}
-              {m.vram
-                ? m.vram / 1073741824 + " GiB dedicated"
-                : "Shared memory"}
+              {m.runtime.endsWith("/digits-v1")
+                ? "Private images only"
+                : m.vram
+                  ? m.vram / 1073741824 + " GiB dedicated"
+                  : "Shared memory"}
             </p>
             <details className={card.report}>
               <summary>
@@ -151,7 +153,11 @@ export function GpuReviews() {
               <p>
                 {m.model} · Driver {m.driver}
               </p>
-              <p>PyTorch / DirectML · {m.runtime} · 256 values passed</p>
+              {m.runtime.endsWith("/digits-v1") ? (
+                <p>Digit recognition · {m.runtime} · 640 distances checked</p>
+              ) : (
+                <p>PyTorch / DirectML · {m.runtime} · 256 values passed</p>
+              )}
               <p>Node · {m.node}</p>
               <p>Adapter · {m.gpu}</p>
               <p>Recipe · {m.digest}</p>

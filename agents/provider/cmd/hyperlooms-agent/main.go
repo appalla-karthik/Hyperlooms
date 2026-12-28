@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/appalla-karthik/Hyperlooms/agents/provider/internal/nativegpu"
 	"io"
 	"log/slog"
 	"os"
@@ -36,6 +37,20 @@ func main() {
 }
 
 func run() int {
+	if len(os.Args) == 3 && os.Args[1] == "native-gpu-worker" {
+		if nativegpu.Worker(os.Args[2], os.Stdin, os.Stdout) != nil {
+			return 1
+		}
+		return 0
+	}
+	if len(os.Args) == 2 && os.Args[1] == "native-gpu-check" {
+		r := nativegpu.Check(context.Background())
+		_ = json.NewEncoder(os.Stdout).Encode(r)
+		if !r.LocalGpuSmokePass {
+			return 1
+		}
+		return 0
+	}
 	if len(os.Args) == 2 && os.Args[1] == "version" {
 		fmt.Printf("hyperlooms-agent %s (%s)\n", version, commit)
 		return 0
@@ -188,7 +203,7 @@ func run() int {
 	server := health.NewServer(cfg.HealthAddress, logger, state)
 	server.OnShutdown(stop)
 	var trials chan config.Trial
-	if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && !cfg.ExecutionEnabled && !cfg.RuntimeRecoveryEnabled {
+	if nativegpu.Supported() && !cfg.ExecutionEnabled && !cfg.RuntimeRecoveryEnabled {
 		trials = make(chan config.Trial)
 		server.EnableTrialRequests(trials)
 	}

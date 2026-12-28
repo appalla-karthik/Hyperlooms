@@ -26,6 +26,10 @@ public final class InputSnapshotStager {
     }
 
     public VerifiedInputSnapshot stage(UUID jobId, String declaredManifestSha256) {
+        return stage(jobId, declaredManifestSha256, false);
+    }
+
+    VerifiedInputSnapshot stage(UUID jobId, String declaredManifestSha256, boolean digits) {
         if (jobId == null || declaredManifestSha256 == null
                 || !SHA256.matcher(declaredManifestSha256).matches()) {
             throw new IllegalArgumentException("job ID and canonical manifest digest are required");
@@ -37,6 +41,10 @@ public final class InputSnapshotStager {
             throw new IllegalArgumentException("staged manifest differs from job declaration");
         }
 
+        if (digits && (manifest.files().size() != 1 || !manifest.files().get(0).path().equals("request.json")
+                || manifest.files().get(0).sizeBytes() > 4096)) {
+            throw new JobInputQueueDeniedException();
+        }
         long total = 0;
         for (InputManifestV1.Entry entry : manifest.files()) {
             if (entry.sizeBytes() > MAX_FILE_BYTES || total > MAX_TOTAL_BYTES - entry.sizeBytes()) {
@@ -50,6 +58,13 @@ public final class InputSnapshotStager {
             String path = "files/" + entry.path();
             byte[] content = readBounded(staging + path, entry.sizeBytes());
             requireMatch(content, entry.sizeBytes(), entry.sha256());
+            if (digits) {
+                try {
+                    DigitClassifier.images(content);
+                } catch (LeaseExecutionDeniedException invalid) {
+                    throw new JobInputQueueDeniedException();
+                }
+            }
             store.put(verified + path, content);
             requireMatch(readBounded(verified + path, entry.sizeBytes()),
                     entry.sizeBytes(), entry.sha256());

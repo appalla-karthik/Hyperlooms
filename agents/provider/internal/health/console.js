@@ -417,7 +417,7 @@ function renderTrial() {
   document.querySelector('label[for="trial-vram"]').hidden = shared;
   const eligible = data.connection === "connected" && data.ready && checkedAdapter && !active && !paused && (!shared || hosted);
   byId("trial-form").hidden = !eligible;
-  byId("circle-start").hidden = !hosted;
+  byId("circle-start").hidden = !hosted || checkedAdapter?.runtimeTarget === "digits";
   byId("trial-start").title = "Only your own workspace";
   byId("trial-evidence").hidden = !checkedAdapter;
   set(
@@ -446,12 +446,12 @@ function renderTrial() {
         : "One DirectML job allowed. Stop sharing cancels this session and keeps the PC paired."
       : eligible
         ? checkedAdapter.adapterName +
-          (shared
+          (checkedAdapter.runtimeTarget === "digits" ? " · Private digit recognition. Allow up to 64 public 5 × 7 images within 15 minutes." : shared
             ? " · Shared memory. Allow one fixed sample within 15 minutes (4 rows, 20 training rounds)."
             : " · Allow one linear regression job within 15 minutes. Enter only dedicated VRAM.")
         : shared && !hosted
           ? "Register this PC with your Hyperlooms account first."
-          : "Connect to the workspace and pass the DirectML check on a Radeon RX or Intel UHD 620.",
+          : "Connect to the workspace and pass a GPU check below.",
   );
 }
 byId("pause-sharing").addEventListener("click", async () => {
@@ -496,6 +496,8 @@ byId("trial-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!checkedAdapter || !trialAgent || stopping) return;
   const circle = event.submitter?.id === "circle-start";
+  const selected = checkedAdapter;
+  if (circle && selected.runtimeTarget === "digits") return;
   const grant = {
     ...(circle ? { circle: "preview" } : {}),
     nodeId: trialAgent.nodeId,
@@ -507,17 +509,23 @@ byId("trial-form").addEventListener("submit", async (event) => {
       circle ? "Share with Preview Circle?" : "Allow one GPU job?",
       circle
         ? "Allow one built-in 4-row calculation, alone or as one part of a batch. The requester receives the result. A verified batch part earns one internal test credit with no cash value. Members see your GPU model and memory. Windows AppContainer needs the managed runtime and 2 GiB free. Sharing ends after one calculation or 15 minutes. Use only with trusted members."
-        : "Only allow a job from a workspace you trust. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
+        : checkedAdapter.runtimeTarget === "digits"
+          ? "One private job of up to 64 small binary images. The built-in classifier runs under your account without a sandbox. Your workspace receives the GPU report and predictions. Consent expires in 15 minutes."
+          : "Only allow a job from a workspace you trust. The built-in training script runs as your Windows user, without a sandbox. The workspace receives your GPU report and the result. Sharing ends after one job, disconnect or 15 minutes.",
       circle ? "Share one sample" : "Allow one job",
     ))
   )
     return;
+  if (selected !== checkedAdapter && (selected.gpuUuid !== checkedAdapter?.gpuUuid || selected.recipeDigest !== checkedAdapter?.recipeDigest)) {
+    set("trial-message","The selected GPU changed. Review its details and confirm again.");
+    return;
+  }
   byId("circle-start").disabled = true;
   byId("trial-start").disabled = true;
   try {
     const response = await fetch("/api/setup/trial", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Hyperlooms-Action": circle ? "allow-one-circle-job" : "allow-one-job" },
+      headers: { "Content-Type": "application/json", ...(checkedAdapter.runtimeTarget === "digits" ? {"X-Hyperlooms-Recipe":"digits-v1"} : {}), "X-Hyperlooms-Action": circle ? "allow-one-circle-job" : "allow-one-job" },
       body: JSON.stringify(grant),
     });
     set("trial-message", response.ok ? "" : await response.text());
@@ -552,6 +560,7 @@ function renderSetupReport(report) {
   const labels = {
     host_platform: "Host platform",
     gpu_discovery: "Windows GPU",
+    gpu_compute: "Image recognition",
     directml_smoke: "GPU compute",
     adapter_match: "Adapter match",
   };
@@ -578,11 +587,12 @@ function updateSetupButtons() {
   const button = byId("runtime-install-button");
   button.disabled = busy || unsupportedGPU || runtimeInstallState === "unavailable";
   button.textContent = installing ? "Setting up…" : managed ? "Verify runtime" : "Set up automatically";
-  set("runtime-target", runtimeTarget ? `DirectML · ${runtimeTarget}` : "Automatic DirectML setup");
+  set("runtime-target", runtimeTarget && runtimeTarget !== "digits" ? `DirectML · ${runtimeTarget}` : "Automatic DirectML setup");
   byId("python-save-button").disabled = busy;
   byId("quick-check").disabled = busy;
   byId("setup-check-button").disabled = busy;
-  const checkText = runtimeNeeded ? "Set up GPU" : "Run GPU check";
+  byId("digits-check").disabled = busy;
+  const checkText = runtimeNeeded ? "Set up DirectML" : "Check DirectML";
   byId("quick-check").querySelector("span").textContent = checkText;
   set("setup-check-button", checkText);
 }
@@ -610,7 +620,7 @@ async function loadSetupCheck() {
     return "unavailable";
   }
 }
-async function performSetupCheck() {
+async function performSetupCheck(digits = false) {
   checkedAdapter = undefined;
   renderTrial();
   const status = byId("setup-check-status");
@@ -619,10 +629,10 @@ async function performSetupCheck() {
   updateSetupButtons();
   set("compute-label", "Running");
   status.className = "setup-check-status";
-  status.textContent = "Checking Windows graphics and the local runtime…";
+  status.textContent = digits ? "Selecting a GPU and verifying 64 images…" : "Checking Windows graphics and the local runtime…";
   details.replaceChildren();
   try {
-    const response = await fetch("/api/setup/check", {
+    const response = await fetch(digits ? "/api/setup/check?workload=digits" : "/api/setup/check", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -645,8 +655,8 @@ async function performSetupCheck() {
   }
 }
 let setupCheckTask = Promise.resolve();
-function runSetupCheck() {
-  setupCheckTask = setupCheckTask.catch(() => {}).then(performSetupCheck);
+function runSetupCheck(digits = false) {
+  setupCheckTask = setupCheckTask.catch(() => {}).then(() => performSetupCheck(digits === true));
   return setupCheckTask;
 }
 function checkOrSetUp() {
@@ -654,6 +664,7 @@ function checkOrSetUp() {
   else void runSetupCheck();
 }
 byId("setup-check-button").addEventListener("click", checkOrSetUp);
+byId("digits-check").addEventListener("click", () => runSetupCheck(true));
 async function loadPythonSelection() {
   try {
     const response = await fetch("/api/setup/runtime", { cache: "no-store" });
@@ -670,7 +681,7 @@ async function loadPythonSelection() {
       }
       set(
         "setup-intro",
-        "The DirectML check is available on Windows. See Hardware for locally detected GPUs.",
+        "Use the built-in image check to qualify for private digit recognition. No Python or SDK needed.",
       );
       byId("python-form").hidden = true;
       byId("python-status").hidden = true;
@@ -1092,7 +1103,10 @@ void (async () => {
   if (windowsSetup) await loadRuntimeInstallStatus();
   if (runtimeInstallState === "running") return;
   const state = await loadSetupCheck();
-  if (windowsSetup && state === "not_run") void runSetupCheck();
+  if (state === "not_run") {
+    await runSetupCheck(!windowsSetup);
+    if (windowsSetup && unsupportedGPU) await runSetupCheck(true);
+  }
 })();
 setInterval(refresh, 3000);
 setInterval(() => {
