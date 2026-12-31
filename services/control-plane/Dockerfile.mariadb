@@ -1,9 +1,9 @@
-FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS ssh-client
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ssh-client
 RUN apk add --no-cache openssh-client-default && mkdir /client \
     && cp -L /usr/bin/ssh /usr/lib/libcrypto.so.3 /usr/lib/libz.so.1 /client/ \
     && cp -L /lib/ld-musl-*.so.1 /client/loader
 
-FROM gradle:9.2.1-jdk17 AS build
+FROM gradle:9.9.4-jdk17 AS build
 WORKDIR /workspace/services/control-plane
 COPY services/control-plane/ ./
 COPY proto/ /workspace/proto/
